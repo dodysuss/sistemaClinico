@@ -160,6 +160,8 @@ export interface AuthMeResponse {
   activeClinicId?: string | null;
   needsSetup: boolean;
   setupTokenRequired?: boolean;
+  /** Só existem contas da demonstração: dá para criar a sua ou entrar com a de exemplo. */
+  contaExemplo?: boolean;
   demoAvailable: boolean;
 }
 

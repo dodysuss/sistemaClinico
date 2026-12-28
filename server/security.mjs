@@ -77,8 +77,8 @@ export function getSetupToken() {
   return setupToken;
 }
 
-export function checkSetupToken(candidate) {
-  if (!isSetupTokenRequired()) return true;
+export function checkSetupToken(candidate, required = isSetupTokenRequired()) {
+  if (!required) return true;
   const expected = Buffer.from(getSetupToken());
   const given = Buffer.from(String(candidate || "").trim());
   return given.length === expected.length && crypto.timingSafeEqual(given, expected);

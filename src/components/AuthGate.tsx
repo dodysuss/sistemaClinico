@@ -18,6 +18,8 @@ const MIN_PASSWORD_LENGTH = 10;
 interface AuthGateProps {
   needsSetup: boolean;
   setupTokenRequired?: boolean;
+  /** Já existe a conta da demonstração: permite trocar para a tela de entrar. */
+  contaExemplo?: boolean;
   demoAvailable: boolean;
   theme: "light" | "dark";
   onToggleTheme: () => void;
@@ -38,13 +40,16 @@ function passwordStrengthLabel(pwd: string): { text: string; tone: "err" | "warn
 }
 
 export const AuthGate: React.FC<AuthGateProps> = ({
-  needsSetup,
+  needsSetup: podeCriar,
   setupTokenRequired = false,
+  contaExemplo = false,
   demoAvailable,
   theme,
   onToggleTheme,
   onAuthenticated,
 }) => {
+  const [entrar, setEntrar] = useState(false);
+  const needsSetup = podeCriar && !entrar;
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -78,7 +83,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
         return;
       }
       if (setupTokenRequired && !setupToken.trim()) {
-        setError("Informe o código de instalação que aparece no log do servidor.");
+        setError("Informe o código de instalação que aparece na janela do terminal.");
         return;
       }
       if (password !== confirmPassword) {
@@ -228,6 +233,20 @@ export const AuthGate: React.FC<AuthGateProps> = ({
             </div>
           )}
 
+          {podeCriar && contaExemplo && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => {
+                setEntrar((v) => !v);
+                setPassword("");
+                setError("");
+              }}
+            >
+              {entrar ? "Criar minha conta" : "Já tenho conta, quero entrar"}
+            </button>
+          )}
+
           <form className="auth-form" onSubmit={handleSubmit} noValidate>
             {needsSetup && setupTokenRequired && (
               <div className="field">
@@ -241,7 +260,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                   autoComplete="off"
                   autoCapitalize="none"
                   spellCheck={false}
-                  placeholder="Aparece no log do servidor ao iniciar"
+                  placeholder="Aparece na janela do terminal ao iniciar"
                   value={setupToken}
                   onChange={(e) => setSetupToken(e.target.value)}
                   required

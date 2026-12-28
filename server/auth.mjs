@@ -664,6 +664,20 @@ function ensureDemoMember(db, key) {
   return db.prepare("SELECT * FROM users WHERE id = ?").get(p.id);
 }
 
+/**
+ * Falta criar a conta dona? Sem demo, as contas de exemplo não contam: quem testou
+ * com `npm run demo` e depois usa `npm start` precisa conseguir criar a sua.
+ * Se já existe conta de exemplo, o código do terminal é sempre exigido, porque o
+ * banco pode ter dados de quem continuou usando a conta demo.
+ */
+function setupStatus(db) {
+  const users = db.prepare("SELECT id, lower(email) AS email FROM users").all();
+  const demoIds = new Set(Object.values(DEMO_TEAM).map((p) => p.id));
+  const soExemplo = users.length > 0 && !isDemoEnabled() && users.every((u) => u.email === DEMO_EMAIL || demoIds.has(u.id));
+  const needsSetup = users.length === 0 || soExemplo;
+  return { needsSetup, tokenRequired: needsSetup && (soExemplo || isSetupTokenRequired()), soExemplo };
+}
+
 export function hardenInstallation(db, { log = console } = {}) {
   // Conta demo de versao antiga, com a senha publica de antes: troca a senha (demo ligada)
   // ou desativa (demo desligada, logo abaixo). Ninguem entra mais com a senha conhecida.
@@ -693,7 +707,7 @@ export function hardenInstallation(db, { log = console } = {}) {
   }
   const activeUsers = db.prepare("SELECT COUNT(*) AS n FROM users WHERE active = 1").get()?.n || 0;
   const totalUsers = db.prepare("SELECT COUNT(*) AS n FROM users").get()?.n || 0;
-  if (totalUsers === 0 && isSetupTokenRequired()) {
+  if (setupStatus(db).tokenRequired) {
     log.log?.(
       `\n[pulso] Instalacao sem administrador. Codigo de instalacao: ${getSetupToken()}\n` +
         "        Abra /admin e informe esse codigo para criar a conta dona.\n",
@@ -724,13 +738,14 @@ export function createAuthRouter(db, { rateLimiter = createRateLimiter() } = {})
   const ipLimiter = createRateLimiter({ maxAttempts: LOGIN_MAX_FAILS_PER_IP });
 
   function getAuthMeta() {
-    const userCount = db.prepare("SELECT COUNT(*) AS total FROM users").get()?.total || 0;
+    const setup = setupStatus(db);
     const demoUser = db
       .prepare("SELECT id FROM users WHERE lower(email) = ? AND active = 1 LIMIT 1")
       .get(DEMO_EMAIL);
     return {
-      needsSetup: userCount === 0,
-      setupTokenRequired: userCount === 0 && isSetupTokenRequired(),
+      needsSetup: setup.needsSetup,
+      setupTokenRequired: setup.tokenRequired,
+      contaExemplo: setup.soExemplo,
       demoAvailable: isDemoEnabled() && Boolean(demoUser),
       // Pessoas da equipe demo que dá para "ser" no login (só com a clínica demo).
       demoRoles:
@@ -784,15 +799,15 @@ export function createAuthRouter(db, { rateLimiter = createRateLimiter() } = {})
     const gate = ipLimiter.check(`setup:${ip}`);
     if (!gate.allowed) return tooMany(res, gate.retryAfterSec);
 
-    const existingCount = db.prepare("SELECT COUNT(*) AS total FROM users").get()?.total || 0;
-    if (existingCount > 0) {
+    const setup = setupStatus(db);
+    if (!setup.needsSetup) {
       return res.status(409).json({
         error: "O administrador inicial ja foi configurado. Use a tela de login.",
         code: "ALREADY_CONFIGURED",
       });
     }
 
-    if (!checkSetupToken(req.body?.setupToken)) {
+    if (!checkSetupToken(req.body?.setupToken, setup.tokenRequired)) {
       ipLimiter.hit(`setup:${ip}`);
       audit(db, req, "auth.setup_denied", { status: 403 });
       return res.status(403).json({
@@ -816,6 +831,10 @@ export function createAuthRouter(db, { rateLimiter = createRateLimiter() } = {})
         error: `A senha precisa ter pelo menos ${MIN_PASSWORD_LENGTH} caracteres.`,
         code: "WEAK_PASSWORD",
       });
+    }
+
+    if (db.prepare("SELECT 1 FROM users WHERE lower(email) = ?").get(email)) {
+      return res.status(409).json({ error: "Este e-mail é da conta de exemplo. Use o seu e-mail.", code: "EMAIL_IN_USE" });
     }
 
     const firstClinic = db.prepare("SELECT id FROM clinics ORDER BY created_at ASC LIMIT 1").get();

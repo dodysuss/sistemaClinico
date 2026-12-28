@@ -407,6 +407,7 @@ export const App: React.FC = () => {
       <AuthGate
         needsSetup={auth.needsSetup}
         setupTokenRequired={Boolean(auth.setupTokenRequired)}
+        contaExemplo={Boolean(auth.contaExemplo)}
         demoAvailable={auth.demoAvailable}
         theme={theme}
         onToggleTheme={toggleTheme}

@@ -237,6 +237,10 @@ Na primeira vez que abre o painel, o Pulso pede a conta de quem manda na clínic
 
 Dá para pular e voltar depois. Recepção, enfermagem e profissionais entram com o acesso que a gestão der para cada um.
 
+### Testou a demonstração antes?
+
+Ao trocar `npm run demo` por `npm start`, a tela **Criar conta administradora** pede o **código de instalação**, que aparece na janela do terminal.
+
 ### Esqueceu a senha?
 
 No computador ou servidor onde o Pulso roda, na pasta do projeto:

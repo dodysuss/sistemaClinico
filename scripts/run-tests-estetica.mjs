@@ -10,6 +10,7 @@ import path from "node:path";
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pulso-est-"));
 Object.assign(process.env, { PULSO_SECRET_KEY_FILE: path.join(dir, ".secret.key"), PULSO_DEMO: "1", PULSO_QUIET_SEED: "1", PULSO_PUBLIC_RATE_MAX: "100000" });
 const { createApp } = await import("../server/index.mjs");
+const { getSetupToken } = await import("../server/security.mjs");
 const { seedDatabase } = await import("../server/seed.mjs");
 const { addDaysToDateStr, getSaoPauloTodayDateStr, toSaoPauloIso } = await import("../server/routes-public.mjs");
 
@@ -423,6 +424,29 @@ try {
     assert.equal((await rec("GET", `/appointments/dias?from=${dia}&to=${dia}&professionalId=${prof}`)).json.dias[dia].n, 1);
     assert.deepEqual((await rec("GET", `/appointments?date=${dia}`)).json.expediente[dia][prof], { inicio: 480, fim: 1140, almoco: [720, 780] });
     assert.equal((await rec("GET", "/appointments/dias?from=x&to=y")).status, 400);
+  });
+
+  await test("Depois da demo, o npm start deixa criar a conta dona, só com o código do terminal", async () => {
+    const meta = async () => (await fetch(`${BASE}/api/auth/me`)).json();
+    const criar = (body) => fetch(`${BASE}/api/auth/setup`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: "Dona Teste", email: "dona@exemplo.test", password: "SenhaFicticia!2026", ...body }) });
+    assert.equal((await meta()).needsSetup, false, "com a demo ligada, nada muda");
+    assert.equal((await criar({})).status, 409);
+    process.env.PULSO_DEMO = "0";
+    try {
+      const m = await meta();
+      assert.deepEqual([m.needsSetup, m.setupTokenRequired, m.contaExemplo], [true, true, true]);
+      assert.equal((await criar({})).status, 403);
+      assert.equal((await criar({ setupToken: "errado" })).status, 403);
+      const setupToken = getSetupToken();
+      assert.equal((await criar({ setupToken, email: "admin@pulso.clinic" })).status, 409);
+      const r = await criar({ setupToken });
+      assert.equal(r.status, 201);
+      assert.equal((await r.json()).user.role, "owner");
+      assert.equal((await meta()).needsSetup, false);
+      assert.equal((await criar({ setupToken, email: "outra@exemplo.test" })).status, 409);
+    } finally {
+      process.env.PULSO_DEMO = "1";
+    }
   });
 
   await test("LGPD: a exportação leva tudo e apagar limpa só quem nunca foi atendido", async () => {
