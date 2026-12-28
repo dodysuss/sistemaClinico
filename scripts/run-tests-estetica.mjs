@@ -230,6 +230,94 @@ try {
     db.prepare("UPDATE stock_lots SET clinic_id = ? WHERE id = ?").run(C, velho);
   });
 
+  await test("Pacientes: importar planilha confere antes, pula repetidos, não perde dado estranho e é só da gestão", async () => {
+    await paciente("Ivo Existente", { phone: "11955554444", cpf: "52998224725" });
+    const linhas = [
+      { nome: "Nara Importada", telefone: "(11) 97777-1234", nascimento: "05/03/1990", email: "NARA@EXEMPLO.COM", etiquetas: "VIP; noiva", bairro: "Centro", uf: "sp", desde: "10/01/2020" },
+      { nome: "Outro Nome", telefone: "11 5555-4444" },
+      { nome: "Ivo CPF", cpf: "529.982.247-25", telefone: "11 96666-0001" },
+      { nome: "Nara Importada", telefone: "11977771234" },
+      { nome: "", telefone: "11 96666-0002" },
+      { nome: "Sem DDD", telefone: "96666-0003", nascimento: "33000" },
+      { nome: "Dado Estranho", telefone: "123", cpf: "111.111.111-11", nascimento: "31/02/1990" },
+      { nome: "Zero Comido", cpf: "1234567890", telefone: "11 96666-0004" },
+    ];
+    assert.equal((await rec("POST", "/clientes/importar", { linhas })).status, 403);
+    assert.equal((await med("POST", "/clientes/importar", { linhas })).status, 403);
+    assert.equal((await dono("POST", "/clientes/importar", { linhas: [] })).code, "EMPTY");
+    const total = () => db.prepare("SELECT COUNT(*) AS n FROM patients WHERE clinic_id = ?").get(C).n;
+    const antes = total();
+    const ver = (await dono("POST", "/clientes/importar", { linhas, ddd: "11" })).json;
+    assert.deepEqual([ver.simulado, ver.novos, ver.repetidos, ver.erros, ver.avisos, total()], [true, 4, 3, 1, 1, antes]);
+    assert.equal((await dono("POST", "/clientes/importar", { linhas, ddd: "11", simular: false })).json.novos, 4);
+    assert.equal(total(), antes + 4);
+    const p = (nome) => db.prepare("SELECT * FROM patients WHERE clinic_id = ? AND name = ?").get(C, nome);
+    const nara = p("Nara Importada");
+    assert.deepEqual([nara.phone, nara.birth_date, nara.email, nara.tags_json, nara.created_at.slice(0, 10), JSON.parse(nara.address_json).state], ["5511977771234", "1990-03-05", "nara@exemplo.com", '["VIP","noiva"]', "2020-01-10", "SP"]);
+    assert.deepEqual([p("Sem DDD").phone, p("Sem DDD").birth_date, p("Zero Comido").cpf], ["5511966660003", "1990-05-07", "01234567890"]);
+    const estranho = p("Dado Estranho");
+    assert.deepEqual([estranho.phone, estranho.cpf, estranho.birth_date], ["", "", ""]);
+    for (const x of ["123", "111.111.111-11", "31/02/1990"]) assert.ok(estranho.notes.includes(x), x);
+    assert.equal((await dono("PATCH", `/patients/${estranho.id}`, { email: "a@exemplo.com" })).status, 200, "sem telefone ainda dá para editar");
+    assert.equal((await dono("POST", "/clientes/importar", { linhas, ddd: "11", simular: false })).json.novos, 0, "importar de novo não duplica");
+  });
+
+  await test("Pacientes: unir passa tudo para um cadastro, soma alergias, respeita pedidos e recusa CPFs diferentes", async () => {
+    const a = await paciente("Rita Repetida", { allergies: "Nenhuma conhecida", tags: ["VIP"], notes: "Prefere manhã" });
+    const b = await paciente("RITA  Repetida", { allergies: "Dipirona", tags: ["vip", "Noiva"], cpf: "11144477735", email: "rita@exemplo.com" });
+    const foneB = db.prepare("SELECT phone FROM patients WHERE id = ?").get(b).phone;
+    const apt = atendimento(b, { status: "completed" });
+    db.prepare("INSERT INTO transactions (id, clinic_id, patient_id, type, category, description, amount_cents, status, due_date, created_at) VALUES ('tx_unir', ?, ?, 'income', 'consulta', 'Teste', 5000, 'pending', ?, ?)").run(C, b, hoje, agora());
+    assert.equal((await rec("PUT", `/clientes/${b}/link`, { pode: false })).json.pode, false);
+    assert.equal((await rec("PUT", `/automacoes/paciente/${b}`, { recebe: false })).status, 200);
+    const lista = async (id) => (await dono("GET", "/patients")).json.patients.find((x) => x.id === id);
+    assert.deepEqual([(await lista(b)).openCents, (await lista(b)).hasSigned, (await lista(b)).hasActivePlan], [5000, false, false]);
+    assert.equal((await med("GET", "/patients")).json.patients.every((x) => x.openCents === 0), true);
+
+    assert.equal((await rec("GET", "/clientes/repetidos")).status, 403);
+    assert.equal((await rec("POST", "/clientes/unir", { manterId: a, outroId: b })).status, 403);
+    const pares = (await dono("GET", "/clientes/repetidos")).json.pares;
+    assert.ok(pares.some((x) => x.motivo === "nome" && x.a.id === a && x.b.id === b && x.b.atendimentos === 1));
+    assert.equal((await dono("POST", "/clientes/unir", { manterId: a, outroId: a })).code, "SAME_PATIENT");
+    const ivo = db.prepare("SELECT id FROM patients WHERE name = 'Ivo Existente'").get().id;
+    assert.equal((await dono("POST", "/clientes/unir", { manterId: ivo, outroId: b })).code, "CPF_CONFLICT");
+    const fora = db.prepare("SELECT id FROM patients WHERE clinic_id != ? LIMIT 1").get(C).id;
+    assert.equal((await dono("POST", "/clientes/unir", { manterId: a, outroId: fora })).status, 404);
+
+    assert.equal((await dono("POST", "/clientes/unir", { manterId: a, outroId: b })).status, 200);
+    const p = db.prepare("SELECT * FROM patients WHERE id = ?").get(a);
+    assert.equal(db.prepare("SELECT 1 FROM patients WHERE id = ?").get(b), undefined);
+    assert.deepEqual([p.allergies, p.cpf, p.email, JSON.parse(p.tags_json).length], ["Dipirona", "11144477735", "rita@exemplo.com", 2]);
+    assert.ok(p.notes.includes("Prefere manhã") && p.notes.includes(foneB), "o segundo telefone fica anotado");
+    assert.ok(p.online_off_at && p.auto_msgs_off_at, "bloqueio do link e pedido de não receber continuam");
+    assert.equal(db.prepare("SELECT patient_id AS v FROM appointments WHERE id = ?").get(apt).v, a);
+    assert.equal((await lista(a)).openCents, 5000);
+    const log = db.prepare("SELECT meta_json AS m FROM audit_log WHERE action = 'patient.merge' ORDER BY seq DESC LIMIT 1").get().m;
+    assert.ok(log.includes(a) && log.includes(b) && !log.includes("Rita"));
+    assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
+  });
+
+  await test("Pacientes: quem está bloqueado não agenda pelo link, com ou sem o nono dígito; a equipe agenda", async () => {
+    const id = await paciente("Link Bloqueado", { phone: "11988887777" });
+    const { slug } = db.prepare("SELECT slug FROM clinics WHERE id = ?").get(C);
+    const { json: h } = { json: await (await fetch(`${BASE}/api/public/clinic/${slug}/slots?serviceId=${servico.id}&days=14`)).json() };
+    const vago = JSON.stringify(h).match(/"startsAt":"([^"]+)"/)[1];
+    const agendar = async (phone) => {
+      const r = await fetch(`${BASE}/api/public/clinic/${slug}/book`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ patient: { name: "Link Bloqueado", phone }, serviceId: servico.id, startsAt: vago }) });
+      return { status: r.status, json: await r.json() };
+    };
+    assert.equal((await med("PUT", `/clientes/${id}/link`, { pode: false })).status, 403);
+    assert.equal((await rec("PUT", `/clientes/${id}/link`, { pode: false })).status, 200);
+    assert.equal((await rec("GET", `/patients/${id}`)).json.patient.onlineBooking, false);
+    for (const f of ["(11) 98888-7777", "11 8888-7777"]) {
+      const r = await agendar(f);
+      assert.deepEqual([r.status, r.json.code], [403, "ONLINE_BOOKING_OFF"]);
+      assert.ok(!/bloque/i.test(r.json.error));
+    }
+    assert.equal((await rec("PUT", `/clientes/${id}/link`, { pode: true })).status, 200);
+    assert.equal((await agendar("11988887777")).status, 201);
+  });
+
   let plano;
   await test("Planos: venda parcelada, sessões contadas, atendimento coberto não é cobrado de novo, desfazer devolve", async () => {
     const corpo = { name: "Pele em dia", items: [{ serviceId: servico.id, sessions: 2 }], priceCents: 100000, validityDays: 180, maxInstallments: 3 };

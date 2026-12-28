@@ -97,6 +97,7 @@ Sistema de gestão para clínicas de estética. Junta o site que agenda sozinho,
 - **Ficha do paciente:** cadastro, atendimentos, anamnese, prontuário, fotos, injetáveis, planos, orçamentos, financeiro, contratos e anexos em um só lugar.
 - **Anamnese e prontuário:** modelos clínico, facial, capilar e corporal que a clínica edita, alertas na ficha, evolução e fotos de antes e depois com comparação.
 - **Mapa de injetáveis:** planejador facial e corporal em 3D, com produto, quantidade, lote e validade por ponto e os totais somados.
+- **Pacientes:** importação de planilha (.xlsx ou .csv) com conferência antes de gravar, união de cadastros repetidos, etiquetas, filtros e bloqueio do agendamento pelo link por pessoa.
 - **Estoque:** produtos, lotes, validade, fornecedores e estoque mínimo, com baixa automática pelo mapa de injetáveis.
 - **Planos e vouchers:** pacotes com sessões, validade e parcelas; cupons de desconto, de procedimento e vales-presente.
 - **Mensagens automáticas:** agendamento, confirmação, aniversário, pós-atendimento, retorno e cobrança pelo WhatsApp. Na API oficial da Meta, fora da janela de 24 horas só passam modelos aprovados por ela.

@@ -14,6 +14,7 @@ import { createPublicRouter } from "./routes-public.mjs";
 import { createAssinaturas } from "./assinaturas.mjs";
 import { createAutomacoes } from "./automacoes.mjs";
 import { createFotos } from "./fotos.mjs";
+import { createClientesRouter, sinaisDosPacientes } from "./clientes.mjs";
 import { createEstoqueRouter } from "./estoque.mjs";
 import { createInjetaveisRouter } from "./injetaveis.mjs";
 import { createModelosRouter } from "./modelos.mjs";
@@ -95,6 +96,7 @@ export function createApp({
   app.use("/api/admin/assinaturas", express.json({ limit: "12mb" }));
   app.use("/api/admin/fotos", express.json({ limit: "12mb" }));
   app.use("/api/admin/midia", express.json({ limit: "8mb" }));
+  app.use("/api/admin/clientes/importar", express.json({ limit: "12mb" }));
 
   // So JSON: sem parser de formulario, um <form> de outro site nao consegue postar na API.
   app.use(
@@ -129,12 +131,14 @@ export function createApp({
   );
   app.use("/api/admin/assinaturas", assinaturas.admin);
   app.use("/api/admin/fotos", fotos.router);
+  app.use("/api/admin/clientes", createClientesRouter(db));
   app.use("/api/admin/estoque", createEstoqueRouter(db));
   app.use("/api/admin/injetaveis", createInjetaveisRouter(db));
   app.use("/api/admin/automacoes", automacoes.router);
   app.use("/api/admin/primeiro-acesso", createPrimeiroAcessoRouter(db));
   app.use("/api/admin/whatsapp", createWhatsAppAdminRouter(db, wa, ai, team));
   app.use("/api/admin", createAdminRouter(db, {
+      sinaisDosPacientes: (clinicId) => sinaisDosPacientes(db, clinicId),
       aoApagarPaciente(clinicId, patientId) {
         assinaturas.apagarDoPaciente(clinicId, patientId);
         fotos.apagarDoPaciente(clinicId, patientId);

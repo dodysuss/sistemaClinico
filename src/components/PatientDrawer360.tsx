@@ -102,6 +102,8 @@ interface PatientDetailPayload {
     notes?: string;
     whatsappUrl?: string;
     autoMessages?: boolean;
+    /** Pode agendar sozinho pelo link da clínica. */
+    onlineBooking?: boolean;
   };
   redacted?: boolean;
   structuredAllergies?: StructuredAllergy[];
@@ -168,6 +170,11 @@ const STAGES = [
   { key: "avaliado", label: "Avaliado" },
   { key: "em_tratamento", label: "Em Tratamento" },
   { key: "retorno_vip", label: "Retorno VIP" },
+];
+
+const ORIGENS = [
+  ["site", "Site"], ["google", "Google"], ["instagram", "Instagram"], ["facebook", "Facebook"], ["whatsapp", "WhatsApp"],
+  ["indicacao", "Indicação"], ["balcao", "Passou na clínica"], ["manual", "Cadastro da equipe"], ["importacao", "Planilha importada"],
 ];
 
 type DrawerTab =
@@ -245,6 +252,8 @@ export const PatientDrawer360: React.FC<{
     birthDate: "",
     sex: "",
     contractId: "",
+    source: "",
+    tags: "",
     motherName: "",
     socialName: "",
     raceColor: "",
@@ -373,6 +382,8 @@ export const PatientDrawer360: React.FC<{
         birthDate: p.birthDate || "",
         sex: p.sex || "",
         contractId: p.contractId || "",
+        source: p.source || "",
+        tags: (p.tags || []).join(", "),
         motherName: p.motherName || "",
         socialName: p.socialName || "",
         raceColor: p.raceColor || "",
@@ -531,6 +542,8 @@ export const PatientDrawer360: React.FC<{
         cpf: form.cpf,
         birthDate: form.birthDate,
         sex: form.sex,
+        source: form.source,
+        tags: form.tags.split(",").map((t) => t.trim()).filter(Boolean),
         ...(payers.length || form.contractId ? { contractId: form.contractId || null } : {}),
         motherName: form.motherName,
         socialName: form.socialName,
@@ -1063,6 +1076,18 @@ export const PatientDrawer360: React.FC<{
                         </div>
                       )}
                       <div>
+                        <label className="field-label" htmlFor="p360-origem">Como conheceu a clínica</label>
+                        <select id="p360-origem" className="select" value={form.source} onChange={(e) => setForm({ ...form, source: e.target.value })}>
+                          {!ORIGENS.some(([k]) => k === form.source) && <option value={form.source}>{form.source || "Não informado"}</option>}
+                          {ORIGENS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="field-label" htmlFor="p360-etiquetas">Etiquetas</label>
+                        <input id="p360-etiquetas" className="input" placeholder="Ex.: VIP, noiva 2027" value={form.tags} onChange={(e) => setForm({ ...form, tags: e.target.value })} />
+                        <span className="field-hint">Separe por vírgula. Dá para filtrar a lista por elas.</span>
+                      </div>
+                      <div>
                         <label className="field-label">Nome da mãe</label>
                         <input
                           className="input"
@@ -1303,6 +1328,24 @@ export const PatientDrawer360: React.FC<{
                       }}
                     />
                     Recebe mensagens automáticas no WhatsApp
+                  </label>
+                )}
+                {tab === "resumo" && patient && canMoney && (
+                  <label className="es-caixa es-check">
+                    <input
+                      type="checkbox"
+                      checked={patient.onlineBooking !== false}
+                      onChange={async (e) => {
+                        try {
+                          await api.clientes.link(patient.id, e.target.checked);
+                          setFeedback({ kind: "ok", msg: e.target.checked ? "O paciente pode agendar pelo link." : "O paciente não agenda mais pelo link. A equipe continua podendo agendar." });
+                          await loadPatient();
+                        } catch (err) {
+                          setFeedback({ kind: "err", msg: err instanceof Error ? err.message : "Não deu certo." });
+                        }
+                      }}
+                    />
+                    Pode agendar sozinho pelo link da clínica
                   </label>
                 )}
 

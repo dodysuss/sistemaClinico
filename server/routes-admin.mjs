@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
-import { createActiveClinicMiddleware, createRequireAuth, hasClinicalAccess, listClinicsForUser } from "./auth.mjs";
+import { createActiveClinicMiddleware, createRequireAuth, hasAccess, hasClinicalAccess, listClinicsForUser } from "./auth.mjs";
 import { CLINICAL_PATIENT_BODY_FIELDS } from "./dia.mjs";
 import {
   makeId,
@@ -640,7 +640,7 @@ function findAppointmentConflict(
   return { conflict: null };
 }
 
-export function createAdminRouter(db, { aoApagarPaciente } = {}) {
+export function createAdminRouter(db, { aoApagarPaciente, sinaisDosPacientes } = {}) {
   const router = express.Router();
   const requireAuth = createRequireAuth(db);
 
@@ -2173,8 +2173,11 @@ export function createAdminRouter(db, { aoApagarPaciente } = {}) {
 
     // Atendente nao ve dado clinico (alergia, remedio, queixa, observacoes).
     const hideClinical = !hasClinicalAccess(req);
+    const sinais = sinaisDosPacientes?.(clinic.id);
+    const veDinheiro = hasAccess(req, "recepcao");
     const allFormatted = rows.map((r) => {
       const tags = safeJsonParse(r.tags_json, []);
+      const endereco = safeJsonParse(r.address_json, {});
       if (hideClinical) {
         r.allergies = null;
         r.medications = null;
@@ -2214,6 +2217,11 @@ export function createAdminRouter(db, { aoApagarPaciente } = {}) {
         totalPaidCents: r.total_paid_cents || 0,
         waContactId: r.wa_contact_id || null,
         waLastMessageAt: r.wa_last_message_at || null,
+        neighborhood: endereco.neighborhood || "",
+        city: endereco.city || "",
+        hasActivePlan: sinais?.comPlano.has(r.id) || false,
+        hasSigned: sinais?.assinou.has(r.id) || false,
+        openCents: veDinheiro ? sinais?.emAberto.get(r.id) || 0 : 0,
         whatsappUrl: buildWhatsAppUrl(
           r.phone,
           `Ola ${firstName}! Aqui e da equipe ${clinic.name}. Tudo bem?`,
@@ -2624,6 +2632,7 @@ export function createAdminRouter(db, { aoApagarPaciente } = {}) {
         stageHistory: safeJsonParse(pat.stage_history_json, []),
         notes: pat.notes,
         autoMessages: !pat.auto_msgs_off_at,
+        onlineBooking: !pat.online_off_at,
         lastVisitAt: pat.last_visit_at || null,
         createdAt: pat.created_at,
         updatedAt: pat.updated_at,
@@ -2684,7 +2693,8 @@ export function createAdminRouter(db, { aoApagarPaciente } = {}) {
 
     const nextPhone =
       body.phone !== undefined ? normalizePhoneDigits(body.phone) : current.phone;
-    if (nextPhone.length < 10) {
+    // Cadastro importado pode vir sem telefone: dá para salvar o resto mesmo assim.
+    if (nextPhone.length < 10 && (nextPhone || current.phone)) {
       return res.status(400).json({ error: "Telefone do paciente invalido.", code: "INVALID_PHONE" });
     }
 
@@ -2768,15 +2778,15 @@ export function createAdminRouter(db, { aoApagarPaciente } = {}) {
         ? Math.max(0, Number(body.estimatedValueCents))
         : current.estimated_value_cents,
       body.source !== undefined ? String(body.source).trim().slice(0, 60) : current.source,
-      body.allergies !== undefined ? String(body.allergies).trim().slice(0, 400) : current.allergies,
-      body.medications !== undefined ? String(body.medications).trim().slice(0, 400) : current.medications,
+      body.allergies !== undefined ? String(body.allergies).trim().slice(0, 1000) : current.allergies,
+      body.medications !== undefined ? String(body.medications).trim().slice(0, 1000) : current.medications,
       body.bloodType !== undefined ? String(body.bloodType).trim().slice(0, 10) : current.blood_type,
       body.chiefComplaint !== undefined
-        ? String(body.chiefComplaint).trim().slice(0, 500)
+        ? String(body.chiefComplaint).trim().slice(0, 1000)
         : current.chief_complaint,
       nextTagsJson,
       nextStageHistory,
-      body.notes !== undefined ? String(body.notes).trim().slice(0, 2000) : current.notes,
+      body.notes !== undefined ? String(body.notes).trim().slice(0, 6000) : current.notes,
       nowIso,
       current.id,
       clinic.id,

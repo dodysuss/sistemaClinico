@@ -128,6 +128,15 @@ function resumoPlano(db, v) {
   return { usos, items, status };
 }
 
+/** Pacientes com plano valendo e sessão por fazer. */
+export function pacientesComPlanoAtivo(db, clinicId) {
+  const out = new Set();
+  for (const v of db.prepare("SELECT * FROM patient_plans WHERE clinic_id = ? AND cancelled_at IS NULL").all(clinicId)) {
+    if (!out.has(v.patient_id) && resumoPlano(db, v).status === "ativo") out.add(v.patient_id);
+  }
+  return out;
+}
+
 /** Sessão disponível para este atendimento (para a recepção e o consultório lembrarem de usar). */
 export function sessaoDisponivel(db, clinicId, patientId, serviceId) {
   if (!patientId) return null;

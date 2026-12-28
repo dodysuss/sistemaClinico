@@ -10,6 +10,7 @@ import {
 import { generateAppointmentIcs } from "./ics.mjs";
 import { generatePixQr } from "./pix.mjs";
 import { dispatchWebhookEvent } from "./webhooks.mjs";
+import { samePhone } from "./whatsapp.mjs";
 import { describeIcpNotice, verifyDocumentSignature } from "./icp.mjs";
 
 const TZ_OFFSET = "-03:00";
@@ -611,6 +612,13 @@ export function createPublicRouter(db) {
       const chiefComplaint = String(body.chiefComplaint || body.complaint || "").trim();
       const utmSource = String(body.utmSource || "").trim();
       const utmCampaign = String(body.utmCampaign || "").trim();
+      // Pessoa sem permissão para agendar sozinha: antes de gerar Pix ou segurar horário. A resposta não diz o motivo.
+      if (patientPhone.length >= 10) {
+        const bloqueados = db.prepare("SELECT phone FROM patients WHERE clinic_id = ? AND online_off_at IS NOT NULL").all(clinic.id);
+        if (bloqueados.some((p) => samePhone(p.phone, patientPhone))) {
+          return res.status(403).json({ error: "Não foi possível concluir por aqui. Fale com a clínica para agendar.", code: "ONLINE_BOOKING_OFF" });
+        }
+      }
       const serviceId = String(body.serviceId || "").trim();
       const requestedProfId = String(body.professionalId || "").trim();
       const startsAtRaw = String(body.startsAt || "").trim();

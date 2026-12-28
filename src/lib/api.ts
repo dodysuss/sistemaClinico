@@ -1279,6 +1279,37 @@ export interface PatientListItem {
   waContactId: string | null;
   waLastMessageAt: string | null;
   whatsappUrl: string;
+  cpf?: string | null;
+  birthDate?: string;
+  neighborhood?: string;
+  city?: string;
+  hasActivePlan?: boolean;
+  hasSigned?: boolean;
+  /** Só para quem cuida do dinheiro; para os outros vem zero. */
+  openCents?: number;
+}
+
+export interface ClienteResumo {
+  id: string;
+  name: string;
+  phone: string;
+  email: string;
+  cpf: string;
+  birthDate: string;
+  createdAt: string;
+  atendimentos: number;
+  prontuario: number;
+  planos: number;
+}
+
+export interface ImportacaoResultado {
+  simulado: boolean;
+  novos: number;
+  repetidos: number;
+  erros: number;
+  /** Novos com algum dado que foi para as observações. */
+  avisos: number;
+  itens: Array<{ linha: number; status: "novo" | "repetido" | "erro"; nome: string; phone?: string; motivo: string }>;
 }
 
 /* ================= CLIENTE PULSO API ================= */
@@ -2533,6 +2564,14 @@ export const api = {
   },
 
   /* ---------- MENSAGENS AUTOMÁTICAS ---------- */
+  /** Ferramentas da base de pacientes. */
+  clientes: {
+    repetidos: () => request<{ total: number; pares: Array<{ motivo: "cpf" | "telefone" | "nome"; a: ClienteResumo; b: ClienteResumo }> }>("/api/admin/clientes/repetidos"),
+    comparar: (a: string, b: string) => request<{ a: ClienteResumo; b: ClienteResumo }>(`/api/admin/clientes/comparar?a=${encodeURIComponent(a)}&b=${encodeURIComponent(b)}`),
+    unir: (manterId: string, outroId: string) => request<{ ok: boolean; id: string }>("/api/admin/clientes/unir", { method: "POST", body: { manterId, outroId } }),
+    importar: (body: { linhas: Array<Record<string, string>>; ddd: string; simular: boolean }) => request<ImportacaoResultado>("/api/admin/clientes/importar", { method: "POST", body }),
+    link: (id: string, pode: boolean) => request<{ pode: boolean }>(`/api/admin/clientes/${encodeURIComponent(id)}/link`, { method: "PUT", body: { pode } }),
+  },
   automacoes: {
     ver: () => request<AutomacoesResposta>("/api/admin/automacoes"),
     config: (body: { horaInicio: number; horaFim: number }) => request<AutomacoesResposta>("/api/admin/automacoes/config", { method: "PUT", body }),
