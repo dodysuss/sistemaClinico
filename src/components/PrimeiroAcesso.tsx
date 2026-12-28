@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, BadgeCheck, Check, ExternalLink, MapPin, MessageCircle, Plus, QrCode, Trash2 } from "lucide-react";
 import { api, ApiError, type DadosProfissionalInput, type PrimeiroAcesso as Status } from "../lib/api";
 import { adminPathFor, navigate, type AdminSection } from "../lib/router";
-import { ESPECIALISTAS } from "../lib/novidades";
 import { ArteCapa } from "./Novidades";
 import { DadosProfissional, cpfValido, dadosVazios } from "./DadosProfissional";
 import "../styles/novidades.css";
@@ -220,7 +219,7 @@ export const PrimeiroAcesso: React.FC<{
       const salvos: typeof equipe = [];
       if (euAtendo) {
         const r = await api.growth.primeiroAcessoEuAtendo({ funcao: meus.professionalRole.trim() || "Profissional", registro: registroDe(meus), cboCode: meus.cboCode });
-        await api.fila.salvarDadosProfissional(r.professionalId, meus);
+        await api.dia.salvarDadosProfissional(r.professionalId, meus);
         salvos.push({ nome: nomeUsuario || "Você", papel: meus.professionalRole, eu: true });
         setEuAtendo(false);
       }
@@ -228,7 +227,7 @@ export const PrimeiroAcesso: React.FC<{
       for (const o of extras) {
         try {
           const r = (await api.growth.createProfessional({ name: o.nome.trim(), role: o.dados.professionalRole.trim() || "Profissional", cboCode: o.dados.cboCode })) as { professional?: { id: string } };
-          if (r.professional?.id) await api.fila.salvarDadosProfissional(r.professional.id, o.dados);
+          if (r.professional?.id) await api.dia.salvarDadosProfissional(r.professional.id, o.dados);
           salvos.push({ nome: o.nome.trim(), papel: o.dados.professionalRole });
         } catch (e) {
           ficaram.push(o);
@@ -395,11 +394,7 @@ export const PrimeiroAcesso: React.FC<{
                 {pessoasVisiveis.length > 4 && <span className="pa-time-mais">+{pessoasVisiveis.length - 4}</span>}
               </div>
             ) : (
-              <div className="pa-fotos">
-                {ESPECIALISTAS.map((e) => (
-                  <img key={e.id} src={e.foto} alt="" draggable={false} />
-                ))}
-              </div>
+              <ArteCapa />
             )}
           </div>
         );
@@ -516,7 +511,7 @@ export const PrimeiroAcesso: React.FC<{
                   </label>
                   <label className="pa-campo is-cheio">
                     <span>Especialidade</span>
-                    <input className="input" value={clinica.especialidade} maxLength={160} onChange={(e) => setClinica({ ...clinica, especialidade: e.target.value })} placeholder="Ex.: Odontologia e fisioterapia" />
+                    <input className="input" value={clinica.especialidade} maxLength={160} onChange={(e) => setClinica({ ...clinica, especialidade: e.target.value })} placeholder="Ex.: Estética facial e corporal" />
                   </label>
                   <label className="pa-campo is-cheio">
                     <span>WhatsApp da clínica</span>

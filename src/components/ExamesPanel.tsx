@@ -21,7 +21,6 @@ export const EXAMES_COMUNS = [
   "Urina tipo 1",
   "Vitamina D",
   "Ferritina",
-  "Eletrocardiograma",
   "Raio-X de tórax",
 ];
 
@@ -69,7 +68,7 @@ export const ExamesPanel: React.FC<{
 
   const load = useCallback(async () => {
     try {
-      const r = await api.fila.exames({ patientId });
+      const r = await api.dia.exames({ patientId });
       setExams(r.exams);
       setErr("");
     } catch (e) {
@@ -101,7 +100,7 @@ export const ExamesPanel: React.FC<{
     const names = [...picked, ...custom.split(/[,;\n]/).map((s) => s.trim())].filter(Boolean);
     if (!names.length) return;
     void run("pedir", async () => {
-      await api.fila.pedirExames({ patientId, names, appointmentId });
+      await api.dia.pedirExames({ patientId, names, appointmentId });
       setPicked([]);
       setCustom("");
     });
@@ -118,12 +117,12 @@ export const ExamesPanel: React.FC<{
     }
     await run(id, async () => {
       const dataBase64 = await fileToBase64(f);
-      await api.fila.exameChegou(id, { name: f.name, mime: f.type, dataBase64 });
+      await api.dia.exameChegou(id, { name: f.name, mime: f.type, dataBase64 });
     });
   };
 
   const abrirArquivo = (id: string) => {
-    window.open(api.fila.exameArquivoUrl(id), "_blank", "noopener");
+    window.open(api.dia.exameArquivoUrl(id), "_blank", "noopener");
   };
 
   const abertos = exams.filter((e) => e.status !== "entregue");
@@ -182,14 +181,14 @@ export const ExamesPanel: React.FC<{
       )}
 
       {clinical && exams.some((x) => x.isCritical && !x.acknowledgedAt) && (
-        <div className="esp-alerts" style={{ marginBottom: 10 }}>
+        <div className="es-avisos" style={{ marginBottom: 10 }}>
           {exams
             .filter((x) => x.isCritical && !x.acknowledgedAt)
             .map((x) => (
-              <div key={x.id} className="esp-alert is-err">
+              <div key={x.id} className="es-aviso is-err">
                 <div>
                   <strong>RESULTADO CRÍTICO PENDENTE DE CIÊNCIA (Read-Back): {x.name}</strong>
-                  <div className="esp-card-sub">
+                  <div className="es-fraco">
                     {[x.resultValue && `${x.resultValue} ${x.unit || ""}`.trim(), x.refRange && `Ref: ${x.refRange}`, x.resultNote]
                       .filter(Boolean)
                       .join(" · ")}
@@ -203,7 +202,7 @@ export const ExamesPanel: React.FC<{
                     onClick={async () => {
                       setBusy(x.id);
                       try {
-                        await api.fila.acknowledgeExame(x.id, "Ciência confirmada pelo profissional no prontuário.");
+                        await api.dia.acknowledgeExame(x.id, "Ciência confirmada pelo profissional no prontuário.");
                         await load();
                       } catch (e) {
                         setErr(e instanceof Error ? e.message : "Erro ao confirmar ciência.");
@@ -269,7 +268,7 @@ export const ExamesPanel: React.FC<{
                     </button>
                   )}
                   {canDesk && e.status === "pedido" && (
-                    <button type="button" className="btn btn-ghost btn-sm" disabled={busy === e.id} onClick={() => void run(e.id, () => api.fila.exameChegou(e.id))}>
+                    <button type="button" className="btn btn-ghost btn-sm" disabled={busy === e.id} onClick={() => void run(e.id, () => api.dia.exameChegou(e.id))}>
                       Chegou (papel)
                     </button>
                   )}
@@ -291,7 +290,7 @@ export const ExamesPanel: React.FC<{
                     </button>
                   )}
                   {canDesk && e.status === "avaliado" && (
-                    <button type="button" className="btn btn-primary btn-sm" disabled={busy === e.id} onClick={() => void run(e.id, () => api.fila.exameEntregue(e.id))}>
+                    <button type="button" className="btn btn-primary btn-sm" disabled={busy === e.id} onClick={() => void run(e.id, () => api.dia.exameEntregue(e.id))}>
                       <CheckCircle2 size={14} /> Entregue
                     </button>
                   )}
@@ -353,7 +352,7 @@ export const ExamesPanel: React.FC<{
                       disabled={busy === e.id}
                       onClick={() =>
                         void run(e.id, async () => {
-                          await api.fila.avaliarExame(e.id, evalForm);
+                          await api.dia.avaliarExame(e.id, evalForm);
                           setEvalId(null);
                         })
                       }

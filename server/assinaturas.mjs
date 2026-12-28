@@ -11,14 +11,11 @@
  * - tudo que prova a assinatura (hashes, data, IP, aparelho, aceite) entra num hash de evidência.
  */
 import crypto from "node:crypto";
-import fs from "node:fs";
-import path from "node:path";
 import express from "express";
 import { createActiveClinicMiddleware, createRequireAuth, hasClinicalAccess } from "./auth.mjs";
 import { makeId } from "./db.mjs";
 import { validCpf } from "./documentos-br.mjs";
-import { podeVerPaciente } from "./routes-admin.mjs";
-import { decryptBytes, encryptBytes } from "./secrets.mjs";
+import { cofre, comErro as embrulhar, digitos, ehJpg, ehPdf, ehPng, falha, limpo, mandarArquivo, pacienteDe as acharPaciente, sha } from "./rotas-util.mjs";
 import { audit, getClientIp, origemPublica } from "./security.mjs";
 
 const MAX_PDF = 8 * 1024 * 1024;
@@ -35,10 +32,6 @@ export const ACEITE = {
   selfie: "Autorizo o uso da minha selfie somente como prova desta assinatura.",
 };
 
-const sha = (v) => crypto.createHash("sha256").update(v).digest("hex");
-const digitos = (v) => String(v || "").replace(/\D/g, "");
-const limpo = (v, max) => String(v ?? "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").trim().slice(0, max);
-const falha = (status, error, code) => Object.assign(new Error(error), { status, code });
 const iguais = (a, b) => crypto.timingSafeEqual(Buffer.from(sha(a)), Buffer.from(sha(b)));
 
 function ensureSchema(db) {
@@ -89,30 +82,15 @@ function evidencia(r) {
   );
 }
 
-const ehPdf = (b) => b.subarray(0, 5).toString("latin1") === "%PDF-";
-const ehPng = (b) => b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
-const ehJpg = (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff;
-
 export function createAssinaturas(db, { dir, wa, team }) {
   ensureSchema(db);
 
   // ---------------------------------------------------------------- arquivos
-  const seguro = (v) => String(v).replace(/[^\w-]/g, "");
-  const arquivo = (r, parte) => path.join(dir, seguro(r.clinic_id), `${seguro(r.id)}.${parte}`);
-  const gravar = (r, parte, buf) => {
-    const fp = arquivo(r, parte);
-    fs.mkdirSync(path.dirname(fp), { recursive: true, mode: 0o700 });
-    fs.writeFileSync(fp, encryptBytes(buf), { mode: 0o600 });
-  };
-  const ler = (r, parte) => {
-    try {
-      return decryptBytes(fs.readFileSync(arquivo(r, parte)));
-    } catch {
-      return null;
-    }
-  };
+  const arquivos = cofre(dir);
+  const gravar = (r, parte, buf) => arquivos.gravar(r.clinic_id, r.id, parte, buf);
+  const ler = (r, parte) => arquivos.ler(r.clinic_id, r.id, parte);
   const apagarArquivos = (r) => {
-    for (const parte of ["doc", "assinatura", "selfie"]) fs.rmSync(arquivo(r, parte), { force: true });
+    for (const parte of ["doc", "assinatura", "selfie"]) arquivos.apagar(r.clinic_id, r.id, parte);
   };
 
   const statusDe = (r) => (ABERTOS.has(r.status) && r.expires_at <= new Date().toISOString() ? "expirado" : r.status);
@@ -135,33 +113,13 @@ export function createAssinaturas(db, { dir, wa, team }) {
     declineReason: r.decline_reason,
   });
 
-  const comErro = (fn) => async (req, res) => {
-    try {
-      await fn(req, res);
-    } catch (e) {
-      if (!e.status || e.status >= 500) console.error("[pulso] assinaturas:", e?.message);
-      res.status(e.status || 500).json({ error: e.status ? e.message : "Não foi possível concluir. Tente de novo.", code: e.code || "INTERNAL_ERROR" });
-    }
-  };
-
-  const mandarArquivo = (res, buf, mime) => {
-    if (!buf) throw falha(404, "Arquivo não encontrado.", "NOT_FOUND");
-    res.setHeader("Content-Type", mime);
-    res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
-    res.setHeader("Cache-Control", "private, no-store");
-    res.end(buf);
-  };
+  const comErro = embrulhar("assinaturas");
 
   // ---------------------------------------------------------------- equipe
   const admin = express.Router();
   admin.use(createRequireAuth(db), createActiveClinicMiddleware(db));
 
-  const pacienteDe = (req, id) => {
-    const p = db.prepare("SELECT id, name, phone, cpf, birth_date, archived_at FROM patients WHERE id = ? AND clinic_id = ?").get(String(id || ""), req.clinic.id);
-    if (!p) throw falha(404, "Paciente não encontrado.", "NOT_FOUND");
-    if (!podeVerPaciente(db, req, p.id)) throw falha(403, "Este paciente não é da sua carteira.", "PATIENT_FORBIDDEN");
-    return p;
-  };
+  const pacienteDe = (req, id) => acharPaciente(db, req, id);
   const pedidoDe = (req) => {
     const r = db.prepare("SELECT * FROM signature_requests WHERE id = ? AND clinic_id = ?").get(req.params.id, req.clinic.id);
     if (!r) throw falha(404, "Documento não encontrado.", "NOT_FOUND");

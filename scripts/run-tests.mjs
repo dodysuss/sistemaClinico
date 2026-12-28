@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * Pulso â€” Suite Completa de Testes Automatizados (M19)
- * Testa: Pix EMVCo/CRC16, ICS RFC 5545, CID-10, assinatura com selfie,
+ * Pulso — Suite Completa de Testes Automatizados (M19)
+ * Testa: Pix EMVCo/CRC16, ICS RFC 5545, assinatura com selfie,
  * Auth, Prevencao de Double-Booking (409), Fluxo E2E completo (Booking -> Confirm ->
  * Triagem -> Proposta -> Pix -> Metricas do Raio-X), Isolamento Multi-Clinica e API v1.
  */
@@ -10,7 +10,6 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { generateTotpCode } from "../server/totp.mjs";
-import { scoreNews2 } from "../src/lib/news2.mjs";
 
 import {
   generatePixPayload,
@@ -21,7 +20,6 @@ import {
   crc16ccitt,
 } from "../server/pix.mjs";
 import { generateAppointmentIcs } from "../server/ics.mjs";
-import { buscarCid10, detalheCid10 } from "../server/cid10.mjs";
 import { createApp } from "../server/index.mjs";
 import { seedDatabase } from "../server/seed.mjs";
 import { backfillClinicMembers, hashPassword, openDatabase } from "../server/db.mjs";
@@ -46,44 +44,7 @@ async function test(name, fn) {
   }
 }
 
-console.log("\n=== PULSO â€” SUITE DE TESTES AUTOMATIZADOS ===\n");
-
-await test("NEWS2: limites da tabela, Escala 2, oxigênio suplementar e dados incompletos", async () => {
-  const complete = { respiratoryRate: 16, oxygenSaturation: 97, saturationScale: 1, oxygenStatus: "air", systolicBloodPressure: 120, pulse: 70, temperature: 37, consciousness: "alert" };
-  assert.equal(scoreNews2(complete).total, 0);
-  assert.equal(scoreNews2({ ...complete, respiratoryRate: 8 }).scores.respiratoryRate, 3);
-  assert.equal(scoreNews2({ ...complete, respiratoryRate: 9 }).scores.respiratoryRate, 1);
-  assert.equal(scoreNews2({ ...complete, respiratoryRate: 21 }).scores.respiratoryRate, 2);
-  assert.equal(scoreNews2({ ...complete, oxygenSaturation: 91 }).scores.oxygenSaturation, 3);
-  assert.equal(scoreNews2({ ...complete, oxygenSaturation: 94 }).scores.oxygenSaturation, 1);
-  assert.equal(scoreNews2({ ...complete, systolicBloodPressure: 90 }).scores.systolicBloodPressure, 3);
-  assert.equal(scoreNews2({ ...complete, systolicBloodPressure: 91 }).scores.systolicBloodPressure, 2);
-  assert.equal(scoreNews2({ ...complete, systolicBloodPressure: 101 }).scores.systolicBloodPressure, 1);
-  assert.equal(scoreNews2({ ...complete, systolicBloodPressure: 220 }).scores.systolicBloodPressure, 3);
-  assert.equal(scoreNews2({ ...complete, pulse: 131 }).scores.pulse, 3);
-  assert.equal(scoreNews2({ ...complete, pulse: 41 }).scores.pulse, 1);
-  assert.equal(scoreNews2({ ...complete, temperature: 35 }).scores.temperature, 3);
-  assert.equal(scoreNews2({ ...complete, temperature: 24 }).scores.temperature, 3);
-  assert.equal(scoreNews2({ ...complete, temperature: 35.1 }).scores.temperature, 1);
-  assert.equal(scoreNews2({ ...complete, temperature: 38.1 }).scores.temperature, 1);
-  assert.equal(scoreNews2({ ...complete, temperature: 46 }).scores.temperature, 2);
-  assert.equal(scoreNews2({ ...complete, temperature: 39.1 }).scores.temperature, 2);
-  const scale2Air = scoreNews2({ ...complete, saturationScale: 2, oxygenSaturation: 95 });
-  assert.equal(scale2Air.scores.oxygenSaturation, 0);
-  assert.equal(scoreNews2({ ...complete, saturationScale: 2, oxygenSaturation: 84 }).scores.oxygenSaturation, 2);
-  assert.equal(scoreNews2({ ...complete, saturationScale: 2, oxygenSaturation: 86 }).scores.oxygenSaturation, 1);
-  assert.equal(scoreNews2({ ...complete, saturationScale: 2, oxygenSaturation: 88 }).scores.oxygenSaturation, 0);
-  assert.equal(scoreNews2({ ...complete, saturationScale: 2, oxygenSaturation: 93 }).scores.oxygenSaturation, 0);
-  const scale2Oxygen = scoreNews2({ ...complete, saturationScale: 2, oxygenSaturation: 95, oxygenStatus: "oxygen" });
-  assert.equal(scale2Oxygen.scores.oxygenSaturation, 2);
-  assert.equal(scoreNews2({ ...complete, saturationScale: 2, oxygenSaturation: 97, oxygenStatus: "oxygen" }).scores.oxygenSaturation, 3);
-  assert.equal(scale2Oxygen.scores.oxygenTherapy, 2);
-  assert.equal(scoreNews2({ ...complete, oxygenStatus: "oxygen" }).total, 2);
-  const incomplete = scoreNews2({ ...complete, consciousness: null });
-  assert.equal(incomplete.total, null);
-  assert.equal(incomplete.complete, false);
-  assert.deepEqual(incomplete.missing, ["consciência"]);
-});
+console.log("\n=== PULSO — SUITE DE TESTES AUTOMATIZADOS ===\n");
 
 // 1. Pix EMVCo / CRC16 + ICS
 await test("Pix EMVCo: gera payload valido, CRC16 confere e QR Code PNG DataURL e gerado", async () => {
@@ -140,15 +101,6 @@ await test("ICS RFC 5545: gera evento VCALENDAR valido com resumo e horarios", a
   assert.ok(ics.includes("Avaliacao Clinica"));
 });
 
-// 2. CID-10
-await test("CID-10: tabela local acha por código e por nome, sem depender de base externa", async () => {
-  assert.equal(buscarCid10("I10", 5)[0].codigo, "I10");
-  assert.ok(buscarCid10("hipertensao essencial", 10).some((c) => c.codigo === "I10"), "busca sem acento");
-  assert.ok(buscarCid10("M54.5", 5).some((c) => c.codigo === "M545"), "aceita o ponto");
-  assert.ok(detalheCid10("M545").relacionados.length > 0);
-  assert.equal(detalheCid10("ZZZ9"), null);
-});
-
 // 3. Testes HTTP Integrados em SQLite Temporario
 const tmpDb = path.join(os.tmpdir(), `pulso-e2e-${Date.now()}.sqlite`);
 const tmpWaDir = fs.mkdtempSync(path.join(os.tmpdir(), "pulso-wa-"));
@@ -203,7 +155,7 @@ try {
     adminProfessionalId = db.prepare("SELECT professional_id FROM clinic_members WHERE user_id = ? AND clinic_id = ?").get(me.json.user.id, clinicA.id)?.professional_id || null;
   });
 
-  await test("Demo por função: recepção, enfermagem e médico entram com o acesso certo; dia demo, problemas e perfil", async () => {
+  await test("Demo por função: recepção, enfermagem e médico entram com o acesso certo; dia demo e perfil", async () => {
     const entrar = async (as) => {
       const r = await httpJson("/api/auth/demo-login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(as ? { as } : {}) });
       return { status: r.status, json: r.json, H: { "Content-Type": "application/json", Cookie: (r.headers.get("set-cookie") || "").split(";")[0] } };
@@ -212,6 +164,7 @@ try {
     const rec = await entrar("recepcao");
     const enf = await entrar("enfermagem");
     const med = await entrar("medico");
+    const donoDemo = (await entrar()).H.Cookie;
     for (const [x, acc] of [[rec, "recepcao"], [enf, "enfermagem"], [med, "profissional"]]) {
       assert.equal(x.status, 200, JSON.stringify(x.json));
       const me = await httpJson("/api/auth/me", { headers: x.H });
@@ -219,32 +172,31 @@ try {
       assert.deepEqual(c.accesses, [acc]);
     }
     // Dia demo: tem gente na fila hoje (e não duplica num segundo login).
-    const fila = await httpJson("/api/admin/fila", { headers: med.H });
+    const fila = await httpJson("/api/admin/dia", { headers: med.H });
     assert.equal(fila.status, 200);
     const n1 = db.prepare("SELECT COUNT(*) AS n FROM appointments WHERE id LIKE 'apt_demo_%'").get().n;
     await entrar("medico");
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM appointments WHERE id LIKE 'apt_demo_%'").get().n, n1);
 
-    // Problemas: médico resolve e o histórico guarda; enfermagem só vê; recepção não vê.
+    // Lista de problemas, CID, fila com escuta e TV saíram: é um sistema de estética.
     const pid = db.prepare("SELECT id FROM patients WHERE clinic_id = 'cli_helena' ORDER BY id LIMIT 1").get().id;
-    const novo = await httpJson(`/api/admin/patients/${pid}/problemas`, { method: "POST", headers: med.H, body: JSON.stringify({ label: "Dor lombar" }) });
-    assert.equal(novo.status, 201, JSON.stringify(novo.json));
-    const prob = novo.json.problems.find((p) => p.label === "Dor lombar");
-    assert.equal(prob.status, "pendente");
-    const res = await httpJson(`/api/admin/patients/${pid}/problemas/${prob.id}`, { method: "PATCH", headers: med.H, body: JSON.stringify({ status: "resolvido", note: "Melhorou" }) });
-    const done = res.json.problems.find((p) => p.id === prob.id);
-    assert.equal(done.status, "resolvido");
-    assert.ok(done.resolvedAt);
-    assert.deepEqual(done.history.map((h) => h.action), ["aberto", "resolvido"]);
-    assert.equal(done.history[1].by, "Dr. Rafael Nogueira");
-    assert.equal((await httpJson(`/api/admin/patients/${pid}/problemas`, { headers: enf.H })).status, 200);
-    assert.equal((await httpJson(`/api/admin/patients/${pid}/problemas/${prob.id}`, { method: "PATCH", headers: enf.H, body: JSON.stringify({ status: "pendente" }) })).status, 403);
-    assert.equal((await httpJson(`/api/admin/patients/${pid}/problemas`, { headers: rec.H })).status, 403);
-    // Evolução com CID abre o problema sozinha.
-    const ev = await httpJson(`/api/admin/patients/${pid}/notes`, { method: "POST", headers: med.H, body: JSON.stringify({ subjective: "Pressão alta", cidCode: "I10", cidLabel: "Hipertensão essencial" }) });
-    assert.equal(ev.status, 201, JSON.stringify(ev.json));
-    const lista = await httpJson(`/api/admin/patients/${pid}/problemas`, { headers: med.H });
-    assert.ok(lista.json.problems.some((p) => p.cidCode === "I10" && p.status === "pendente"));
+    const algum = fila.json.items[0].id;
+    for (const [url, method] of [
+      [`/api/admin/patients/${pid}/problemas`, "GET"],
+      ["/api/admin/cid10/I10", "GET"],
+      ["/api/admin/cid10/busca?q=I10", "GET"],
+      ["/api/admin/tv/chave", "GET"],
+      ["/api/admin/fila", "GET"],
+      [`/api/admin/dia/${algum}/chamar`, "POST"],
+      [`/api/admin/dia/${algum}/escuta`, "POST"],
+      [`/api/admin/appointments/${algum}/call-tv`, "POST"],
+      ["/api/public/tv/dra-helena-vilar", "GET"],
+    ]) {
+      const r = await httpJson(url, { method, headers: { "Content-Type": "application/json", Cookie: donoDemo }, ...(method === "POST" ? { body: "{}" } : {}) });
+      assert.equal(r.status, 404, `${method} ${url}`);
+    }
+    // Quem ficou "chamado na TV" numa versão antiga volta para "chegou" ao abrir o sistema.
+    assert.equal((await httpJson(`/api/admin/appointments/${algum}/status`, { method: "POST", headers: { "Content-Type": "application/json", Cookie: donoDemo }, body: JSON.stringify({ status: "called" }) })).status, 400);
 
     // Meu perfil: o médico muda a própria sala; recepção não mexe em agenda de ninguém.
     const perf = await httpJson("/api/admin/me/perfil", { method: "PUT", headers: med.H, body: JSON.stringify({ name: "Dr. Rafael Nogueira", professional: { roomName: "Consultório 07", slotIntervalMin: 20 } }) });
@@ -256,9 +208,6 @@ try {
     assert.equal(pr.status, 200);
     assert.equal(pr.json.professional, null);
 
-    // Consulta CID-10 no consultório; recepção fora. As rotas do SUS não existem mais.
-    assert.equal((await httpJson("/api/admin/cid10/I10", { headers: med.H })).status, 200);
-    assert.equal((await httpJson("/api/admin/cid10/I10", { headers: rec.H })).status, 403);
   });
 
   await test("Recepção recebe: gera Pix da consulta (QR + copia e cola), confirma, recebe em dinheiro e fecha o caixa do dia", async () => {
@@ -269,30 +218,30 @@ try {
     const rec = await entrar("recepcao");
     const enf = await entrar("enfermagem");
     db.prepare("UPDATE clinics SET pix_key = COALESCE(NULLIF(pix_key, ''), 'financeiro@helena.test') WHERE id = 'cli_helena'").run();
-    const fila = await httpJson("/api/admin/fila", { headers: rec });
+    const fila = await httpJson("/api/admin/dia", { headers: rec });
     const [a, b] = fila.json.items.filter((i) => i.patient && i.priceCents > 0 && (i.paidCents || 0) < i.priceCents);
     assert.ok(a && b, "precisa de dois atendimentos com valor em aberto");
     assert.equal(typeof a.paidCents, "number");
     const antes = (await httpJson("/api/admin/caixa/hoje", { headers: rec })).json.totalCents;
 
     // Pix: QR + copia e cola; gerar de novo com o mesmo valor reaproveita a mesma cobrança.
-    const pix = await httpJson(`/api/admin/fila/${a.id}/pix`, { method: "POST", headers: rec, body: JSON.stringify({ amountCents: 15000 }) });
+    const pix = await httpJson(`/api/admin/dia/${a.id}/pix`, { method: "POST", headers: rec, body: JSON.stringify({ amountCents: 15000 }) });
     assert.equal(pix.status, 201, JSON.stringify(pix.json));
     assert.ok(pix.json.pix.payload.startsWith("000201"));
     assert.ok(pix.json.pix.qrDataUrl.startsWith("data:image/png"));
-    const pix2 = await httpJson(`/api/admin/fila/${a.id}/pix`, { method: "POST", headers: rec, body: JSON.stringify({ amountCents: 15000 }) });
+    const pix2 = await httpJson(`/api/admin/dia/${a.id}/pix`, { method: "POST", headers: rec, body: JSON.stringify({ amountCents: 15000 }) });
     assert.equal(pix2.json.transactionId, pix.json.transactionId);
     const pend = db.prepare("SELECT status, method, amount_cents FROM transactions WHERE id = ?").get(pix.json.transactionId);
     assert.equal(pend.status, "pending");
     // Caiu: confirma a mesma cobrança, sem lançar outra.
-    const ok = await httpJson(`/api/admin/fila/${a.id}/pagamento`, { method: "POST", headers: rec, body: JSON.stringify({ method: "pix", transactionId: pix.json.transactionId }) });
+    const ok = await httpJson(`/api/admin/dia/${a.id}/pagamento`, { method: "POST", headers: rec, body: JSON.stringify({ method: "pix", transactionId: pix.json.transactionId }) });
     assert.equal(ok.status, 201, JSON.stringify(ok.json));
     assert.equal(ok.json.transactionId, pix.json.transactionId);
     assert.equal(db.prepare("SELECT status FROM transactions WHERE id = ?").get(pix.json.transactionId).status, "paid");
 
     // Gerou Pix mas o paciente pagou em dinheiro: o Pix pendente é cancelado.
-    const pixB = await httpJson(`/api/admin/fila/${b.id}/pix`, { method: "POST", headers: rec, body: JSON.stringify({ amountCents: 9000 }) });
-    const din = await httpJson(`/api/admin/fila/${b.id}/pagamento`, { method: "POST", headers: rec, body: JSON.stringify({ method: "dinheiro", amountCents: 9000 }) });
+    const pixB = await httpJson(`/api/admin/dia/${b.id}/pix`, { method: "POST", headers: rec, body: JSON.stringify({ amountCents: 9000 }) });
+    const din = await httpJson(`/api/admin/dia/${b.id}/pagamento`, { method: "POST", headers: rec, body: JSON.stringify({ method: "dinheiro", amountCents: 9000 }) });
     assert.equal(din.status, 201);
     assert.equal(db.prepare("SELECT status FROM transactions WHERE id = ?").get(pixB.json.transactionId).status, "cancelled");
 
@@ -301,13 +250,13 @@ try {
     assert.equal(cx.status, 200);
     assert.equal(cx.json.totalCents - antes, 24000);
     assert.ok(cx.json.porForma.dinheiro >= 9000);
-    const depois = (await httpJson("/api/admin/fila", { headers: rec })).json.items.find((i) => i.id === b.id);
+    const depois = (await httpJson("/api/admin/dia", { headers: rec })).json.items.find((i) => i.id === b.id);
     assert.equal(depois.paidCents - (b.paidCents || 0), 9000);
 
     // Enfermagem não mexe no caixa; valor inválido é recusado.
     assert.equal((await httpJson("/api/admin/caixa/hoje", { headers: enf })).status, 403);
-    assert.equal((await httpJson(`/api/admin/fila/${a.id}/pix`, { method: "POST", headers: enf, body: JSON.stringify({ amountCents: 1000 }) })).status, 403);
-    assert.equal((await httpJson(`/api/admin/fila/${a.id}/pix`, { method: "POST", headers: rec, body: JSON.stringify({ amountCents: 50 }) })).status, 400);
+    assert.equal((await httpJson(`/api/admin/dia/${a.id}/pix`, { method: "POST", headers: enf, body: JSON.stringify({ amountCents: 1000 }) })).status, 403);
+    assert.equal((await httpJson(`/api/admin/dia/${a.id}/pix`, { method: "POST", headers: rec, body: JSON.stringify({ amountCents: 50 }) })).status, 400);
   });
   await test("Fluxo E2E completo: Agendamento Publico -> Double-Booking 409 -> Confirmacao -> Triagem -> ICS -> Proposta -> Pix -> Metricas do Raio-X", async () => {
     const pub = await httpJson(`/api/public/clinic/${clinicA.slug}`);
@@ -445,14 +394,6 @@ try {
       "Receita recebida deve refletir baixa do Pix",
     );
 
-    // TV: sem o código não mostra a fila; com o código que o painel entrega, mostra.
-    assert.equal((await httpJson(`/api/public/tv/${clinicA.slug}`)).status, 401);
-    const chave = await httpJson(`/api/admin/tv/chave?slug=${clinicA.slug}`, { headers: { Cookie: adminCookie, "X-Clinic-Id": clinicA.id } });
-    assert.equal(chave.status, 200, JSON.stringify(chave.json));
-    const tvRes = await httpJson(`/api/public/tv/${clinicA.slug}?k=${encodeURIComponent(chave.json.key)}`);
-    assert.equal(tvRes.status, 200);
-    assert.equal(tvRes.json.clinic.slug, clinicA.slug);
-    assert.equal((await httpJson(`/api/public/tv/${clinicA.slug}?k=${"x".repeat(chave.json.key.length)}`)).status, 401);
   });
 
   await test("Isolamento Multi-Clinica: clonar clinica B nao vaza pacientes da clinica A", async () => {
@@ -1601,7 +1542,7 @@ try {
     assert.ok(cdsAudit >= 1, "Override CDS deve gerar trilha em audit_log");
   });
 
-  await test("Fase 1 P0: imutabilidade + adendo CFM, consentimento triagem backend, sexo e auditoria /fila", async () => {
+  await test("Fase 1 P0: imutabilidade + adendo CFM, consentimento triagem backend, sexo e auditoria /dia", async () => {
     const H = { "Content-Type": "application/json", Cookie: ownerCookie, "X-Clinic-Id": clinicA.id };
     const patientId = db.prepare("SELECT id FROM patients WHERE clinic_id = ? LIMIT 1").get(clinicA.id).id;
 
@@ -1703,52 +1644,12 @@ try {
       assert.equal(noConsent.json.code, "CONSENT_REQUIRED");
     }
 
-    // 6. Auditoria cobre leitura de /fila
-    const beforeAudit = db.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'admin.read_patient' AND path LIKE '%fila%'").get().n;
-    const filaRes = await httpJson("/api/admin/fila", { headers: H });
+    // 6. Auditoria cobre leitura de /dia
+    const beforeAudit = db.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'admin.read_patient' AND path LIKE '%dia%'").get().n;
+    const filaRes = await httpJson("/api/admin/dia", { headers: H });
     assert.equal(filaRes.status, 200);
-    const afterAudit = db.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'admin.read_patient' AND path LIKE '%fila%'").get().n;
-    assert.ok(afterAudit > beforeAudit, "GET /api/admin/fila deve registrar auditoria");
-  });
-
-  await test("Especialidades: guarda Odontologia, Cardiologia e Fisioterapia no prontuário", async () => {
-    const H = { "Content-Type": "application/json", Cookie: ownerCookie, "X-Clinic-Id": clinicA.id };
-    const patientId = db.prepare("SELECT id FROM patients WHERE clinic_id = ? LIMIT 1").get(clinicA.id).id;
-    const rOd = await httpJson(`/api/admin/patients/${patientId}/notes`, {
-      method: "POST",
-      headers: H,
-      body: JSON.stringify({
-        specialtyKey: "odontologia",
-        specialtyData: { dentition: "permanente", teeth: { "16": { status: "carie", faces: ["O", "M"], procedure: "Restauração resina" } } },
-      }),
-    });
-    assert.equal(rOd.status, 201, JSON.stringify(rOd.json));
-    assert.equal(rOd.json.note.specialtyKey, "odontologia");
-    assert.equal(rOd.json.note.specialtyData.teeth["16"].status, "carie");
-
-    const rCardio = await httpJson(`/api/admin/patients/${patientId}/notes`, {
-      method: "POST",
-      headers: H,
-      body: JSON.stringify({
-        specialtyKey: "cardiologia",
-        specialtyData: { paDir: "130/80", fc: "72", eco: { realizado: true, fevePct: "62" } },
-      }),
-    });
-    assert.equal(rCardio.status, 201, JSON.stringify(rCardio.json));
-    assert.equal(rCardio.json.note.specialtyKey, "cardiologia");
-    assert.equal(rCardio.json.note.specialtyData.eco.fevePct, "62");
-
-    const rFisio = await httpJson(`/api/admin/patients/${patientId}/notes`, {
-      method: "POST",
-      headers: H,
-      body: JSON.stringify({
-        specialtyKey: "fisioterapia",
-        specialtyData: { sessaoAtual: 3, totalSessoes: 10, evaDor: 4, condutas: ["Cinesioterapia"] },
-      }),
-    });
-    assert.equal(rFisio.status, 201, JSON.stringify(rFisio.json));
-    assert.equal(rFisio.json.note.specialtyKey, "fisioterapia");
-    assert.equal(rFisio.json.note.specialtyData.evaDor, 4);
+    const afterAudit = db.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'admin.read_patient' AND path LIKE '%dia%'").get().n;
+    assert.ok(afterAudit > beforeAudit, "GET /api/admin/dia deve registrar auditoria");
   });
 
   await test("Prontuario: evolucao guarda o mapa do corpo e a receita (campo drug do painel)", async () => {
@@ -1788,7 +1689,7 @@ try {
     const detail = await httpJson(`/api/admin/patients/${patientId}`, { headers: H });
     assert.ok(detail.json.clinicalNotes.some((n) => (n.bodyMarks || []).some((m) => m.region === "ombro_e")), "Ficha devolve as marcas");
   });
-  await test("Equipes (PEC): recepcao -> escuta -> medico -> desfecho -> recepcao, exames com recado, cada um no seu quadrado", async () => {
+  await test("Equipes: recepcao -> profissional -> desfecho -> recepcao, exames com recado, cada um no seu quadrado", async () => {
     const H = { "Content-Type": "application/json", Cookie: ownerCookie };
     const mk = async (name, email) => {
       const r = await httpJson("/api/admin/whatsapp/team/members", { method: "POST", headers: H, body: JSON.stringify({ name, email, password: "senha-inicial-forte" }) });
@@ -1835,13 +1736,13 @@ try {
       [HC, "/api/admin/finance/summary"],
       [HC, "/api/admin/whatsapp/conversations"],
       [HL, "/api/admin/overview"],
-      [HR, "/api/admin/cid10/busca?q=I10"],
+      [HR, `/api/admin/patients/${db.prepare("SELECT id FROM patients WHERE clinic_id = ? LIMIT 1").get(clinicA.id).id}/allergies`],
     ]) {
       assert.equal((await httpJson(url, { headers: hdr })).status, 403, url);
     }
 
     // 1) Recepcao poe na fila quem chegou sem hora marcada.
-    const add = await httpJson("/api/admin/fila", {
+    const add = await httpJson("/api/admin/dia", {
       method: "POST",
       headers: HR,
       body: JSON.stringify({ name: "Joana Demanda", phone: "(11) 97777-1234", professionalId: prof.id, serviceId: service.id, queixa: "Tontura" }),
@@ -1850,35 +1751,20 @@ try {
     const item = add.json.item;
     assert.equal(item.status, "waiting");
     assert.equal(item.chiefComplaint, "", "recepcao nao ve a queixa");
-    assert.equal((await httpJson(`/api/admin/fila/${item.id}/escuta`, { method: "POST", headers: HR, body: "{}" })).status, 403);
-    assert.equal((await httpJson(`/api/admin/fila/${item.id}/finalizar`, { method: "POST", headers: HR, body: "{}" })).status, 403);
+    assert.equal((await httpJson(`/api/admin/dia/${item.id}/finalizar`, { method: "POST", headers: HR, body: "{}" })).status, 403);
 
-    // 2) Escuta inicial pela enfermagem, com classificacao de risco.
-    const esc = await httpJson(`/api/admin/fila/${item.id}/escuta`, {
-      method: "POST",
-      headers: HL,
-      body: JSON.stringify({ pa: "150/95", fc: 98, sat: 97, temp: "36,8", queixa: "Tontura ao levantar", risk: "amarelo" }),
-    });
-    assert.equal(esc.status, 200, JSON.stringify(esc.json));
-    assert.equal(esc.json.item.escuta.pa, "150/95");
-    assert.equal(esc.json.item.escuta.temp, 36.8);
-    const filaRita = (await httpJson("/api/admin/fila", { headers: HR })).json.items.find((i) => i.id === item.id);
-    assert.equal(filaRita.risk, "amarelo", "recepcao ve a cor do risco");
-    assert.equal(filaRita.escutaFeita, true);
-    assert.equal(filaRita.escuta, null, "mas nao os sinais vitais");
-    const filaCaio = (await httpJson("/api/admin/fila?mine=1", { headers: HC })).json;
+    // 2) O profissional ve so os atendimentos dele.
+    const filaCaio = (await httpJson("/api/admin/dia?mine=1", { headers: HC })).json;
     assert.ok(filaCaio.items.every((i) => i.professional.id === prof.id), "Minha fila: so os pacientes dele");
-    assert.equal(filaCaio.items.find((i) => i.id === item.id).escuta.pa, "150/95");
     assert.equal(filaCaio.items[0].priceCents, null, "medico nao ve dinheiro na fila");
 
-    // 3) Medico chama (TV), atende, pede exame e finaliza com retorno.
-    assert.equal((await httpJson(`/api/admin/fila/${item.id}/chamar`, { method: "POST", headers: HC, body: "{}" })).json.item.status, "called");
-    assert.equal((await httpJson(`/api/admin/fila/${item.id}/iniciar`, { method: "POST", headers: HC, body: "{}" })).json.item.status, "in_progress");
+    // 3) Profissional atende, pede exame e finaliza com retorno.
+    assert.equal((await httpJson(`/api/admin/dia/${item.id}/iniciar`, { method: "POST", headers: HC, body: "{}" })).json.item.status, "in_progress");
     const ex = await httpJson("/api/admin/exames", { method: "POST", headers: HC, body: JSON.stringify({ patientId: item.patient.id, names: ["Hemograma", "Ferritina"], appointmentId: item.id }) });
     assert.equal(ex.status, 201);
-    const fin = await httpJson(`/api/admin/fila/${item.id}/finalizar`, { method: "POST", headers: HC, body: JSON.stringify({ tipo: "retorno", retornoDias: 30, recado: "Trazer os exames" }) });
+    const fin = await httpJson(`/api/admin/dia/${item.id}/finalizar`, { method: "POST", headers: HC, body: JSON.stringify({ tipo: "retorno", retornoDias: 30, recado: "Trazer os exames" }) });
     assert.equal(fin.json.item.status, "completed");
-    assert.equal((await httpJson(`/api/admin/fila/${item.id}/finalizar`, { method: "POST", headers: HC, body: "{}" })).status, 409, "nao finaliza duas vezes");
+    assert.equal((await httpJson(`/api/admin/dia/${item.id}/finalizar`, { method: "POST", headers: HC, body: "{}" })).status, 409, "nao finaliza duas vezes");
 
     // 4) Recepcao recebe as tarefas: agendar retorno e receber pela consulta.
     let tasks = (await httpJson("/api/admin/tarefas", { headers: HR })).json.tasks.filter((t) => t.appointmentId === item.id);
@@ -1887,7 +1773,7 @@ try {
     const cobrar = tasks.find((t) => t.kind === "cobrar");
     assert.equal(cobrar.amountCents, service.price_cents);
     assert.equal((await httpJson("/api/admin/tarefas", { headers: HC })).status, 403);
-    const pay = await httpJson(`/api/admin/fila/${item.id}/pagamento`, { method: "POST", headers: HR, body: JSON.stringify({ method: "pix", amountCents: cobrar.amountCents }) });
+    const pay = await httpJson(`/api/admin/dia/${item.id}/pagamento`, { method: "POST", headers: HR, body: JSON.stringify({ method: "pix", amountCents: cobrar.amountCents }) });
     assert.equal(pay.status, 201);
     tasks = (await httpJson("/api/admin/tarefas", { headers: HR })).json.tasks;
     assert.ok(tasks.find((t) => t.id === cobrar.id).doneAt, "cobranca baixada");
@@ -1939,7 +1825,7 @@ try {
 
     // 7) Outra clinica nao mexe na fila desta.
     const intruderNow = (await loginAs("intruso@teste.com", "nova-senha-bem-forte")).cookie;
-    const cross = await httpJson(`/api/admin/fila/${item.id}/chamar`, { method: "POST", headers: { "Content-Type": "application/json", Cookie: intruderNow, "X-Clinic-Id": clinicA.id }, body: "{}" });
+    const cross = await httpJson(`/api/admin/dia/${item.id}/iniciar`, { method: "POST", headers: { "Content-Type": "application/json", Cookie: intruderNow, "X-Clinic-Id": clinicA.id }, body: "{}" });
     assert.equal(cross.status, 403);
     const crossOwn = await httpJson(`/api/admin/exames/${hemo.id}/arquivo`, { headers: { Cookie: intruderNow } });
     assert.equal(crossOwn.status, 404, "na propria clinica dele o exame nao existe");
@@ -2019,13 +1905,13 @@ try {
     assert.ok(JSON.stringify((await httpJson(`/api/admin/patients/${pac.id}`, { headers: H })).json).includes("Penicilina"), "como dono, com alergia");
     assert.equal((await httpJson("/api/admin/finance/summary", { headers: HV })).status, 403, "como recepção, sem financeiro");
     assert.equal((await httpJson("/api/admin/acessos", { headers: HV })).status, 403, "como recepção, sem configurações");
-    const grava = await httpJson("/api/admin/fila", { method: "POST", headers: HV, body: JSON.stringify({ name: "Teste", professionalId: prof.id }) });
+    const grava = await httpJson("/api/admin/dia", { method: "POST", headers: HV, body: JSON.stringify({ name: "Teste", professionalId: prof.id }) });
     assert.equal(grava.status, 403);
     assert.equal(grava.json.code, "VISITOR_READ_ONLY");
-    assert.equal((await httpJson("/api/admin/fila", { headers: { ...H, "X-Pulso-Ver-Como": "profissional" } })).status, 200, "como consultório");
+    assert.equal((await httpJson("/api/admin/dia", { headers: { ...H, "X-Pulso-Ver-Como": "profissional" } })).status, 200, "como consultório");
     // Só a gestão usa o modo visitante.
     const rec = await loginAs("rita@clinica-a.com", "senha-inicial-forte");
-    assert.equal((await httpJson("/api/admin/fila", { headers: { Cookie: rec.cookie, "X-Pulso-Ver-Como": "enfermagem" } })).status, 403, "recepção não vira enfermagem");
+    assert.equal((await httpJson("/api/admin/dia", { headers: { Cookie: rec.cookie, "X-Pulso-Ver-Como": "enfermagem" } })).status, 403, "recepção não vira enfermagem");
   });
 
   await test("Anexos do atendimento: médico anexa foto/PDF, arquivo falso é barrado, recepção não vê, servido em caixa de areia", async () => {
@@ -2148,7 +2034,6 @@ try {
     assert.equal(dentista.status, 201, JSON.stringify(dentista.json));
     const den = db.prepare("SELECT * FROM professionals WHERE id = ?").get(dentista.json.professionalId);
     assert.equal(den.cbo_code, "2232-08");
-    assert.equal(den.specialty_key, "odontologia", "abre o odontograma");
     assert.equal(den.council, "CRO", "conselho vem do grupo do CBO");
     assert.equal(den.registry, "CRO-MG 12345");
     assert.equal(den.cpf, "52998224725");
@@ -2161,21 +2046,15 @@ try {
     // Editar depois: vira fisioterapeuta, troca a ficha e o conselho.
     const edit = await httpJson(`/api/admin/profissionais/${den.id}/dados`, { method: "PUT", headers: H, body: JSON.stringify({ cboCode: "2236-05", councilNumber: "99887-F" }) });
     assert.equal(edit.status, 200, JSON.stringify(edit.json));
-    assert.equal(edit.json.professional.specialtyKey, "fisioterapia");
     assert.equal(edit.json.professional.council, "CREFITO");
     assert.equal(edit.json.professional.registry, "CREFITO-MG 99887-F");
     assert.equal((await httpJson(`/api/admin/profissionais/${den.id}/dados`, { method: "PUT", headers: H, body: JSON.stringify({ cboCode: "3222-05" }) })).json.code, "CBO_NOT_ALLOWED");
-    // Cardiologista abre o painel de cardio; outro médico volta ao SOAP geral (cadastro e Estúdio usam a mesma regra).
+    // Trocar de profissão troca o conselho.
     const cardio = await httpJson(`/api/admin/profissionais/${den.id}/dados`, { method: "PUT", headers: H, body: JSON.stringify({ cboCode: "2251-20" }) });
-    assert.equal(cardio.json.professional.specialtyKey, "cardiologia");
     assert.equal(cardio.json.professional.council, "CRM");
-    const ctxCardio = await httpJson("/api/admin/context", { headers: H });
-    assert.equal(ctxCardio.json.professionals.find((p) => p.id === den.id)?.specialtyKey, "cardiologia", "prontuário lê a ficha nova");
     const viaEstudio = await httpJson(`/api/admin/studio/professionals/${den.id}`, { method: "PUT", headers: H, body: JSON.stringify({ cboCode: "2251-25" }) });
     assert.equal(viaEstudio.status, 200, viaEstudio.text);
-    assert.equal(db.prepare("SELECT specialty_key FROM professionals WHERE id = ?").get(den.id).specialty_key, "geral");
     await httpJson(`/api/admin/studio/professionals/${den.id}`, { method: "PUT", headers: H, body: JSON.stringify({ cboCode: "2236-05" }) });
-    assert.equal(db.prepare("SELECT specialty_key FROM professionals WHERE id = ?").get(den.id).specialty_key, "fisioterapia");
     const listaAcessos = await httpJson("/api/admin/acessos", { headers: H });
     const naLista = listaAcessos.json.professionals.find((p) => p.id === den.id);
     assert.equal(naLista.cboDescricao, "Fisioterapeuta geral");
@@ -2185,7 +2064,6 @@ try {
     const far = db.prepare("SELECT * FROM professionals WHERE id = ?").get(farma.json.professionalId);
     assert.equal(far.council, "CRF");
     assert.equal(far.registry, "CRF-SP 54321");
-    assert.equal(far.specialty_key, "geral");
     assert.equal(far.active, 1);
     assert.equal(cbos.json.grupos[3].cbos.length, 8);
     // Recepção não mexe em dados de profissional.
@@ -2799,7 +2677,7 @@ try {
     db.prepare("DELETE FROM ai_usage WHERE clinic_id = ?").run(clinicId);
     // Recepção nunca chega no assistente.
     const rita = await loginAs("rita@clinica-a.com", "senha-inicial-forte");
-    const resp = await httpJson("/api/admin/fila/qualquer/ia", { method: "POST", headers: { "Content-Type": "application/json", Cookie: rita.cookie }, body: JSON.stringify({ messages: [{ role: "user", content: "oi" }] }) });
+    const resp = await httpJson("/api/admin/dia/qualquer/ia", { method: "POST", headers: { "Content-Type": "application/json", Cookie: rita.cookie }, body: JSON.stringify({ messages: [{ role: "user", content: "oi" }] }) });
     assert.equal(resp.status, 403);
   });
 
@@ -2941,7 +2819,7 @@ try {
   });
 
   await test("Segurança/maiúsculas: /API/Admin sem sessão é 401 e a recepção não lê prontuário trocando a caixa da URL", async () => {
-    for (const p of ["/API/admin/overview", "/Api/Admin/patients", "/api/ADMIN/fila", "/API/ADMIN/WHATSAPP/AI"]) {
+    for (const p of ["/API/admin/overview", "/Api/Admin/patients", "/api/ADMIN/dia", "/API/ADMIN/WHATSAPP/AI"]) {
       assert.equal((await fetch(BASE + p)).status, 401, `${p} precisa de login`);
     }
     const rita = await loginAs("rita@clinica-a.com", "senha-inicial-forte");
@@ -3107,12 +2985,6 @@ try {
     const dono = await httpJson("/api/admin/whatsapp/team/members", { method: "POST", headers: { "Content-Type": "application/json", Cookie: adminCookie, "X-Clinic-Id": clinicA.id }, body: JSON.stringify({ name: "Admin do Dono", email: "admin-do-dono@seg.test", password: "senha-inicial-forte", role: "admin" }) });
     assert.equal(dono.status, 201, dono.text);
 
-    // TV: recepção pega o código; enfermagem não; sem código nada sai.
-    const k = await httpJson(`/api/admin/tv/chave?slug=${clinicA.slug}`, { headers: rec });
-    assert.equal(k.status, 200);
-    assert.equal((await httpJson(`/api/admin/tv/chave?slug=${clinicA.slug}`, { headers: enf })).status, 403);
-    assert.equal((await httpJson(`/api/public/tv/${clinicA.slug}`)).status, 401);
-    assert.equal((await httpJson(`/api/public/tv/${clinicA.slug}?k=${encodeURIComponent(k.json.key)}`)).status, 200);
   });
 
   await test("LGPD: gestão baixa os dados do paciente; remover arquiva quem tem prontuário e apaga quem nunca foi atendido; recepção não faz nenhum dos dois", async () => {
@@ -3153,7 +3025,7 @@ try {
     }
   });
 
-  await test("Fase 3: CIAP-2 e CID na evolução, telemedicina, CPF único e retificação do CID por adendo", async () => {
+  await test("Fase 3: evolução com receita, telemedicina, CPF único e retificação por adendo", async () => {
     const G = { "Content-Type": "application/json", Cookie: adminCookie, "X-Clinic-Id": clinicA.id };
     const rec = { Cookie: adminCookie, "X-Pulso-Ver-Como": "recepcao", "X-Clinic-Id": clinicA.id };
 
@@ -3175,11 +3047,6 @@ try {
     assert.equal(clinicianLogin.status, 200, clinicianLogin.text);
     clinicalCookie = (clinicianLogin.headers.get("set-cookie") || "").split(";")[0];
     const C = { "Content-Type": "application/json", Cookie: clinicalCookie, "X-Clinic-Id": clinicA.id };
-
-    // 1. Busca CIAP-2
-    const ciap = await httpJson("/api/admin/cid10/ciap2?q=hipertens", { headers: G });
-    assert.equal(ciap.status, 200, ciap.text);
-    assert.ok((ciap.json?.items || []).some((i) => i.code === "K86"), "K86 encontrado na tabela CIAP-2");
 
     // 2. Cria paciente completo (sexo + nascimento) + configura CNES e CBO
     const patRes = await httpJson("/api/admin/patients", {
@@ -3240,7 +3107,7 @@ try {
     assert.equal(amendment.status, 201, amendment.text);
     assert.equal(amendment.json.note.encounterAt, normalizedEncounterAt);
 
-    // 3. Cria evolução assinada com CID-10 + CIAP-2 + prescrição
+    // 3. Cria evolução assinada com prescrição
     const noteRes = await httpJson(`/api/admin/patients/${patId}/notes`, {
       method: "POST",
       headers: C,
@@ -3249,25 +3116,20 @@ try {
         subjective: "Cefaleia e PA elevada",
         assessment: "HAS essencial",
         plan: "Losartana 50mg",
-        cidCode: "I10",
-        cidLabel: "Hipertensão essencial",
-        ciap2Code: "K86",
-        ciap2Label: "Hipertensão sem complicações",
         encounterAt,
         encounterModality: "presencial",
         prescription: [{ drug: "Losartana 50mg", dosage: "1 cp VO 12/12h", instructions: "Uso contínuo" }],
       }),
     });
     assert.equal(noteRes.status, 201, `${noteRes.text} (profRow=${profRow?.id || "null"}; sessionProfessional=${adminProfessionalId || "null"}; clinic=${clinicA.id})`);
-    assert.equal(noteRes.json.note.ciap2Code, "K86");
 
     // 4. Retificação por adendo: o original fica intocado e a correção vai para a trilha.
     const noteId = noteRes.json.note.id;
-    const antes = db.prepare("SELECT cid_code FROM clinical_notes WHERE id = ?").get(noteId).cid_code;
+    const antes = db.prepare("SELECT assessment FROM clinical_notes WHERE id = ?").get(noteId).assessment;
     const amend = (body) => httpJson(`${notesPath}/${noteId}/amendments`, { method: "POST", headers: C, body: JSON.stringify(body) });
-    const ret = await amend({ reason: "CID lançado errado", content: "O correto é hipertensão essencial", cidCode: "I10", cidLabel: "Hipertensão essencial (primária)" });
+    const ret = await amend({ reason: "Região anotada errada", content: "A aplicação foi só na glabela" });
     assert.equal(ret.status, 201, ret.text);
-    assert.equal(db.prepare("SELECT cid_code FROM clinical_notes WHERE id = ?").get(noteId).cid_code, antes, "original não muda");
+    assert.equal(db.prepare("SELECT assessment FROM clinical_notes WHERE id = ?").get(noteId).assessment, antes, "original não muda");
 
     // 5. Nada do SUS responde mais.
     for (const p of ["/api/admin/sus/status", "/api/admin/sus/bpa", "/api/admin/sus/search?q=consulta", `/api/admin/sus/export/fhir/${patId}`]) {
@@ -3289,8 +3151,8 @@ try {
     const profUser = db.prepare("SELECT id FROM users WHERE email = ?").get(memberEmail);
     const profId = "prof_escopo_teste";
     db.prepare(`
-      INSERT OR IGNORE INTO professionals (id, clinic_id, name, role, cbo_code, specialty_key, registry, room_name, created_at)
-      VALUES (?, ?, 'Dra. Escopo Teste', 'Dentista', '2232-08', 'odontologia', 'CRO-SP 77777', 'Sala 9', ?)
+      INSERT OR IGNORE INTO professionals (id, clinic_id, name, role, cbo_code, registry, room_name, created_at)
+      VALUES (?, ?, 'Dra. Escopo Teste', 'Dentista', '2232-08', 'CRO-SP 77777', 'Sala 9', ?)
     `).run(profId, clinicA.id, new Date().toISOString());
     db.prepare("UPDATE clinic_members SET accesses = 'profissional', professional_id = ? WHERE user_id = ? AND clinic_id = ?").run(profId, profUser.id, clinicA.id);
     const profLogin = await httpJson("/api/auth/login", {
@@ -4226,7 +4088,6 @@ try {
         type: "prescription",
         professionalId: profWithCbo?.id || undefined,
         status: "signed",
-        cidCode: "F32",
         encounterAt: "2026-06-10T09:15:00-03:00",
         encounterModality: "presencial",
         plan: "Receita C1 herdando endereço do cadastro",

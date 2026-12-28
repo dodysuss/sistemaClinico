@@ -17,20 +17,20 @@ const ACESSO: Record<string, { label: string; tone: "azul" | "menta" | "ambar" |
 /** Atalhos do dia por equipe: o que cada uma mais abre. */
 const ATALHOS: Record<string, Array<{ to: string; icon: ClinicIconName; tone: "azul" | "menta" | "ambar" | "lilas" | "agua" | "rosa"; title: string; sub: string }>> = {
   recepcao: [
-    { to: "/admin/atendimentos", icon: "userList", tone: "azul", title: "Fila de hoje", sub: "Quem chegou e quem falta" },
+    { to: "/admin/atendimentos", icon: "userList", tone: "azul", title: "Atendimentos de hoje", sub: "Quem chegou e quem falta" },
     { to: "/admin/agenda", icon: "calendarDots", tone: "lilas", title: "Agenda", sub: "Marcar, remarcar, encaixar" },
     { to: "/admin/conversas", icon: "whatsapp", tone: "menta", title: "Conversas", sub: "WhatsApp da clínica" },
     { to: "/admin/contratos", icon: "handshake", tone: "ambar", title: "Contratos e Pix", sub: "Pacotes e cobranças" },
   ],
   enfermagem: [
-    { to: "/admin/atendimentos", icon: "heartbeat", tone: "rosa", title: "Escuta inicial", sub: "Sinais e prioridade" },
+    { to: "/admin/atendimentos", icon: "heartbeat", tone: "rosa", title: "Atendimentos de hoje", sub: "Quem chegou e quem vem" },
     { to: "/admin/agenda", icon: "calendarDots", tone: "lilas", title: "Agenda do dia", sub: "Quem vem agora" },
-    { to: "/admin/consulta", icon: "firstAid", tone: "agua", title: "Consulta CID-10", sub: "Código ou nome" },
+    { to: "/admin/pacientes", icon: "userList", tone: "azul", title: "Pacientes", sub: "Anamnese, fotos e ficha" },
   ],
   profissional: [
-    { to: "/admin/atendimentos", icon: "stethoscope", tone: "azul", title: "Minha fila", sub: "Chamar o próximo" },
+    { to: "/admin/atendimentos", icon: "stethoscope", tone: "azul", title: "Meus atendimentos", sub: "Iniciar o próximo" },
     { to: "/admin/agenda", icon: "calendarCheck", tone: "lilas", title: "Minha agenda", sub: "Dia, semana e mês" },
-    { to: "/admin/consulta", icon: "firstAid", tone: "agua", title: "Consulta CID-10", sub: "Código ou nome" },
+    { to: "/admin/pacientes", icon: "userList", tone: "agua", title: "Pacientes", sub: "Prontuário e injetáveis" },
   ],
   gestao: [
     { to: "/admin/dashboard", icon: "chartUp", tone: "azul", title: "Painel", sub: "Caixa e indicadores" },
@@ -341,7 +341,7 @@ export const MeuPerfil: React.FC<{ theme: "light" | "dark"; onToggleTheme: () =>
                 <ClinicIcon name="stethoscope" tone="lilas" />
                 <div>
                   <h2>Meu consultório</h2>
-                  <p>Sai na agenda, na TV da recepção, nas receitas e no site.</p>
+                  <p>Sai na agenda, nas receitas e no site.</p>
                 </div>
               </header>
               <div className="mp2-two">

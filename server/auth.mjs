@@ -253,9 +253,9 @@ export function resolveClinicForUser(db, req) {
 
 /*
  * Acessos por equipe . Uma pessoa pode ter varios.
- * - recepcao: agenda, fila, conversas, cadastro, tarefas, baixa do pagamento do dia. Nunca prontuario.
- * - enfermagem: fila, escuta inicial, prontuario.
- * - profissional: fila, atendimento, prontuario, exames.
+ * - recepcao: agenda, dia, conversas, cadastro, tarefas, baixa do pagamento do dia. Nunca prontuario.
+ * - enfermagem: dia, prontuario.
+ * - profissional: dia, atendimento, prontuario, exames.
  * - gestao: tudo (dono e administrador).
  * O seletor de espaco do painel e so interface: aqui vale a soma dos acessos da pessoa.
  */
@@ -292,7 +292,7 @@ export function getMembership(db, userId, clinicId) {
   };
 }
 
-/** Quem pode ver dado clinico (prontuario, alergia, queixa, sinais vitais, resultado de exame). */
+/** Quem pode ver dado clinico (prontuario, anamnese, fotos, alergia, queixa, resultado de exame). */
 export function hasClinicalAccess(req) {
   const a = req.clinicAccesses;
   return Boolean(a && (a.has("gestao") || a.has("profissional") || a.has("enfermagem")));
@@ -313,10 +313,19 @@ export function isAllowedByAccess(req) {
   const clinical = a.has("profissional") || a.has("enfermagem");
 
   if (path === "/context") return m === "GET";
-  // Fila, tarefas, exames e anexos: o roteador de atendimento confere acesso por acao.
-  if (/^\/(fila|tarefas|exames|anexos)(\/|$)/.test(path)) return true;
+  // Dia, tarefas, exames e anexos: o roteador de atendimento confere acesso por acao.
+  if (/^\/(dia|tarefas|exames|anexos)(\/|$)/.test(path)) return true;
   // Documentos para assinar: o roteador confere quem abre o documento e quem vê a selfie.
   if (/^\/assinaturas(\/|$)/.test(path)) return R || clinical;
+  // Modelos: a equipe usa; o roteador deixa só a gestão mudar.
+  if (path === "/modelos" || /^\/modelos\/[^/]+\/preparar$/.test(path)) return R || clinical;
+  // Anamnese, fotos e mapa de injetáveis são prontuário.
+  if (/^\/(anamneses|fotos|injetaveis)(\/|$)/.test(path)) return clinical;
+  // Planos: a recepção vende e recebe; quem atende vê e usa a sessão. Vouchers são do balcão.
+  if (/^\/planos\/vendas\/[^/]+\/(usar|sessoes\/[^/]+\/desfazer)$/.test(path)) return R || clinical;
+  if (/^\/planos(\/|$)/.test(path)) return R || (m === "GET" && clinical);
+  if (/^\/vouchers(\/|$)/.test(path)) return R;
+  if (/^\/automacoes\/paciente\/[^/]+$/.test(path)) return R && m === "PUT";
   if (path === "/patients") return m === "GET" || m === "POST";
   // Ficha: recepcao recebe a versao sem dado clinico e nao grava campo clinico (ver filtros).
   if (/^\/patients\/[^/]+$/.test(path)) return m === "GET" || m === "PATCH";
@@ -324,15 +333,12 @@ export function isAllowedByAccess(req) {
   if (/^\/patients\/[^/]+\/(notes|allergies|medications)(\/|$)/.test(path)) return clinical;
   if (/^\/certificates(\/|$)/.test(path)) return clinical;
   if (/^\/patients\/[^/]+\/break-glass$/.test(path)) return m === "POST" && clinical;
-  // Problemas do paciente: enfermagem vê; quem atende abre, resolve e reabre.
-  if (/^\/patients\/[^/]+\/problemas(\/|$)/.test(path)) return m === "GET" ? clinical : a.has("profissional");
   if (/^\/patients\/[^/]+\/proposals$/.test(path) || /^\/proposals(\/|$)/.test(path)) return R || a.has("profissional");
   if (path === "/appointments" || path.startsWith("/appointments/")) {
     if (R) return true;
     return m === "GET";
   }
   if (path.startsWith("/whatsapp/")) return R;
-  if (/^\/cid10\//.test(path)) return m === "GET" && clinical;
   // Meu perfil: cada pessoa vê e ajusta os próprios dados.
   if (path === "/me/perfil") return m === "GET" || m === "PUT";
   // Minha foto: cada pessoa troca a própria (quem atende troca também a do site).
@@ -345,8 +351,6 @@ export function isAllowedByAccess(req) {
   if (path === "/finance/pix-charge") return R && m === "POST";
   // Caixa de hoje da recepção (o que ela recebeu, por forma de pagamento).
   if (path === "/caixa/hoje") return R && m === "GET";
-  // Link da TV com o código (a rota confere se a pessoa é da recepção/gestão daquela clínica).
-  if (path === "/tv/chave") return m === "GET";
   // Preço dos serviços para montar o pacote do contrato (só leitura).
   if (path === "/studio/services") return R && m === "GET";
   // Agenda: lista de convênios ativos para escolher quem paga o atendimento.
@@ -617,11 +621,10 @@ export function createRequireApiKey(db, requiredScope = "read") {
 export const DEMO_TEAM = {
   recepcao: { id: "usr_demo_recepcao", email: "recepcao@demo.pulso.clinic", name: "Rita Souza", accesses: "recepcao", professionalId: null },
   enfermagem: { id: "usr_demo_enfermagem", email: "enfermagem@demo.pulso.clinic", name: "Enf. Lia Martins", accesses: "enfermagem", professionalId: null },
-  medico: { id: "usr_demo_medico", email: "medico@demo.pulso.clinic", name: "Dr. Rafael Nogueira", accesses: "profissional", professionalId: "prof_rafael", profSeed: { role: "Cardiologista", cbo: "2251-20", specialtyKey: "cardiologia", registry: "CRM-SP 164210", room: "Consultório 02" } },
-  clinico: { id: "usr_demo_clinico", email: "clinico@demo.pulso.clinic", name: "Dra. Helena Vilar", accesses: "profissional", professionalId: "prof_helena", profSeed: { role: "Médica Clínica", cbo: "2251-25", specialtyKey: "geral", registry: "CRM-SP 148920", room: "Consultório 01" } },
-  cardiologia: { id: "usr_demo_cardiologia", email: "cardiologia@demo.pulso.clinic", name: "Dr. Rafael Nogueira", accesses: "profissional", professionalId: "prof_rafael", profSeed: { role: "Cardiologista", cbo: "2251-20", specialtyKey: "cardiologia", registry: "CRM-SP 164210", room: "Consultório 02" } },
-  dentista: { id: "usr_demo_dentista", email: "dentista@demo.pulso.clinic", name: "Dra. Camila Duarte", accesses: "profissional", professionalId: "prof_camila", profSeed: { role: "Cirurgiã-Dentista", cbo: "2232-08", specialtyKey: "odontologia", registry: "CRO-SP 98421", room: "Consultório Odonto 03" } },
-  fisioterapia: { id: "usr_demo_fisioterapia", email: "fisioterapia@demo.pulso.clinic", name: "Dr. Lucas Andrade", accesses: "profissional", professionalId: "prof_lucas", profSeed: { role: "Fisioterapeuta", cbo: "2236-05", specialtyKey: "fisioterapia", registry: "CREFITO-3 142890-F", room: "Sala Fisio 04" } },
+  medico: { id: "usr_demo_medico", email: "medico@demo.pulso.clinic", name: "Dr. Rafael Nogueira", accesses: "profissional", professionalId: "prof_rafael", profSeed: { role: "Dermatologista", cbo: "2251-35", registry: "CRM-SP 164210", room: "Consultório 02" } },
+  clinico: { id: "usr_demo_clinico", email: "clinico@demo.pulso.clinic", name: "Dra. Helena Vilar", accesses: "profissional", professionalId: "prof_helena", profSeed: { role: "Médica Clínica", cbo: "2251-25", registry: "CRM-SP 148920", room: "Consultório 01" } },
+  dentista: { id: "usr_demo_dentista", email: "dentista@demo.pulso.clinic", name: "Dra. Camila Duarte", accesses: "profissional", professionalId: "prof_camila", profSeed: { role: "Dentista · harmonização orofacial", cbo: "2232-08", registry: "CRO-SP 98421", room: "Sala 03" } },
+  fisioterapia: { id: "usr_demo_fisioterapia", email: "fisioterapia@demo.pulso.clinic", name: "Dr. Lucas Andrade", accesses: "profissional", professionalId: "prof_lucas", profSeed: { role: "Fisioterapeuta dermatofuncional", cbo: "2236-05", registry: "CREFITO-3 142890-F", room: "Sala 04" } },
 };
 const DEMO_CLINIC_ID = "cli_helena";
 
@@ -634,13 +637,13 @@ function ensureDemoMember(db, key) {
     const nowProf = new Date().toISOString();
     if (!prof) {
       db.prepare(`
-        INSERT INTO professionals (id, clinic_id, name, role, cbo_code, specialty_key, registry, bio, avatar_url, room_name, commission_pct, slot_interval_min, schedule_json, active, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, '', '/clinica/medico-2.webp', ?, 45, 30, '{}', 1, ?)
-      `).run(p.professionalId, DEMO_CLINIC_ID, p.name, p.profSeed.role, p.profSeed.cbo, p.profSeed.specialtyKey, p.profSeed.registry, p.profSeed.room, nowProf);
+        INSERT INTO professionals (id, clinic_id, name, role, cbo_code, registry, bio, avatar_url, room_name, commission_pct, slot_interval_min, schedule_json, active, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, '', '/clinica/medico-2.webp', ?, 45, 30, '{}', 1, ?)
+      `).run(p.professionalId, DEMO_CLINIC_ID, p.name, p.profSeed.role, p.profSeed.cbo, p.profSeed.registry, p.profSeed.room, nowProf);
       prof = { id: p.professionalId };
     } else {
-      db.prepare("UPDATE professionals SET cbo_code = COALESCE(NULLIF(cbo_code, ''), ?), specialty_key = COALESCE(NULLIF(specialty_key, ''), ?) WHERE id = ?")
-        .run(p.profSeed.cbo, p.profSeed.specialtyKey, p.professionalId);
+      db.prepare("UPDATE professionals SET cbo_code = COALESCE(NULLIF(cbo_code, ''), ?) WHERE id = ?")
+        .run(p.profSeed.cbo, p.professionalId);
     }
   }
   const now = new Date().toISOString();

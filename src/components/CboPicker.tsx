@@ -7,7 +7,7 @@ let cache: Promise<CboGrupo[]> | null = null;
 /** Lista de CBOs liberados (médicos, dentistas, fisioterapeutas e farmacêuticos), carregada uma vez. */
 export function loadCbos(): Promise<CboGrupo[]> {
   if (!cache) {
-    cache = api.fila.cbos().then((r) => r.grupos).catch((err) => {
+    cache = api.dia.cbos().then((r) => r.grupos).catch((err) => {
       cache = null;
       throw err;
     });

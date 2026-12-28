@@ -33,9 +33,6 @@ const ProposalPage = lazy(() =>
 // Novidades em tela cheia, antes do painel: só baixa quando aparece.
 const NovidadesTela = lazy(() => import("./components/novidades/NovidadesTela"));
 const AssinarPage = lazy(() => import("./pages/AssinarPage").then((m) => ({ default: m.AssinarPage })));
-const TvPanelPage = lazy(() =>
-  import("./pages/TvPanelPage").then((m) => ({ default: m.TvPanelPage })),
-);
 const AdminDashboard = lazy(() =>
   import("./pages/AdminDashboard").then((m) => ({ default: m.AdminDashboard })),
 );
@@ -57,7 +54,10 @@ const AdminSiteStudio = lazy(() =>
 const AdminAgency = lazy(() =>
   import("./pages/AdminAgency").then((m) => ({ default: m.AdminAgency })),
 );
-const ConsultaCid = lazy(() => import("./pages/ConsultaCid").then((m) => ({ default: m.ConsultaCid })));
+const AdminModelos = lazy(() => import("./pages/AdminModelos").then((m) => ({ default: m.AdminModelos })));
+const AdminPlanos = lazy(() => import("./pages/AdminPlanos").then((m) => ({ default: m.AdminPlanos })));
+const AdminVouchers = lazy(() => import("./pages/AdminVouchers").then((m) => ({ default: m.AdminVouchers })));
+const AdminAutomacoes = lazy(() => import("./pages/AdminAutomacoes").then((m) => ({ default: m.AdminAutomacoes })));
 const MeuPerfil = lazy(() => import("./pages/MeuPerfil").then((m) => ({ default: m.MeuPerfil })));
 const AdminPacientes = lazy(() =>
   import("./pages/AdminPacientes").then((m) => ({ default: m.AdminPacientes })),
@@ -386,13 +386,6 @@ export const App: React.FC = () => {
       </Suspense>
     );
   }
-  if (route.kind === "tv") {
-    return (
-      <Suspense fallback={<ModuleFallback />}>
-        <TvPanelPage slug={route.slug} />
-      </Suspense>
-    );
-  }
 
   if (authLoading || !auth) {
     return (
@@ -550,7 +543,10 @@ export const App: React.FC = () => {
           {route.section === "pacientes" && (
             <AdminPacientes key={route.id || "lista"} context={adminCtx} onRefreshContext={refreshActive} initialOpenId={route.id || null} />
           )}
-          {route.section === "consulta" && <ConsultaCid code={route.id} />}
+          {route.section === "modelos" && <AdminModelos />}
+          {route.section === "planos" && <AdminPlanos context={adminCtx} accesses={accesses} />}
+          {route.section === "vouchers" && <AdminVouchers context={adminCtx} accesses={accesses} />}
+          {route.section === "automacoes" && <AdminAutomacoes />}
           {route.section === "perfil" && <MeuPerfil theme={theme} onToggleTheme={toggleTheme} onSaved={refreshActive} />}
           {route.section === "conversas" && <AdminConversas context={adminCtx} />}
           {route.section === "configuracoes" && <AdminConexoes context={adminCtx} />}

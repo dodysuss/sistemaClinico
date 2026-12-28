@@ -2,8 +2,6 @@ import React, { useMemo, useState } from "react";
 import { Download, Printer, ShieldCheck, X } from "lucide-react";
 import html2pdf from "html2pdf.js";
 import { api } from "../lib/api";
-import { bodyMarkSummary, type BodyMark } from "./BodyMap";
-import { SPECIALTIES, summarizeSpecialtyLines, type SpecialtyData, type SpecialtyKey } from "../lib/especialidades";
 import "../styles/documento-clinico.css";
 
 export type DocKind = "receita" | "atestado" | "guia" | "relatorio";
@@ -44,12 +42,8 @@ export interface DocNote {
   objective?: string;
   assessment?: string;
   plan?: string;
-  cidCode?: string;
-  cidLabel?: string;
   prescription?: DocPrescriptionItem[];
-  bodyMarks?: BodyMark[];
-  specialtyKey?: SpecialtyKey;
-  specialtyData?: SpecialtyData;
+  bodyMarks?: Array<{ label: string; kind?: string; note?: string }>;
 }
 
 export interface DocClinic {
@@ -126,7 +120,6 @@ export const DocumentoClinico: React.FC<{
   const [saida, setSaida] = useState(() => horaDe(new Date(atendido.getTime() + 60 * 60_000)));
   const [dias, setDias] = useState(1);
   const [inicio, setInicio] = useState(() => isoDia(atendido));
-  const [comCid, setComCid] = useState(false);
   const [acompanhante, setAcompanhante] = useState("");
   // Guia
   const [destino, setDestino] = useState("");
@@ -230,7 +223,6 @@ export const DocumentoClinico: React.FC<{
     }
   };
 
-  const cid = note.cidCode ? `${note.cidCode}${note.cidLabel ? ` · ${note.cidLabel}` : ""}` : "";
   const inicioData = new Date(`${inicio}T12:00:00`);
   const fimData = somaDias(inicioData, Math.max(1, dias) - 1);
   const cpf = patient.cpf ? `, CPF ${patient.cpf},` : "";
@@ -266,7 +258,7 @@ export const DocumentoClinico: React.FC<{
   const isNotificationAB = kind === "receita" && (rxModel === "notificacao_a" || rxModel === "notificacao_b");
 
   const rx = note.prescription || [];
-  const marcas = (note.bodyMarks || []).map(bodyMarkSummary).join("; ");
+  const marcas = (note.bodyMarks || []).map((m) => [m.label, m.note].filter(Boolean).join(": ")).join("; ");
   const assinatura = [note.professionalRole, note.professionalRegistry].filter(Boolean).join(" · ");
   const local = clinic?.city ? `${clinic.city}${clinic.state ? `/${clinic.state}` : ""}, ${dataLonga(new Date())}.` : `${dataLonga(new Date())}.`;
 
@@ -339,15 +331,6 @@ export const DocumentoClinico: React.FC<{
                 <label>
                   <span className="dc-label">Nome do acompanhante</span>
                   <input className="input" value={acompanhante} onChange={(e) => setAcompanhante(e.target.value)} placeholder="Quem veio junto" />
-                </label>
-              )}
-              {cid && tipo === "afastamento" && (
-                <label className="dc-check">
-                  <input type="checkbox" checked={comCid} onChange={(e) => setComCid(e.target.checked)} />
-                  <span>
-                    Pôr o CID ({note.cidCode})
-                    <small>Só com autorização do paciente (CFM 1.658/2002).</small>
-                  </span>
                 </label>
               )}
             </>
@@ -523,7 +506,6 @@ export const DocumentoClinico: React.FC<{
                 {kind === "atestado" && (
                   <>
                     <p className="dc-texto">{textoAtestado}</p>
-                    {tipo === "afastamento" && comCid && cid && <p className="dc-texto">CID-10: {cid}, informado com autorização do paciente.</p>}
                   </>
                 )}
 
@@ -594,36 +576,15 @@ export const DocumentoClinico: React.FC<{
                         <p className="dc-pre">{resumo}</p>
                       </section>
                     )}
-                    {cid && (
-                      <section>
-                        <h2>Códigos</h2>
-                        {cid && <p>CID-10: {cid}</p>}
-                      </section>
-                    )}
                   </>
                 )}
 
-                {kind === "relatorio" && (() => {
-                  const espKey = note.specialtyKey || "geral";
-                  const espLines = summarizeSpecialtyLines(espKey, note.specialtyData);
-                  const espMeta = SPECIALTIES[espKey];
-                  return espLines.length > 0 ? (
-                    <section>
-                      <h2>Avaliação especializada — {espMeta.label}</h2>
-                      <ul>
-                        {espLines.map((line, i) => (
-                          <li key={i}>{line}</li>
-                        ))}
-                      </ul>
-                    </section>
-                  ) : null;
-                })()}
                 {kind === "relatorio" && (
                   <>
                     {(
                       [
                         ["Queixa e história", note.subjective],
-                        ["Exame físico", note.objective],
+                        ["Procedimento realizado", note.objective],
                         ["Avaliação", note.assessment],
                         ["Conduta", note.plan],
                       ] as Array<[string, string | undefined]>
@@ -635,12 +596,6 @@ export const DocumentoClinico: React.FC<{
                           <p className="dc-pre">{v}</p>
                         </section>
                       ))}
-                    {cid && (
-                      <section>
-                        <h2>Diagnóstico</h2>
-                        {cid && <p>CID-10: {cid}</p>}
-                      </section>
-                    )}
                     {marcas && (
                       <section>
                         <h2>Regiões do corpo</h2>

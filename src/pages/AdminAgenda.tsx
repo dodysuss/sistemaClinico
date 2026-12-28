@@ -24,7 +24,6 @@ import {
   ShieldCheck,
   Sparkles,
   Trash2,
-  Tv,
   UserCheck,
   UserPlus,
   UserX,
@@ -226,7 +225,6 @@ const STATUS_META: Record<
   scheduled: { label: "Agendado", tone: "alerta" },
   confirmed: { label: "Confirmado", tone: "ok" },
   waiting: { label: "Na recepção", tone: "info" },
-  called: { label: "Chamado na TV", tone: "info" },
   in_progress: { label: "Em consulta", tone: "ok" },
   completed: { label: "Concluído", tone: "ok" },
   no_show: { label: "Faltou", tone: "erro" },
@@ -433,7 +431,7 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
       } else if (quickFilter === "risk") {
         if (!isNoShowRisk(a)) return false;
       } else if (quickFilter === "waiting") {
-        if (!["waiting", "called", "in_progress"].includes(a.status)) return false;
+        if (!["waiting", "in_progress"].includes(a.status)) return false;
       }
       if (q) {
         const hay = [
@@ -468,7 +466,7 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
     const protectedCount = active.filter(
       (a) =>
         a.depositStatus === "paid" ||
-        ["waiting", "called", "in_progress", "completed"].includes(a.status),
+        ["waiting", "in_progress", "completed"].includes(a.status),
     ).length;
     const shieldPct = active.length > 0 ? Math.round((protectedCount / active.length) * 100) : 100;
     return {
@@ -489,17 +487,15 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
       .filter((a) => !consultorio || selectedProfId === "all" || a.professional?.id === selectedProfId || a.professionalId === selectedProfId)
       .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
 
-    const called = activeToday.filter((a) => a.status === "called");
     const waiting = activeToday.filter((a) => a.status === "waiting");
     const inProgress = activeToday.filter((a) => a.status === "in_progress");
     const upcoming = activeToday.filter(
       (a) => a.status === "confirmed" || a.status === "scheduled",
     );
 
-    const ordered = [...called, ...waiting, ...inProgress, ...upcoming.slice(0, 4)];
+    const ordered = [...waiting, ...inProgress, ...upcoming.slice(0, 4)];
     return {
       ordered,
-      calledCount: called.length,
       waitingCount: waiting.length,
       inProgressCount: inProgress.length,
       upcomingCount: upcoming.length,
@@ -512,7 +508,6 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
     appt: AppointmentItem,
     action:
       | "checkin"
-      | "call_tv"
       | "in_progress"
       | "completed"
       | "no_show"
@@ -526,10 +521,6 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
       if (action === "checkin") {
         await api.admin.checkinAppointment(appt.id);
         msg = `${appt.patient?.name || "Paciente"} marcado na sala de espera.`;
-      } else if (action === "call_tv") {
-        const room = appt.professional?.roomName || "Consultório 01";
-        await api.admin.callTvAppointment(appt.id, room);
-        msg = `${appt.patient?.name || "Paciente"} chamado na TV (${room}).`;
       } else if (action === "confirm_pix") {
         await api.admin.confirmDeposit(appt.id);
         msg = `Sinal Pix de ${formatCurrency(appt.depositCents)} confirmado.`;
@@ -855,7 +846,6 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
     setSelectedDate((prev) => (viewMode === "month" ? addMonths(prev, direction) : addDays(prev, viewMode === "day" ? direction : direction * 7)));
   };
 
-  const tvUrl = `/tv/${encodeURIComponent(ctx.clinic.slug)}`;
 
   return (
     <div className={`ag-page${consultorio ? " is-consultorio" : ""}`}>
@@ -897,18 +887,6 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
 
         <div className="ag-header-actions">
           {!consultorio && (
-          <a
-            href={tvUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="btn-secondary ag-btn-h44"
-          >
-            <Tv size={16} strokeWidth={1.9} />
-            <span>Modo TV</span>
-            <ExternalLink size={13} strokeWidth={1.9} />
-          </a>
-          )}
-          {!consultorio && (
           <button
             type="button"
             className="btn-secondary ag-btn-h44"
@@ -931,7 +909,7 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
           {consultorio && (
             <button type="button" className="btn-primary ag-btn-h44" onClick={() => navigate("/admin/atendimentos")}>
               <Play size={16} strokeWidth={2.1} />
-              <span>Ir para a minha fila</span>
+              <span>Ir para os meus atendimentos</span>
             </button>
           )}
         </div>
@@ -970,11 +948,6 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
             <div>
               <h2 className="ag-waiting-title">{consultorio ? "Na clínica agora" : "Sala de Espera ao vivo"}</h2>
               <p className="ag-waiting-meta">
-                {!consultorio && (
-                  <>
-                    <span className="mono">{waitingRoom.calledCount}</span> chamado(s) na TV ·{" "}
-                  </>
-                )}
                 <span className="mono">{waitingRoom.waitingCount}</span> aguardando ·{" "}
                 <span className="mono">{waitingRoom.inProgressCount}</span> em consulta ·{" "}
                 <span className="mono">{waitingRoom.upcomingCount}</span> próximos hoje
@@ -1096,43 +1069,10 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
                           type="button"
                           className="ag-step-btn is-primary-step"
                           disabled={isBusy}
-                          onClick={() => void runTransition(appt, "call_tv")}
-                        >
-                          <Volume2 size={14} strokeWidth={2} />
-                          <span>Chamar na TV</span>
-                        </button>
-                        <button
-                          type="button"
-                          className="ag-step-btn"
-                          disabled={isBusy}
                           onClick={() => void runTransition(appt, "in_progress")}
                         >
                           <Play size={14} strokeWidth={2} />
                           <span>Em consulta</span>
-                        </button>
-                      </>
-                    )}
-
-                    {appt.status === "called" && (
-                      <>
-                        <button
-                          type="button"
-                          className="ag-step-btn is-primary-step"
-                          disabled={isBusy}
-                          onClick={() => void runTransition(appt, "in_progress")}
-                        >
-                          <Play size={14} strokeWidth={2} />
-                          <span>Em consulta</span>
-                        </button>
-                        <button
-                          type="button"
-                          className="ag-step-btn"
-                          disabled={isBusy}
-                          onClick={() => void runTransition(appt, "call_tv")}
-                          title="Chamar novamente na TV"
-                        >
-                          <Volume2 size={14} strokeWidth={2} />
-                          <span>Rechamar</span>
                         </button>
                       </>
                     )}
@@ -2349,7 +2289,7 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
                         <div className="ag-detail-section">
                           <button type="button" className="btn-primary ag-btn-h44" onClick={() => navigate("/admin/atendimentos")}>
                             <Play size={15} />
-                            <span>Atender pela minha fila</span>
+                            <span>Abrir nos meus atendimentos</span>
                           </button>
                         </div>
                       )}
@@ -2359,7 +2299,6 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
                           <span className="eyebrow">Fluxo de atendimento (1 clique)</span>
                           <div className="ag-action-grid">
                             {appt.status !== "waiting" &&
-                              appt.status !== "called" &&
                               appt.status !== "in_progress" &&
                               appt.status !== "completed" && (
                                 <button
@@ -2373,25 +2312,7 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
                                 </button>
                               )}
 
-                            {(appt.status === "waiting" ||
-                              appt.status === "confirmed" ||
-                              appt.status === "called") && (
-                              <button
-                                type="button"
-                                className="btn-secondary ag-btn-h44"
-                                disabled={isBusy}
-                                onClick={() => void runTransition(appt, "call_tv")}
-                              >
-                                <Volume2 size={16} />
-                                <span>
-                                  {appt.status === "called" ? "Rechamar na TV" : "Chamar na TV"}
-                                </span>
-                              </button>
-                            )}
-
-                            {(appt.status === "waiting" ||
-                              appt.status === "called" ||
-                              appt.status === "confirmed") && (
+                            {(appt.status === "waiting" || appt.status === "confirmed") && (
                               <button
                                 type="button"
                                 className="btn-secondary ag-btn-h44"

@@ -31,7 +31,7 @@ export const AnexosPanel: React.FC<{
 
   const load = useCallback(async () => {
     try {
-      const r = await api.fila.anexos(patientId);
+      const r = await api.dia.anexos(patientId);
       setAnexos(r.anexos);
       onCount?.(r.anexos.length);
     } catch (e) {
@@ -54,7 +54,7 @@ export const AnexosPanel: React.FC<{
         if (!ACEITA.includes(f.type)) throw new Error(`${f.name}: envie PDF, JPG ou PNG.`);
         if (f.size > MAX) throw new Error(`${f.name}: maior que 8 MB.`);
         const dataBase64 = await fileToBase64(f);
-        await api.fila.anexar({ patientId, appointmentId, file: { name: f.name, mime: f.type, dataBase64 } });
+        await api.dia.anexar({ patientId, appointmentId, file: { name: f.name, mime: f.type, dataBase64 } });
       }
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Não deu para anexar.");
@@ -67,7 +67,7 @@ export const AnexosPanel: React.FC<{
   const remover = async (id: string) => {
     setBusy(true);
     try {
-      await api.fila.apagarAnexo(id);
+      await api.dia.apagarAnexo(id);
       setApagar(null);
       await load();
     } catch (e) {
@@ -132,7 +132,7 @@ export const AnexosPanel: React.FC<{
         <ul className="anx-grid">
           {anexos.map((a) => {
             const img = a.mime.startsWith("image/");
-            const url = api.fila.anexoUrl(a.id);
+            const url = api.dia.anexoUrl(a.id);
             return (
               <li key={a.id} className="anx-item">
                 <a className="anx-thumb" href={url} target="_blank" rel="noopener noreferrer" aria-label={`Abrir ${a.fileName}`}>

@@ -67,7 +67,7 @@ export const AdminAgency: React.FC<{
 
   // Clonador de clínica-demo em 15s
   const [cloneName, setCloneName] = useState("");
-  const [cloneSpecialty, setCloneSpecialty] = useState("Odontologia Estética & Implantes");
+  const [cloneSpecialty, setCloneSpecialty] = useState("Clínica de Estética");
   const [cloneCity, setCloneCity] = useState("Curitiba");
   const [cloneBusy, setCloneBusy] = useState(false);
 
@@ -289,14 +289,6 @@ export const AdminAgency: React.FC<{
                       className="btn btn-secondary btn-sm"
                     >
                       <ExternalLink size={13} /> Site
-                    </a>
-                    <a
-                      href={`/tv/${encodeURIComponent(c.slug)}`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="btn btn-secondary btn-sm"
-                    >
-                      Modo TV
                     </a>
                     {clinics.length > 1 && !isActive && (
                       <button

@@ -422,7 +422,7 @@ const ContractForm: React.FC<{
       <input
         id="ct-title"
         className="input"
-        placeholder={isPatient ? "Ex.: Pacote 10 sessões de fisioterapia" : "Ex.: Consultas de cardiologia para os beneficiários"}
+        placeholder={isPatient ? "Ex.: Contrato anual de tratamentos" : "Ex.: Desconto em procedimentos para funcionários"}
         value={f.title}
         onChange={(e) => set("title", e.target.value)}
         maxLength={180}
@@ -999,7 +999,7 @@ export const AdminContratos: React.FC<{ context: AdminContextResponse; soPacient
           <p className="page-sub">
             {soPaciente
               ? "Feche pacotes e planos com o paciente, cobre as parcelas no Pix e marque o que recebeu."
-              : "Pacotes e planos de pacientes, e contratos com convênio ou empresa."}
+              : "Acordos financeiros com pacientes, convênios e empresas. Pacotes de sessões ficam em Planos e pacotes; textos para assinar, em Modelos."}
           </p>
         </div>
         <div className="page-actions">

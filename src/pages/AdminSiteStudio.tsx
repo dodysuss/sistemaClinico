@@ -72,7 +72,6 @@ export const AdminSiteStudio: React.FC<{
     pixMerchantName: "",
     pixMerchantCity: "",
     depositPolicy: "",
-    tvNotice: "",
   });
 
   const [newProf, setNewProf] = useState({ name: "", role: "", councilCode: "", cboCode: "", roomName: "Consultorio 03" });
@@ -99,7 +98,6 @@ export const AdminSiteStudio: React.FC<{
       pixMerchantName: String(c.pixMerchantName || ""),
       pixMerchantCity: String(c.pixMerchantCity || ""),
       depositPolicy: String(c.depositPolicy || ""),
-      tvNotice: String(c.tvNotice || ""),
     });
     setFaqs(Array.isArray(res.faqs) ? res.faqs : []);
   }, []);
@@ -258,14 +256,6 @@ export const AdminSiteStudio: React.FC<{
                   className="input"
                   value={clinicForm.address}
                   onChange={(e) => setClinicForm({ ...clinicForm, address: e.target.value })}
-                />
-              </div>
-              <div>
-                <label className="field-label">Aviso do Modo TV</label>
-                <input
-                  className="input"
-                  value={clinicForm.tvNotice}
-                  onChange={(e) => setClinicForm({ ...clinicForm, tvNotice: e.target.value })}
                 />
               </div>
               <button type="submit" className="btn btn-primary" disabled={saving}>

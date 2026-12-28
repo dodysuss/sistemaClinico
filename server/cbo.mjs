@@ -1,14 +1,14 @@
 import { CBOS_LIBERADOS } from "./cbo-liberados.mjs";
 
 /**
- * Profissões liberadas no cadastro. Cada grupo abre a sua ficha no prontuário.
- * Outras profissões entram quando o prontuário delas estiver pronto.
+ * Profissões liberadas no cadastro. O prontuário é o mesmo para todas: anamnese,
+ * evolução, fotos e mapa de injetáveis.
  */
 export const CBO_GRUPOS = [
-  { id: "medico", label: "Médicos", conselho: "CRM", prontuario: "Prontuário médico (SOAP, corpo 3D, CID-10)" },
-  { id: "dentista", label: "Dentistas", conselho: "CRO", prontuario: "Odontograma (arcada 3D, faces e plano por dente)" },
-  { id: "fisio", label: "Fisioterapeutas", conselho: "CREFITO", prontuario: "Fisioterapia (EVA, goniometria, força e sessões)" },
-  { id: "farmaceutico", label: "Farmacêuticos", conselho: "CRF", prontuario: "Prontuário farmacêutico (SOAP, medicamentos em uso e CID-10)" },
+  { id: "medico", label: "Médicos", conselho: "CRM" },
+  { id: "dentista", label: "Dentistas", conselho: "CRO" },
+  { id: "fisio", label: "Fisioterapeutas", conselho: "CREFITO" },
+  { id: "farmaceutico", label: "Farmacêuticos", conselho: "CRF" },
 ];
 
 const LIBERADOS = new Map(CBOS_LIBERADOS.map(([codigo, descricao, grupo]) => [codigo, { codigo, descricao, grupo }]));
@@ -29,23 +29,11 @@ export function isAllowedCbo(value) {
   return LIBERADOS.has(normalizeCbo(value));
 }
 
-/**
- * Ficha do prontuário que o CBO abre. Regra única para cadastro, Estúdio e primeiro acesso.
- * Dentista: odontograma. Fisioterapeuta: fisioterapia. Cardiologista: painel de cardio. Farmacêutico e outros médicos: SOAP geral.
- */
-export function specialtyFromCbo(value) {
-  const code = normalizeCbo(value);
-  if (code.startsWith("2232")) return "odontologia";
-  if (code.startsWith("2236")) return "fisioterapia";
-  if (code === "225120") return "cardiologia";
-  return "geral";
-}
-
 export function cboInfo(value) {
   const item = LIBERADOS.get(normalizeCbo(value));
   if (!item) return null;
   const grupo = CBO_GRUPOS.find((g) => g.id === item.grupo);
-  return { ...item, formatado: formatCbo(item.codigo), grupoLabel: grupo?.label || "", conselho: grupo?.conselho || "", prontuario: grupo?.prontuario || "" };
+  return { ...item, formatado: formatCbo(item.codigo), grupoLabel: grupo?.label || "", conselho: grupo?.conselho || "" };
 }
 
 export function listarCbosLiberados() {

@@ -199,41 +199,19 @@ export interface ServiceItem {
   sortOrder?: number;
 }
 
-export type FilaStatus = "scheduled" | "confirmed" | "waiting" | "called" | "in_progress" | "completed" | "no_show" | "cancelled";
-export type Risk = "" | "azul" | "verde" | "amarelo" | "vermelho";
-
-export interface Escuta {
-  pa?: string;
-  fc?: number | null;
-  fr?: number | null;
-  temp?: number | null;
-  peso?: number | null;
-  altura?: number | null;
-  glicemia?: number | null;
-  sat?: number | null;
-  queixa?: string;
-  obs?: string;
-  por?: string;
-  em?: string;
-}
-
-export interface FilaItem {
+export type DiaStatus = "scheduled" | "confirmed" | "waiting" | "in_progress" | "completed" | "no_show" | "cancelled";
+export interface DiaItem {
   id: string;
   time: string;
   startsAt: string;
-  status: FilaStatus;
-  risk: Risk;
+  status: DiaStatus;
   channel: string;
   arrivedAt: string | null;
-  calledAt: string | null;
-  calledRoom: string;
   startedAt: string | null;
   finishedAt: string | null;
   patient: { id: string; name: string; phone: string } | null;
   professional: { id: string; name: string; room: string };
   service: string;
-  escutaFeita: boolean;
-  escuta: Escuta | null;
   chiefComplaint: string;
   allergies: string;
   triageDone: boolean;
@@ -243,6 +221,9 @@ export interface FilaItem {
   /** Quanto já entrou por este atendimento (sinal + recepção). Só para quem cuida do caixa. */
   paidCents: number | null;
   desfecho: { tipo: string; retornoDias: number | null } | null;
+  /** Sessão de plano: já usada neste atendimento, ou disponível para usar. */
+  planoUsado: { usoId: string; planId: string; planName: string; itemName: string } | null;
+  planoDisponivel: { planId: string; planName: string; itemId: string; itemName: string; restantes: number } | null;
 }
 
 export interface CaixaHoje {
@@ -252,10 +233,9 @@ export interface CaixaHoje {
   itens: { id: string; amountCents: number; method: string; sinal: boolean; hora: string; paciente: string }[];
 }
 
-export interface FilaResponse {
+export interface DiaResponse {
   date: string;
-  items: FilaItem[];
-  settings: { escutaInicial: boolean };
+  items: DiaItem[];
   me: { accesses: string[]; professionalId: string | null };
 }
 
@@ -412,7 +392,6 @@ export interface PublicClinicPayload {
     pixConfigured?: boolean;
     pixKey?: string;
     pixHolderName?: string;
-    tvNotice?: string;
     isDemo?: boolean;
     hours?: Array<{ dayOfWeek: number; label?: string; open: string; close: string; closed?: boolean }>;
     testimonials?: PublicTestimonialItem[];
@@ -742,8 +721,6 @@ export interface OverviewAppointmentItem {
   triageCompletedAt: string | null;
   confirmedAt: string | null;
   checkedInAt: string | null;
-  calledAt: string | null;
-  calledRoom: string;
   patient: {
     id: string;
     name: string;
@@ -834,7 +811,6 @@ export interface OverviewResponse {
     total: number;
     confirmed: number;
     waiting: number;
-    called: number;
     completed: number;
     scheduled: number;
     noShow: number;
@@ -1309,7 +1285,6 @@ export type AppointmentStatus =
   | "scheduled"
   | "confirmed"
   | "waiting"
-  | "called"
   | "in_progress"
   | "completed"
   | "no_show"
@@ -1350,8 +1325,6 @@ export interface AppointmentItem {
   triageCompletedAt: string | null;
   confirmedAt: string | null;
   checkedInAt: string | null;
-  calledAt: string | null;
-  calledRoom: string;
   chiefComplaint: string;
   channel: string;
   notes: string;
@@ -1390,7 +1363,6 @@ export interface AppointmentsListResponse {
     scheduled: number;
     confirmed: number;
     waiting: number;
-    called: number;
     completed: number;
     noShow: number;
     blocked: number;
@@ -1408,12 +1380,6 @@ export interface AppointmentMutationResponse {
     payload: string;
     qrDataUrl: string | null;
   } | null;
-  tvCall?: {
-    appointmentId: string;
-    roomName: string;
-    professionalName: string;
-    calledAt: string;
-  };
 }
 
 export interface PatientBriefItem {
@@ -1423,25 +1389,6 @@ export interface PatientBriefItem {
   email: string;
   stage: string;
   allergies?: string;
-}
-
-export interface SusCidDetail {
-  codigo: string;
-  descricao: string;
-  sexoLabel: string;
-  competencia: string | null;
-  total: number;
-  procedures: Array<{ codigo: string; codigoFormatado: string; descricao: string; cents: number; principal: boolean }>;
-}
-
-export interface PatientProblem {
-  id: string;
-  cidCode: string;
-  label: string;
-  status: "pendente" | "resolvido";
-  openedAt: string;
-  resolvedAt: string | null;
-  history: Array<{ at: string; by: string; action: "aberto" | "resolvido" | "reaberto" | "nota"; note?: string }>;
 }
 
 export interface MeuPerfil {
@@ -1718,49 +1665,27 @@ export const api = {
         body,
         includeClinic: false,
       }),
-    getTv: (slug: string, key: string) =>
-      request<Record<string, unknown>>(`/api/public/tv/${encodeURIComponent(slug)}`, {
-        query: { k: key },
-        includeClinic: false,
-      }),
     icsUrl: (token: string) => `/api/public/appointment/${encodeURIComponent(token)}/ics`,
   },
 
   /* ---------- ADMIN CORE (CONTEXTO, RAIO-X, AGENDA, CRM, PRONTUARIO) ---------- */
-  fila: {
-    list: (query?: { date?: string; mine?: "1" }) => request<FilaResponse>("/api/admin/fila", { query }),
+  dia: {
+    list: (query?: { date?: string; mine?: "1" }) => request<DiaResponse>("/api/admin/dia", { query }),
     add: (body: { patientId?: string; name?: string; phone?: string; professionalId: string; serviceId?: string; queixa?: string }) =>
-      request<{ item: FilaItem }>("/api/admin/fila", { method: "POST", body }),
-    setConfig: (escutaInicial: boolean) => request<{ settings: { escutaInicial: boolean } }>("/api/admin/fila/config", { method: "PUT", body: { escutaInicial } }),
-    naoAguardou: (id: string) => request<{ item: FilaItem }>(`/api/admin/fila/${encodeURIComponent(id)}/nao-aguardou`, { method: "POST", body: {} }),
-    escuta: (id: string, body: Escuta & { risk?: Risk }) =>
-      request<{ item: FilaItem }>(`/api/admin/fila/${encodeURIComponent(id)}/escuta`, { method: "POST", body }),
-    iaMedico: () => request<{ podeUsar: boolean; configurada: boolean; dadosDaConsulta: boolean; modelo: string }>("/api/admin/fila/ia-medico"),
+      request<{ item: DiaItem }>("/api/admin/dia", { method: "POST", body }),
+    naoAguardou: (id: string) => request<{ item: DiaItem }>(`/api/admin/dia/${encodeURIComponent(id)}/nao-aguardou`, { method: "POST", body: {} }),
+    iaMedico: () => request<{ podeUsar: boolean; configurada: boolean; dadosDaConsulta: boolean; modelo: string }>("/api/admin/dia/ia-medico"),
     perguntarIa: (id: string, body: { messages: Array<{ role: "user" | "assistant"; content: string }>; incluirConsulta: boolean; soap?: Record<string, string> }) =>
-      request<{ text: string; enviouDados: boolean }>(`/api/admin/fila/${encodeURIComponent(id)}/ia`, { method: "POST", body }),
-    chamar: async (id: string) => {
-      const r = await request<{ item: FilaItem }>(`/api/admin/fila/${encodeURIComponent(id)}/chamar`, { method: "POST", body: {} });
-      // Avisa na hora a TV aberta neste computador (as outras pegam em até 3 s).
-      try {
-        const c = new BroadcastChannel("pulso-tv");
-        c.postMessage({ t: "chamada", id });
-        c.close();
-      } catch {
-        /* navegador sem BroadcastChannel */
-      }
-      return r;
-    },
-    iniciar: (id: string) => request<{ item: FilaItem }>(`/api/admin/fila/${encodeURIComponent(id)}/iniciar`, { method: "POST", body: {} }),
+      request<{ text: string; enviouDados: boolean }>(`/api/admin/dia/${encodeURIComponent(id)}/ia`, { method: "POST", body }),
+    iniciar: (id: string) => request<{ item: DiaItem }>(`/api/admin/dia/${encodeURIComponent(id)}/iniciar`, { method: "POST", body: {} }),
     finalizar: (id: string, body: { tipo: "liberar" | "retorno" | "encaminhar"; retornoDias?: number; encaminhamento?: string; recado?: string; cobrar?: boolean }) =>
-      request<{ item: FilaItem }>(`/api/admin/fila/${encodeURIComponent(id)}/finalizar`, { method: "POST", body }),
+      request<{ item: DiaItem }>(`/api/admin/dia/${encodeURIComponent(id)}/finalizar`, { method: "POST", body }),
     pagamento: (id: string, body: { method: string; amountCents?: number; transactionId?: string }) =>
-      request<{ ok: boolean }>(`/api/admin/fila/${encodeURIComponent(id)}/pagamento`, { method: "POST", body }),
+      request<{ ok: boolean }>(`/api/admin/dia/${encodeURIComponent(id)}/pagamento`, { method: "POST", body }),
     /** Pix da consulta gerado pela recepção: QR + copia e cola, fica pendente até confirmar. */
     pix: (id: string, amountCents: number) =>
-      request<{ transactionId: string; pix: { payload: string; qrDataUrl: string; amountCents: number } }>(`/api/admin/fila/${encodeURIComponent(id)}/pix`, { method: "POST", body: { amountCents } }),
+      request<{ transactionId: string; pix: { payload: string; qrDataUrl: string; amountCents: number } }>(`/api/admin/dia/${encodeURIComponent(id)}/pix`, { method: "POST", body: { amountCents } }),
     caixaHoje: () => request<CaixaHoje>("/api/admin/caixa/hoje"),
-    /** Código da TV da clínica (só recepção e gestão): a TV pública só abre com ele no link. */
-    tvChave: (slug: string) => request<{ slug: string; key: string; path: string }>("/api/admin/tv/chave", { query: { slug } }),
     tarefas: () => request<{ tasks: TarefaRecepcao[] }>("/api/admin/tarefas"),
     concluirTarefa: (id: string) => request<{ ok: boolean }>(`/api/admin/tarefas/${encodeURIComponent(id)}/concluir`, { method: "POST", body: {} }),
     exames: (query?: { patientId?: string; status?: string; open?: "1" }) => request<{ exams: Exame[] }>("/api/admin/exames", { query }),
@@ -1802,7 +1727,6 @@ export const api = {
       professionalRole?: string;
       registry?: string;
       cboCode?: string;
-      specialtyKey?: string;
     } & Partial<DadosProfissionalInput>) => request<{ ok: boolean; id: string; professionalCreated?: boolean }>("/api/admin/acessos", { method: "POST", body }),
     trocarSenha: (userId: string, password: string) =>
       request<{ ok: boolean }>(`/api/admin/acessos/${encodeURIComponent(userId)}/senha`, { method: "PUT", body: { password } }),
@@ -1855,20 +1779,6 @@ export const api = {
         `/api/admin/appointments/${encodeURIComponent(id)}/checkin`,
         { method: "POST" },
       ),
-    callTvAppointment: async (id: string, roomName?: string) => {
-      const r = await request<AppointmentMutationResponse>(
-        `/api/admin/appointments/${encodeURIComponent(id)}/call-tv`,
-        { method: "POST", body: roomName ? { roomName } : {} },
-      );
-      try {
-        const c = new BroadcastChannel("pulso-tv");
-        c.postMessage({ t: "chamada", id });
-        c.close();
-      } catch {
-        /* navegador sem BroadcastChannel */
-      }
-      return r;
-    },
     confirmDeposit: (id: string, body?: { paymentMethod?: string; notes?: string; amountCents?: number }) =>
       request<AppointmentMutationResponse>(
         `/api/admin/appointments/${encodeURIComponent(id)}/confirm-deposit`,
@@ -1954,15 +1864,6 @@ export const api = {
     ) =>
       request<{ ok: boolean; medicationsSummary: string }>(
         `/api/admin/patients/${encodeURIComponent(patientId)}/medications/${encodeURIComponent(medId)}`,
-        { method: "PATCH", body },
-      ),
-    problemas: (patientId: string) =>
-      request<{ problems: PatientProblem[] }>(`/api/admin/patients/${encodeURIComponent(patientId)}/problemas`),
-    novoProblema: (patientId: string, body: { label: string; cidCode?: string; note?: string }) =>
-      request<{ problems: PatientProblem[] }>(`/api/admin/patients/${encodeURIComponent(patientId)}/problemas`, { method: "POST", body }),
-    mudarProblema: (patientId: string, problemId: string, body: { status?: "resolvido" | "pendente"; note?: string }) =>
-      request<{ problems: PatientProblem[] }>(
-        `/api/admin/patients/${encodeURIComponent(patientId)}/problemas/${encodeURIComponent(problemId)}`,
         { method: "PATCH", body },
       ),
     meuPerfil: () => request<MeuPerfil>("/api/admin/me/perfil"),
@@ -2266,7 +2167,7 @@ export const api = {
     addNoteAmendment: (
       patientId: string,
       noteId: string,
-      body: { reason: string; content: string; cidCode?: string; cidLabel?: string },
+      body: { reason: string; content: string },
     ) =>
       request<Record<string, unknown>>(
         `/api/admin/patients/${encodeURIComponent(patientId)}/notes/${encodeURIComponent(noteId)}/amendments`,
@@ -2481,13 +2382,286 @@ export const api = {
       request<{ ok: boolean }>(`/api/public/assinar/${encodeURIComponent(token)}/recusar`, { method: "POST", body: { motivo }, headers: { "X-Assinatura-Chave": chave } }),
   },
 
-  /* ---------- CID-10 E CIAP-2 ---------- */
-  cid10: {
-    buscar: (q: string, limit = 8) => request<{ cids: Cid10[] }>("/api/admin/cid10/busca", { query: { q, limit } }),
-    detalhe: (codigo: string) => request<Cid10Detalhe>(`/api/admin/cid10/${encodeURIComponent(codigo)}`),
-    ciap2: (q = "", limit = 15) => request<{ items: Array<{ code: string; label: string; chapter: string }> }>("/api/admin/cid10/ciap2", { query: { q, limit } }),
+  /* ---------- MODELOS: CONTRATOS, TCLE E ANAMNESES ---------- */
+  modelos: {
+    listar: (query?: { kind?: ModeloKind; todos?: "1" }) => request<{ modelos: Modelo[] }>("/api/admin/modelos", { query }),
+    criar: (body: ModeloInput) => request<{ modelo: Modelo }>("/api/admin/modelos", { method: "POST", body }),
+    salvar: (id: string, body: Partial<ModeloInput>) => request<{ modelo: Modelo }>(`/api/admin/modelos/${encodeURIComponent(id)}`, { method: "PUT", body }),
+    apagar: (id: string) => request<{ ok: boolean }>(`/api/admin/modelos/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    preparar: (id: string, body: { patientId: string; professionalId?: string; valores: Record<string, unknown> }) =>
+      request<{ title: string; text: string }>(`/api/admin/modelos/${encodeURIComponent(id)}/preparar`, { method: "POST", body }),
+  },
+  anamneses: {
+    listar: (patientId: string) => request<{ anamneses: Anamnese[] }>("/api/admin/anamneses", { query: { patientId } }),
+    criar: (body: { patientId: string; templateId: string; appointmentId?: string; answers: Record<string, unknown> }) =>
+      request<{ anamnese: Anamnese }>("/api/admin/anamneses", { method: "POST", body }),
+  },
+
+  /* ---------- FOTOS DE ANTES E DEPOIS ---------- */
+  fotos: {
+    listar: (patientId: string) => request<{ fotos: FotoPaciente[] }>("/api/admin/fotos", { query: { patientId } }),
+    enviar: (body: { patientId: string; appointmentId?: string; momento: FotoPaciente["momento"]; area: FotoPaciente["area"]; angulo: string; legenda: string; takenOn?: string; dataBase64: string }) =>
+      request<{ foto: FotoPaciente }>("/api/admin/fotos", { method: "POST", body }),
+    arquivo: (id: string) => {
+      const clinicId = getStoredClinicId();
+      return baixarArquivo(`/api/admin/fotos/${encodeURIComponent(id)}/arquivo`, clinicId ? { "X-Clinic-Id": clinicId } : {});
+    },
+    remover: (id: string, motivo: string) => request<{ ok: boolean }>(`/api/admin/fotos/${encodeURIComponent(id)}/remover`, { method: "POST", body: { motivo } }),
+  },
+
+  /* ---------- MAPA DE INJETÁVEIS ---------- */
+  injetaveis: {
+    listar: (patientId: string) => request<{ mapas: MapaInjetaveis[] }>("/api/admin/injetaveis", { query: { patientId } }),
+    criar: (body: MapaInput & { patientId: string; appointmentId?: string }) => request<{ mapa: MapaInjetaveis }>("/api/admin/injetaveis", { method: "POST", body }),
+    salvar: (id: string, body: MapaInput & { appointmentId?: string }) => request<{ mapa: MapaInjetaveis }>(`/api/admin/injetaveis/${encodeURIComponent(id)}`, { method: "PUT", body }),
+    aplicar: (id: string) => request<{ mapa: MapaInjetaveis }>(`/api/admin/injetaveis/${encodeURIComponent(id)}/aplicar`, { method: "POST", body: {} }),
+    apagar: (id: string) => request<{ ok: boolean }>(`/api/admin/injetaveis/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  },
+
+  /* ---------- PLANOS E PACOTES ---------- */
+  planos: {
+    listar: (todos = false) => request<{ planos: Plano[] }>("/api/admin/planos", { query: todos ? { todos: "1" } : undefined }),
+    criar: (body: PlanoInput) => request<{ plano: Plano }>("/api/admin/planos", { method: "POST", body }),
+    salvar: (id: string, body: Partial<PlanoInput>) => request<{ plano: Plano }>(`/api/admin/planos/${encodeURIComponent(id)}`, { method: "PUT", body }),
+    vendas: (patientId?: string) => request<{ vendas: PlanoVendido[] }>("/api/admin/planos/vendas", { query: patientId ? { patientId } : undefined }),
+    vender: (body: { patientId: string; planId: string; professionalId?: string; discountCents?: number; voucherCode?: string; installments: number; method: string; firstDue?: string; firstPaid?: boolean }) =>
+      request<{ venda: PlanoVendido }>("/api/admin/planos/vendas", { method: "POST", body }),
+    usar: (vendaId: string, body: { itemId: string; appointmentId?: string; note?: string }) =>
+      request<{ venda: PlanoVendido }>(`/api/admin/planos/vendas/${encodeURIComponent(vendaId)}/usar`, { method: "POST", body }),
+    desfazer: (vendaId: string, sessaoId: string) =>
+      request<{ venda: PlanoVendido }>(`/api/admin/planos/vendas/${encodeURIComponent(vendaId)}/sessoes/${encodeURIComponent(sessaoId)}/desfazer`, { method: "POST", body: {} }),
+    validade: (vendaId: string, expiresOn: string) =>
+      request<{ venda: PlanoVendido }>(`/api/admin/planos/vendas/${encodeURIComponent(vendaId)}/validade`, { method: "PUT", body: { expiresOn } }),
+    cancelar: (vendaId: string, motivo: string) =>
+      request<{ venda: PlanoVendido }>(`/api/admin/planos/vendas/${encodeURIComponent(vendaId)}/cancelar`, { method: "POST", body: { motivo } }),
+    pix: (vendaId: string, txId: string) =>
+      request<{ payload: string; qrDataUrl: string; amountCents: number }>(`/api/admin/planos/vendas/${encodeURIComponent(vendaId)}/parcelas/${encodeURIComponent(txId)}/pix`, { method: "POST", body: {} }),
+    recebido: (vendaId: string, txId: string, method: string) =>
+      request<{ venda: PlanoVendido }>(`/api/admin/planos/vendas/${encodeURIComponent(vendaId)}/parcelas/${encodeURIComponent(txId)}/recebido`, { method: "POST", body: { method } }),
+  },
+
+  /* ---------- VOUCHERS ---------- */
+  vouchers: {
+    listar: () => request<{ vouchers: Voucher[] }>("/api/admin/vouchers"),
+    ver: (id: string) => request<{ voucher: Voucher & { uses: VoucherUso[] } }>(`/api/admin/vouchers/${encodeURIComponent(id)}`),
+    criar: (body: VoucherInput) => request<{ vouchers: Voucher[] }>("/api/admin/vouchers", { method: "POST", body }),
+    ativo: (id: string, active: boolean) => request<{ voucher: Voucher }>(`/api/admin/vouchers/${encodeURIComponent(id)}/ativo`, { method: "POST", body: { active } }),
+    conferir: (body: { code: string; patientId: string; appointmentId?: string; baseCents?: number }) =>
+      request<{ title: string; kind: VoucherKind; discountCents: number; finalCents: number }>("/api/admin/vouchers/conferir", { method: "POST", body }),
+    usar: (body: { code: string; patientId: string; appointmentId: string }) =>
+      request<{ usoId: string; title: string; discountCents: number; priceCents: number }>("/api/admin/vouchers/usar", { method: "POST", body }),
+    desfazer: (usoId: string) => request<{ ok: boolean }>(`/api/admin/vouchers/usos/${encodeURIComponent(usoId)}/desfazer`, { method: "POST", body: {} }),
+  },
+
+  /* ---------- MENSAGENS AUTOMÁTICAS ---------- */
+  automacoes: {
+    ver: () => request<AutomacoesResposta>("/api/admin/automacoes"),
+    config: (body: { horaInicio: number; horaFim: number }) => request<AutomacoesResposta>("/api/admin/automacoes/config", { method: "PUT", body }),
+    salvar: (kind: string, body: { enabled?: boolean; prazo?: number; texto?: string }) => request<AutomacoesResposta>(`/api/admin/automacoes/${encodeURIComponent(kind)}`, { method: "PUT", body }),
+    paciente: (patientId: string, recebe: boolean) => request<{ ok: boolean }>(`/api/admin/automacoes/paciente/${encodeURIComponent(patientId)}`, { method: "PUT", body: { recebe } }),
   },
 };
+
+export type ModeloKind = "contrato" | "tcle" | "anamnese";
+export type AreaEstetica = "clinica" | "facial" | "capilar" | "corporal";
+export type CampoTipo = "titulo" | "texto" | "paragrafo" | "numero" | "data" | "sim_nao" | "escolha" | "multipla";
+export interface CampoModelo {
+  id: string;
+  label: string;
+  type: CampoTipo;
+  options?: string[];
+  required?: boolean;
+  /** Resposta que acende um alerta na ficha. */
+  alerta?: boolean;
+}
+export interface Modelo {
+  id: string;
+  kind: ModeloKind;
+  area: AreaEstetica | "";
+  name: string;
+  body: string;
+  fields: CampoModelo[];
+  active: boolean;
+  updatedAt: string;
+}
+export interface ModeloInput {
+  kind: ModeloKind;
+  area?: AreaEstetica | "";
+  name: string;
+  body?: string;
+  fields: CampoModelo[];
+  active?: boolean;
+}
+export interface Anamnese {
+  id: string;
+  appointmentId: string | null;
+  templateId: string;
+  name: string;
+  area: AreaEstetica;
+  fields: CampoModelo[];
+  answers: Record<string, unknown>;
+  alerts: string[];
+  createdBy: string;
+  createdAt: string;
+}
+export interface FotoPaciente {
+  id: string;
+  appointmentId: string | null;
+  momento: "antes" | "durante" | "depois";
+  area: "facial" | "capilar" | "corporal";
+  angulo: string;
+  legenda: string;
+  takenOn: string;
+  createdBy: string;
+  createdAt: string;
+  canRemove: boolean;
+}
+export type PontoTipo = "toxina" | "preenchedor" | "bioestimulador" | "skinbooster" | "lipolitico" | "fios" | "outro";
+export type PontoUnidade = "U" | "mL" | "mg" | "un";
+export interface PontoInjetavel {
+  x: number;
+  y: number;
+  z: number;
+  region: string;
+  label: string;
+  tipo: PontoTipo;
+  produto: string;
+  dose: number | null;
+  unidade: PontoUnidade;
+  plano: string;
+  lote: string;
+  validade: string;
+  nota: string;
+}
+export interface MapaInput {
+  area: "facial" | "corporal";
+  title: string;
+  notes: string;
+  pontos: PontoInjetavel[];
+}
+export interface MapaInjetaveis extends MapaInput {
+  id: string;
+  appointmentId: string | null;
+  totais: Array<{ produto: string; tipo: PontoTipo; unidade: PontoUnidade; total: number; pontos: number }>;
+  status: "planejado" | "aplicado";
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+  appliedAt: string | null;
+  appliedBy: string;
+  appliedRegistry: string;
+}
+export interface PlanoItem {
+  id: string;
+  serviceId: string | null;
+  name: string;
+  sessions: number;
+}
+export interface Plano {
+  id: string;
+  name: string;
+  description: string;
+  items: PlanoItem[];
+  priceCents: number;
+  validityDays: number;
+  maxInstallments: number;
+  active: boolean;
+  sold: number;
+}
+export interface PlanoInput {
+  name: string;
+  description: string;
+  items: Array<{ id?: string; serviceId: string | null; name: string; sessions: number }>;
+  priceCents: number;
+  validityDays: number;
+  maxInstallments: number;
+  active?: boolean;
+}
+export interface PlanoVendido {
+  id: string;
+  patientId: string;
+  patientName: string;
+  planId: string | null;
+  name: string;
+  items: Array<PlanoItem & { usadas: number; restantes: number }>;
+  status: "ativo" | "concluido" | "vencido" | "cancelado";
+  startsOn: string;
+  expiresOn: string | null;
+  soldBy: string;
+  createdAt: string;
+  cancelReason: string;
+  priceCents: number;
+  discountCents: number;
+  finalCents: number;
+  paidCents: number;
+  installments: Array<{ id: string; description: string; amountCents: number; method: string; status: string; dueDate: string | null; paidAt: string | null }>;
+  sessions: Array<{ id: string; itemId: string; appointmentId: string | null; usedOn: string; usedBy: string; note: string; valid: boolean }>;
+}
+export type VoucherKind = "desconto_pct" | "desconto_valor" | "procedimento" | "presente";
+export interface Voucher {
+  id: string;
+  code: string;
+  kind: VoucherKind;
+  title: string;
+  percent: number;
+  amountCents: number;
+  balanceCents: number;
+  serviceId: string | null;
+  serviceName: string;
+  maxUses: number;
+  perPatient: number;
+  used: number;
+  validFrom: string;
+  validUntil: string;
+  giftFrom: string;
+  giftTo: string;
+  status: "ativo" | "esgotado" | "vencido" | "agendado" | "desativado";
+}
+export interface VoucherUso {
+  id: string;
+  patientName: string;
+  amountCents: number;
+  onPlan: boolean;
+  usedBy: string;
+  at: string;
+  valid: boolean;
+}
+export interface VoucherInput {
+  kind: VoucherKind;
+  title: string;
+  percent?: number;
+  amountCents?: number;
+  serviceId?: string;
+  validFrom?: string;
+  validUntil: string;
+  quantity: number;
+  perPatient: number;
+  code?: string;
+  giftFrom?: string;
+  giftTo?: string;
+  saleMethod?: string;
+}
+export interface Automacao {
+  kind: string;
+  nome: string;
+  quando: string;
+  unidade: "h" | "d" | "da" | null;
+  min: number;
+  max: number;
+  enabled: boolean;
+  enabledAt: string | null;
+  prazo: number;
+  texto: string;
+  textoPadrao: string;
+  enviadas30d: number;
+  falhas30d: number;
+}
+export interface AutomacoesResposta {
+  whatsapp: { conectado: boolean; provedor: string; oficial: boolean };
+  config: { horaInicio: number; horaFim: number };
+  automacoes: Automacao[];
+  ultimas: Array<{ id: string; kind: string; status: "enviada" | "falhou" | "ignorada" | "enviando"; error: string; at: string; patientName: string }>;
+}
 
 export interface Assinatura {
   id: string;
@@ -2541,16 +2715,6 @@ export interface AssinarInfo {
   aceite: { versao: string; documento: string; selfie: string };
 }
 
-export interface Cid10 {
-  codigo: string;
-  descricao: string;
-  restrSexo: string;
-  sexoLabel: string;
-}
-export interface Cid10Detalhe extends Cid10 {
-  relacionados: Cid10[];
-}
-
 export interface CboGrupo {
   id: "medico" | "dentista" | "fisio" | "farmaceutico";
   label: string;
@@ -2577,7 +2741,6 @@ export interface ProfissionalDados {
   cboDescricao: string;
   cboGrupo: string;
   cboLiberado: boolean;
-  specialtyKey: string;
   registry: string;
   council: string;
   councilUf: string;

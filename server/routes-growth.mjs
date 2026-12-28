@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import express from "express";
-import { CBO_FORA_DA_LISTA, formatCbo, isAllowedCbo, isOfficialCbo, normalizeCbo, specialtyFromCbo } from "./cbo.mjs";
+import { CBO_FORA_DA_LISTA, formatCbo, isAllowedCbo, isOfficialCbo, normalizeCbo } from "./cbo.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -50,7 +50,6 @@ export const WEBHOOK_EVENTS = [
   { event: "appointment.updated", label: "Consulta atualizada" },
   { event: "appointment.confirmed", label: "Presença confirmada" },
   { event: "appointment.checked_in", label: "Check-in na recepção" },
-  { event: "appointment.called", label: "Chamado na TV da recepção" },
   { event: "appointment.cancelled", label: "Consulta cancelada" },
   { event: "pix.paid", label: "Pix confirmado / baixado" },
   { event: "transaction.created", label: "Novo lançamento financeiro" },
@@ -272,7 +271,6 @@ function formatClinicFull(clinic, baseOrigin = "") {
   if (!clinic) return null;
   const landingPath = `/c/${clinic.slug}`;
   const bookingPath = `/agendar/${clinic.slug}`;
-  const tvPath = `/tv/${clinic.slug}`;
   return {
     id: clinic.id,
     slug: clinic.slug,
@@ -309,17 +307,14 @@ function formatClinicFull(clinic, baseOrigin = "") {
     gallery: safeJsonParse(clinic.gallery_json, []),
     testimonials: safeJsonParse(clinic.testimonials_json, []),
     faqs: safeJsonParse(clinic.faqs_json, []),
-    tvNotice: clinic.tv_notice,
     isDemo: Boolean(clinic.is_demo),
     createdAt: clinic.created_at,
     updatedAt: clinic.updated_at,
     urls: {
       landingPath,
       bookingPath,
-      tvPath,
       landingUrl: baseOrigin ? `${baseOrigin}${landingPath}` : landingPath,
       bookingUrl: baseOrigin ? `${baseOrigin}${bookingPath}` : bookingPath,
-      tvUrl: baseOrigin ? `${baseOrigin}${tvPath}` : tvPath,
     },
   };
 }
@@ -1727,7 +1722,6 @@ export function createGrowthAdminRouter(db) {
         gallery_json = ?,
         testimonials_json = ?,
         faqs_json = ?,
-        tv_notice = ?,
         updated_at = ?
       WHERE id = ?
     `).run(
@@ -1763,7 +1757,6 @@ export function createGrowthAdminRouter(db) {
       nextGallery,
       nextTestimonials,
       nextFaqs,
-      body.tvNotice != null ? String(body.tvNotice).trim().slice(0, 300) : clinic.tv_notice,
       nowIso,
       clinic.id,
     );
@@ -1957,16 +1950,15 @@ export function createGrowthAdminRouter(db) {
 
     db.prepare(`
       INSERT INTO professionals (
-        id, clinic_id, name, role, cbo_code, specialty_key, registry, bio, avatar_url, room_name,
+        id, clinic_id, name, role, cbo_code, registry, bio, avatar_url, room_name,
         commission_pct, slot_interval_min, schedule_json, active, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       id,
       clinic.id,
       name,
       role,
       formatCbo(body.cboCode),
-      specialtyFromCbo(body.cboCode),
       String(body.registry || "").trim().slice(0, 80),
       String(body.bio || "").trim().slice(0, 500),
       String(body.avatarUrl || "/clinica/medico-1.webp").trim().slice(0, 300),
@@ -2023,9 +2015,6 @@ export function createGrowthAdminRouter(db) {
       existing.id,
       clinic.id,
     );
-    if (cboMudou) {
-      db.prepare("UPDATE professionals SET specialty_key = ? WHERE id = ? AND clinic_id = ?").run(specialtyFromCbo(cboCode), existing.id, clinic.id);
-    }
 
     const updated = db.prepare("SELECT * FROM professionals WHERE id = ? LIMIT 1").get(existing.id);
     return res.json({ professional: formatProfessionalRow(updated) });
@@ -2134,8 +2123,8 @@ export function createGrowthAdminRouter(db) {
         palette, primary_color, phone, whatsapp, email, address, city, state, maps_url,
         google_rating, google_reviews_count, pix_key, pix_key_type, pix_merchant_name, pix_merchant_city,
         deposit_policy, deposit_required, avg_ticket_cents, opening_hours_json, opening_hours_label,
-        hero_image, gallery_json, testimonials_json, faqs_json, tv_notice, is_demo, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', 0, 0, ?, ?, ?, ?, ?, 1, ?, ?, 'Segunda a sexta, 8h às 19h', '/clinica/medico-1.webp', '[]', '[]', '[]', ?, ?, ?, ?)
+        hero_image, gallery_json, testimonials_json, faqs_json, is_demo, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', 0, 0, ?, ?, ?, ?, ?, 1, ?, ?, 'Segunda a sexta, 8h às 19h', '/clinica/medico-1.webp', '[]', '[]', '[]', ?, ?, ?)
     `).run(
       id,
       slug,
@@ -2159,7 +2148,6 @@ export function createGrowthAdminRouter(db) {
       String(body.depositPolicy || "Sinal abatido integralmente na consulta. Reagendamento gratuito com até 12h de antecedência."),
       Math.max(0, Math.round(Number(body.avgTicketCents || 38000))),
       JSON.stringify(DEFAULT_OPENING_HOURS),
-      "Bem-vindo! Acompanhe sua chamada no painel da recepção.",
       body.isDemo ? 1 : 0,
       nowIso,
       nowIso,
@@ -2238,8 +2226,8 @@ export function createGrowthAdminRouter(db) {
           palette, primary_color, phone, whatsapp, email, address, city, state, maps_url,
           google_rating, google_reviews_count, pix_key, pix_key_type, pix_merchant_name, pix_merchant_city,
           deposit_policy, deposit_required, avg_ticket_cents, opening_hours_json, opening_hours_label,
-          hero_image, gallery_json, testimonials_json, faqs_json, tv_notice, is_demo, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+          hero_image, gallery_json, testimonials_json, faqs_json, is_demo, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
       `).run(
         newClinicId,
         slug,
@@ -2272,7 +2260,6 @@ export function createGrowthAdminRouter(db) {
         source.gallery_json,
         source.testimonials_json,
         source.faqs_json,
-        `Bem-vindo à ${name}! Acompanhe sua chamada no painel ou confirme pelo celular.`,
         nowIso,
         nowIso,
       );
@@ -2486,7 +2473,7 @@ export function createGrowthAdminRouter(db) {
     const formatted = formatClinicFull(created, baseOrigin);
     const pitchMsg =
       `Olá! Montei uma demonstração ao vivo exclusiva para a ${formatted.name} com site de agendamento 24h, sinal no Pix e painel da recepção funcionando:\n\n` +
-      `Site: ${formatted.urls.landingUrl}\nAgendamento: ${formatted.urls.bookingUrl}\nTV Recepção: ${formatted.urls.tvUrl}`;
+      `Site: ${formatted.urls.landingUrl}\nAgendamento: ${formatted.urls.bookingUrl}`;
 
     return res.status(201).json({
       clinic: formatted,
@@ -2499,7 +2486,6 @@ export function createGrowthAdminRouter(db) {
       pitch: {
         landingUrl: formatted.urls.landingUrl,
         bookingUrl: formatted.urls.bookingUrl,
-        tvUrl: formatted.urls.tvUrl,
         whatsappPitchUrl: formatted.whatsapp ? buildWhatsAppUrl(formatted.whatsapp, pitchMsg) : "",
         pitchMessage: pitchMsg,
       },

@@ -6,13 +6,17 @@ import { fileURLToPath } from "node:url";
 import cors from "cors";
 import express from "express";
 import { createActiveClinicMiddleware, createAuthRouter, createRateLimiter, createRequireAuth, hardenInstallation } from "./auth.mjs";
-import { createClinicalRedactor, createFilaRouter } from "./fila.mjs";
+import { createClinicalRedactor, createDiaRouter } from "./dia.mjs";
 import { backfillClinicMembers, getDb, openDatabase } from "./db.mjs";
 import { createAdminRouter } from "./routes-admin.mjs";
 import { createGrowthAdminRouter, createPublicApiV1Router } from "./routes-growth.mjs";
 import { createPublicRouter } from "./routes-public.mjs";
 import { createAssinaturas } from "./assinaturas.mjs";
-import { createCid10Router } from "./cid10.mjs";
+import { createAutomacoes } from "./automacoes.mjs";
+import { createFotos } from "./fotos.mjs";
+import { createInjetaveisRouter } from "./injetaveis.mjs";
+import { createModelosRouter } from "./modelos.mjs";
+import { createPlanosRouter } from "./planos.mjs";
 import { createWhatsAppAdminRouter, createWhatsAppWebhookRouter } from "./routes-whatsapp.mjs";
 import { createWhatsAppService } from "./whatsapp.mjs";
 import { createAiService } from "./ai.mjs";
@@ -44,6 +48,7 @@ export function createApp({
   silent = false,
   whatsappDir = undefined,
   examesDir = process.env.PULSO_EXAMES_DIR || path.join(PROJECT_ROOT, "data", "exames"),
+  automacoesPausaMs = undefined,
   midiaDir = process.env.PULSO_MIDIA_DIR || path.join(PROJECT_ROOT, "data", "midia"),
 } = {}) {
   const db = providedDb || (dbPath ? openDatabase(dbPath) : getDb());
@@ -61,6 +66,8 @@ export function createApp({
 
   // Mesma raiz dos exames: entra no mesmo backup e no mesmo volume.
   const assinaturas = createAssinaturas(db, { dir: path.join(examesDir, "assinaturas"), wa, team });
+  const fotos = createFotos(db, { dir: path.join(examesDir, "fotos") });
+  const automacoes = createAutomacoes(db, { wa, log: silent ? {} : console, ...(automacoesPausaMs === undefined ? {} : { pausaMs: automacoesPausaMs }) });
 
   const app = express();
   app.disable("x-powered-by");
@@ -84,6 +91,7 @@ export function createApp({
   app.use("/api/admin/exames", express.json({ limit: "12mb" }));
   app.use("/api/admin/anexos", express.json({ limit: "12mb" }));
   app.use("/api/admin/assinaturas", express.json({ limit: "12mb" }));
+  app.use("/api/admin/fotos", express.json({ limit: "12mb" }));
   app.use("/api/admin/midia", express.json({ limit: "8mb" }));
 
   // So JSON: sem parser de formulario, um <form> de outro site nao consegue postar na API.
@@ -115,16 +123,25 @@ export function createApp({
   app.use("/api/admin", createClinicalRedactor());
   app.use(
     "/api/admin",
-    createFilaRouter(db, { requireAuth: createRequireAuth(db), activeClinic: createActiveClinicMiddleware(db), examesDir, ai }),
+    createDiaRouter(db, { requireAuth: createRequireAuth(db), activeClinic: createActiveClinicMiddleware(db), examesDir, ai }),
   );
   app.use("/api/admin/assinaturas", assinaturas.admin);
+  app.use("/api/admin/fotos", fotos.router);
+  app.use("/api/admin/injetaveis", createInjetaveisRouter(db));
+  app.use("/api/admin/automacoes", automacoes.router);
   app.use("/api/admin/primeiro-acesso", createPrimeiroAcessoRouter(db));
   app.use("/api/admin/whatsapp", createWhatsAppAdminRouter(db, wa, ai, team));
-  app.use("/api/admin", createAdminRouter(db, { aoApagarPaciente: assinaturas.apagarDoPaciente }));
+  app.use("/api/admin", createAdminRouter(db, {
+      aoApagarPaciente(clinicId, patientId) {
+        assinaturas.apagarDoPaciente(clinicId, patientId);
+        fotos.apagarDoPaciente(clinicId, patientId);
+      },
+    }));
   app.use("/api/admin", createGrowthAdminRouter(db));
   app.use("/api/admin", createGestaoRouter(db));
+  app.use("/api/admin", createModelosRouter(db));
+  app.use("/api/admin", createPlanosRouter(db));
   app.use("/api/admin/midia", createMidiaRouter(db, { midiaDir }));
-  app.use("/api/admin/cid10", createCid10Router(db));
   app.use("/api/v1", createPublicApiV1Router(db));
 
   // 404 explicito para qualquer rota /api nao encontrada
@@ -229,14 +246,14 @@ export function createApp({
     return res.status(status).type("text/plain").send("Erro interno no servidor.");
   });
 
-  return { app, db, wa, ai, team };
+  return { app, db, wa, ai, team, automacoes };
 }
 
 const isDirectRun = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isDirectRun) {
   const port = Number(process.env.PORT || 4320);
   const host = process.env.HOST || "127.0.0.1";
-  const { app, wa } = createApp();
+  const { app, wa, automacoes } = createApp();
   app.listen(port, host, () => {
     console.log(`Pulso rodando em http://${host}:${port}`);
     // Avisos de configuração que mais pesam numa instalação de verdade.
@@ -247,5 +264,6 @@ if (isDirectRun) {
       console.warn("[pulso] Atenção: aberto na rede sem NODE_ENV=production. Para uso real, rode com NODE_ENV=production.");
     }
     wa.resumeSavedSessions().catch(() => {});
+    automacoes.iniciar();
   });
 }

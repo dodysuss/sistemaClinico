@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Copy, FileSignature, FileText, Loader2, MessageCircle, Send, ShieldCheck, Upload, X } from "lucide-react";
-import { api, ApiError, type Assinatura, type AssinaturaEnvio } from "../lib/api";
+import { api, ApiError, type Assinatura, type AssinaturaEnvio, type Modelo } from "../lib/api";
 import { buildComprovanteHtml } from "../lib/comprovante-a4";
 import { openHtmlPrintWindow } from "../lib/a4-print";
 import { fileToBase64 } from "./ExamesPanel";
-import "../styles/assinar.css";
+import { CamposForm } from "./ficha/CamposForm";
 
 const STATUS: Record<Assinatura["status"], { l: string; c: string }> = {
   pendente: { l: "Aguardando", c: "badge-warn" },
@@ -14,24 +14,6 @@ const STATUS: Record<Assinatura["status"], { l: string; c: string }> = {
   expirado: { l: "Venceu", c: "badge-neutral" },
   cancelado: { l: "Cancelado", c: "badge-neutral" },
 };
-
-/** Pontos de partida: a clínica completa e revisa antes de enviar. */
-const MODELOS: Array<{ id: string; label: string; titulo: string; texto: string }> = [
-  {
-    id: "procedimento",
-    label: "Consentimento para procedimento",
-    titulo: "Termo de consentimento para procedimento",
-    texto:
-      "Declaro que recebi explicações claras sobre o procedimento: [NOME DO PROCEDIMENTO].\n\nForam explicados o objetivo, como é feito, os benefícios esperados, os riscos e efeitos possíveis ([RISCOS]), as alternativas e os cuidados depois dele.\n\nPude fazer perguntas e todas foram respondidas. Sei que posso desistir a qualquer momento antes do procedimento, sem prejuízo do meu atendimento.\n\nInformei à equipe minhas alergias, doenças e medicamentos em uso.\n\nAutorizo a realização do procedimento.",
-  },
-  {
-    id: "imagem",
-    label: "Uso de imagem",
-    titulo: "Autorização de uso de imagem",
-    texto:
-      "Autorizo a clínica a usar fotos e vídeos do meu tratamento para: [FINALIDADE, ex.: divulgação no site e nas redes sociais].\n\nA autorização é gratuita e vale por [PRAZO]. Posso cancelar quando quiser, avisando a clínica, que deixará de usar as imagens a partir do aviso.\n\nMeu nome [SERÁ / NÃO SERÁ] divulgado junto com as imagens.",
-  },
-];
 
 const quando = (iso: string | null) => (iso ? new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "");
 const erroDe = (e: unknown, padrao: string) => (e instanceof ApiError || e instanceof Error ? e.message : padrao);
@@ -49,7 +31,10 @@ function detalhe(a: Assinatura) {
 export const AssinaturasPanel: React.FC<{ patientId: string; clinical: boolean }> = ({ patientId, clinical }) => {
   const [lista, setLista] = useState<Assinatura[] | null>(null);
   const [form, setForm] = useState(false);
-  const [tipo, setTipo] = useState<"pdf" | "texto">("pdf");
+  const [tipo, setTipo] = useState<"modelo" | "pdf" | "texto">("modelo");
+  const [modelos, setModelos] = useState<Modelo[] | null>(null);
+  const [modeloId, setModeloId] = useState("");
+  const [valores, setValores] = useState<Record<string, unknown>>({});
   const [titulo, setTitulo] = useState("");
   const [texto, setTexto] = useState("");
   const [arquivo, setArquivo] = useState<File | null>(null);
@@ -91,10 +76,26 @@ export const AssinaturasPanel: React.FC<{ patientId: string; clinical: boolean }
     await load();
   };
 
+  useEffect(() => {
+    if (!form || modelos) return;
+    void Promise.all([api.modelos.listar({ kind: "tcle" }), api.modelos.listar({ kind: "contrato" })])
+      .then(([t, c]) => setModelos([...t.modelos, ...c.modelos]))
+      .catch((e) => { setErr(erroDe(e, "Não foi possível carregar os modelos.")); setModelos([]); });
+  }, [form, modelos]);
+  const modelo = modelos?.find((m) => m.id === modeloId);
+  const montar = () =>
+    void fazer("montar", async () => {
+      const r = await api.modelos.preparar(modeloId, { patientId, valores });
+      setTitulo(r.title);
+      setTexto(r.text);
+      setTipo("texto");
+    });
+
   const enviar = (ev: React.FormEvent) => {
     ev.preventDefault();
+    if (tipo === "modelo") return montar();
     if (tipo === "pdf" && !arquivo) return setErr("Escolha o PDF.");
-    if (tipo === "texto" && /\[[^\]]+\]/.test(texto)) return setErr("Complete os trechos entre [colchetes] antes de enviar.");
+    if (tipo === "texto" && /_{8,}/.test(texto) && !window.confirm("Ainda há lacunas (____) no texto. Enviar assim mesmo?")) return;
     void fazer("novo", async () => {
       const file = tipo === "pdf" && arquivo ? { name: arquivo.name, dataBase64: await fileToBase64(arquivo) } : undefined;
       const r = await api.assinaturas.criar({ patientId, title: titulo, days: Number(dias), ...(file ? { file } : { text: texto }) });
@@ -102,6 +103,9 @@ export const AssinaturasPanel: React.FC<{ patientId: string; clinical: boolean }
       setTitulo("");
       setTexto("");
       setArquivo(null);
+      setModeloId("");
+      setValores({});
+      setTipo("modelo");
       await depoisDeEnviar(r);
     });
   };
@@ -126,7 +130,7 @@ export const AssinaturasPanel: React.FC<{ patientId: string; clinical: boolean }
     <section className="p360-section asp" aria-label="Documentos para assinar">
       <div className="asp-topo">
         <div>
-          <h3>Documentos para assinar</h3>
+          <h3>Contratos e termos</h3>
           <p>O paciente recebe o link no WhatsApp, lê, assina com o dedo e tira uma selfie.</p>
         </div>
         {!form && (
@@ -139,6 +143,9 @@ export const AssinaturasPanel: React.FC<{ patientId: string; clinical: boolean }
       {form && (
         <form className="asp-form" onSubmit={enviar}>
           <div className="asp-tipo" role="group" aria-label="Tipo de documento">
+            <button type="button" className={`btn btn-sm ${tipo === "modelo" ? "btn-primary" : "btn-ghost"}`} aria-pressed={tipo === "modelo"} onClick={() => setTipo("modelo")}>
+              <FileSignature size={14} /> Usar um modelo
+            </button>
             <button type="button" className={`btn btn-sm ${tipo === "pdf" ? "btn-primary" : "btn-ghost"}`} aria-pressed={tipo === "pdf"} onClick={() => setTipo("pdf")}>
               <Upload size={14} /> Arquivo PDF
             </button>
@@ -146,11 +153,35 @@ export const AssinaturasPanel: React.FC<{ patientId: string; clinical: boolean }
               <FileText size={14} /> Escrever o texto
             </button>
           </div>
-          <div>
-            <label className="field-label" htmlFor="asp-titulo">Nome do documento</label>
-            <input id="asp-titulo" className="input" maxLength={140} required placeholder="Ex.: Termo de consentimento" value={titulo} onChange={(e) => setTitulo(e.target.value)} />
-          </div>
-          {tipo === "pdf" ? (
+          {tipo === "modelo" && (
+            modelos === null ? (
+              <p className="asp-vazio"><Loader2 size={14} className="wa-spin" /> Carregando…</p>
+            ) : modelos.length === 0 ? (
+              <p className="asp-vazio">Nenhum modelo ativo. A gestão cria em Modelos.</p>
+            ) : (
+              <>
+                <div>
+                  <label className="field-label" htmlFor="asp-modelo">Contrato ou termo</label>
+                  <select id="asp-modelo" className="select" value={modeloId} onChange={(e) => { setModeloId(e.target.value); setValores({}); }}>
+                    <option value="">Escolha…</option>
+                    {(["tcle", "contrato"] as const).map((k) => (
+                      <optgroup key={k} label={k === "tcle" ? "Termos de consentimento" : "Contratos"}>
+                        {modelos.filter((m) => m.kind === k).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                      </optgroup>
+                    ))}
+                  </select>
+                </div>
+                {modelo && modelo.fields.length > 0 && <CamposForm campos={modelo.fields} valores={valores} onChange={setValores} prefixo="asp" />}
+              </>
+            )
+          )}
+          {tipo !== "modelo" && (
+            <div>
+              <label className="field-label" htmlFor="asp-titulo">Nome do documento</label>
+              <input id="asp-titulo" className="input" maxLength={140} required placeholder="Ex.: Termo de consentimento" value={titulo} onChange={(e) => setTitulo(e.target.value)} />
+            </div>
+          )}
+          {tipo === "pdf" && (
             <div className="asp-linha">
               <input
                 ref={fileRef}
@@ -172,33 +203,34 @@ export const AssinaturasPanel: React.FC<{ patientId: string; clinical: boolean }
               </button>
               <span className="field-hint">{arquivo ? arquivo.name : "Até 8 MB."}</span>
             </div>
-          ) : (
+          )}
+          {tipo === "texto" && (
             <div>
-              <div className="asp-linha">
-                <span className="field-hint">Começar de um modelo:</span>
-                {MODELOS.map((m) => (
-                  <button key={m.id} type="button" className="btn btn-ghost btn-sm" onClick={() => { setTitulo(m.titulo); setTexto(m.texto); }}>
-                    {m.label}
-                  </button>
-                ))}
-              </div>
               <label className="field-label" htmlFor="asp-texto">Texto</label>
-              <textarea id="asp-texto" className="input" rows={9} maxLength={30000} value={texto} onChange={(e) => setTexto(e.target.value)} />
-              <span className="field-hint">Os modelos são um ponto de partida. Complete os [colchetes] e revise.</span>
+              <textarea id="asp-texto" className="input" rows={14} maxLength={30000} value={texto} onChange={(e) => setTexto(e.target.value)} />
+              <span className="field-hint">Leia com atenção antes de enviar. Dá para mudar o texto só para este paciente.</span>
             </div>
           )}
-          <div>
-            <label className="field-label" htmlFor="asp-dias">O link vale por</label>
-            <select id="asp-dias" className="select" value={dias} onChange={(e) => setDias(e.target.value)}>
-              {[1, 3, 7, 15, 30].map((d) => (
-                <option key={d} value={d}>{d === 1 ? "1 dia" : `${d} dias`}</option>
-              ))}
-            </select>
-          </div>
+          {tipo !== "modelo" && (
+            <div>
+              <label className="field-label" htmlFor="asp-dias">O link vale por</label>
+              <select id="asp-dias" className="select" value={dias} onChange={(e) => setDias(e.target.value)}>
+                {[1, 3, 7, 15, 30].map((d) => (
+                  <option key={d} value={d}>{d === 1 ? "1 dia" : `${d} dias`}</option>
+                ))}
+              </select>
+            </div>
+          )}
           <div className="asp-linha">
-            <button type="submit" className="btn btn-primary btn-sm" disabled={busy === "novo"}>
-              {busy === "novo" ? <Loader2 size={15} className="wa-spin" /> : <Send size={15} />} Enviar pelo WhatsApp
-            </button>
+            {tipo === "modelo" ? (
+              <button type="submit" className="btn btn-primary btn-sm" disabled={!modeloId || Boolean(busy)}>
+                {busy === "montar" ? <Loader2 size={15} className="wa-spin" /> : <FileText size={15} />} Montar o documento
+              </button>
+            ) : (
+              <button type="submit" className="btn btn-primary btn-sm" disabled={busy === "novo"}>
+                {busy === "novo" ? <Loader2 size={15} className="wa-spin" /> : <Send size={15} />} Enviar pelo WhatsApp
+              </button>
+            )}
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => setForm(false)}>Cancelar</button>
           </div>
         </form>

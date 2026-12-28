@@ -14,7 +14,7 @@
     "typecheck": "tsc --noEmit",
     "start": "node server/index.mjs",
     "demo": "node server/index.mjs --demo",
-    "test": "node scripts/run-tests.mjs"
+    "test": "node scripts/run-tests.mjs && node scripts/run-tests-estetica.mjs"
   },
   "dependencies": {
     "@fontsource-variable/manrope": "^5.3.0",

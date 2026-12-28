@@ -54,7 +54,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
   const [totpCode, setTotpCode] = useState("");
   const [showPwd, setShowPwd] = useState(false);
   const [busy, setBusy] = useState(false);
-  type DemoRole = "recepcao" | "enfermagem" | "medico" | "clinico" | "cardiologia" | "dentista" | "fisioterapia";
+  type DemoRole = "recepcao" | "enfermagem" | "medico" | "clinico" | "dentista" | "fisioterapia";
   const [demoBusy, setDemoBusy] = useState<false | "gestao" | DemoRole>(false);
   const [error, setError] = useState("");
 
@@ -144,7 +144,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
     const q = new URLSearchParams(window.location.search);
     if (!q.has("demo")) return;
     const as = q.get("demo");
-    const valid: DemoRole[] = ["recepcao", "enfermagem", "medico", "clinico", "cardiologia", "dentista", "fisioterapia"];
+    const valid: DemoRole[] = ["recepcao", "enfermagem", "medico", "clinico", "dentista", "fisioterapia"];
     void handleDemoLogin(as && valid.includes(as as DemoRole) ? (as as DemoRole) : undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -166,7 +166,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
             </h1>
 
             <p className="auth-rail-desc">
-              Agenda blindada com sinal no Pix, CRM de orçamentos parados, prontuário com CID-10
+              Agenda blindada com sinal no Pix, CRM de orçamentos parados, anamnese, fotos e mapa de injetáveis
               e documentos assinados pelo celular do paciente.
             </p>
 
@@ -177,7 +177,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
               </li>
               <li>
                 <Check size={16} strokeWidth={2.2} style={{ flex: "none", marginTop: 2 }} />
-                <span>Radar de Recuperação com fila de no-show, orçamentos parados e retornos.</span>
+                <span>Radar de Recuperação com faltas, orçamentos parados e retornos.</span>
               </li>
               <li>
                 <Check size={16} strokeWidth={2.2} style={{ flex: "none", marginTop: 2 }} />

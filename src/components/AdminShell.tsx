@@ -18,12 +18,14 @@ import {
   Moon,
   Palette,
   Settings,
-  BookOpenCheck,
   UserCog,
   Radar,
   Search,
   Sun,
-  Tv,
+  Ticket,
+  Layers,
+  ClipboardList,
+  BellRing,
   Wallet,
   X,
   Stethoscope,
@@ -70,21 +72,21 @@ const ALL_NAV_ITEMS: NavDef[] = [
   {
     id: "dashboard",
     label: "Raio-X do Dia",
-    shortDesc: "Caixa garantido, sangria e fila imediata",
+    shortDesc: "Caixa garantido, pendências e o que fazer agora",
     group: "operacao",
     icon: Activity,
   },
   {
     id: "atendimentos",
     label: "Atendimentos",
-    shortDesc: "Fila do dia, escuta inicial, exames e tarefas",
+    shortDesc: "Quem vem hoje, quem chegou, caixa e tarefas",
     group: "operacao",
     icon: ListOrdered,
   },
   {
     id: "agenda",
     label: "Agenda Blindada",
-    shortDesc: "Horários, encaixes, sala de espera e TV",
+    shortDesc: "Horários, encaixes e sala de espera",
     group: "operacao",
     icon: CalendarClock,
   },
@@ -105,7 +107,7 @@ const ALL_NAV_ITEMS: NavDef[] = [
   {
     id: "crm",
     label: "CRM Kanban",
-    shortDesc: "Pipeline de pacientes, Ficha 360° e prontuário",
+    shortDesc: "Do primeiro contato ao tratamento",
     group: "pacientes",
     icon: Kanban,
   },
@@ -126,14 +128,14 @@ const ALL_NAV_ITEMS: NavDef[] = [
   {
     id: "servicos",
     label: "Serviços",
-    shortDesc: "Consultas, exames e procedimentos, com preço",
+    shortDesc: "Procedimentos com preço, duração e prazo de retorno",
     group: "faturamento",
     icon: Stethoscope,
   },
   {
     id: "contratos",
     label: "Contratos",
-    shortDesc: "Pacotes de pacientes e contratos com convênio e empresa",
+    shortDesc: "Acordos financeiros com pacientes, convênios e empresas",
     group: "faturamento",
     icon: FileSignature,
   },
@@ -166,11 +168,32 @@ const ALL_NAV_ITEMS: NavDef[] = [
     icon: HeartHandshake,
   },
   {
-    id: "consulta",
-    label: "Consulta CID-10",
-    shortDesc: "Diagnósticos por código ou nome",
+    id: "planos",
+    label: "Planos e pacotes",
+    shortDesc: "Venda de pacotes com controle de sessões",
+    group: "faturamento",
+    icon: Layers,
+  },
+  {
+    id: "vouchers",
+    label: "Vouchers",
+    shortDesc: "Desconto, procedimento e vale-presente",
+    group: "faturamento",
+    icon: Ticket,
+  },
+  {
+    id: "modelos",
+    label: "Modelos e anamneses",
+    shortDesc: "Contratos, termos (TCLE) e anamneses com seus campos",
     group: "pacientes",
-    icon: BookOpenCheck,
+    icon: ClipboardList,
+  },
+  {
+    id: "automacoes",
+    label: "Mensagens automáticas",
+    shortDesc: "Confirmação, aniversário, retorno e cobrança no WhatsApp",
+    group: "operacao",
+    icon: BellRing,
   },
   {
     id: "perfil",
@@ -232,8 +255,6 @@ export const AdminShell: React.FC<AdminShellProps> = ({
   children,
 }) => {
   const spaceDef = SPACES[space] || SPACES.gestao;
-  // Telão é coisa da recepção e da gestão; quem atende não precisa do botão.
-  const tvOk = space === "gestao" || space === "recepcao";
   const quemAtende = space === "profissional" || space === "enfermagem";
   // Fora da gestao, o menu segue a ordem do espaco (o que a equipe mais usa vem primeiro).
   const NAV_ITEMS = (
@@ -292,7 +313,7 @@ export const AdminShell: React.FC<AdminShellProps> = ({
   const clinicSlug = clinic?.slug || clinics[0]?.slug || "dra-helena-vilar";
   const activeNav = NAV_ITEMS.find((item) => item.id === section) || NAV_ITEMS[0];
 
-  // Busca de verdade: pacientes e, para quem atende, CID.
+  // Busca de verdade: pacientes.
   useEffect(() => {
     const q = cmdQuery.trim();
     if (!cmdOpen || q.length < 2) {
@@ -316,16 +337,6 @@ export const AdminShell: React.FC<AdminShellProps> = ({
         }
       } catch {
         /* sem acesso ou sem rede */
-      }
-      if (space !== "recepcao" && space !== "gestao") {
-        try {
-          const r = await api.cid10.buscar(q, 4);
-          for (const c of r.cids) {
-            hits.push({ id: `cid-${c.codigo}`, group: "CID-10", label: c.descricao, sub: "Ver o CID", run: () => navigate(`/admin/consulta/${encodeURIComponent(c.codigo)}`) });
-          }
-        } catch {
-          /* sem acesso ou sem rede */
-        }
       }
       if (alive) setRemoteHits(hits);
     }, 220);
@@ -371,14 +382,6 @@ export const AdminShell: React.FC<AdminShellProps> = ({
       sub: `/c/${clinicSlug}`,
       run: () => navigate(`/c/${clinicSlug}`),
     });
-    if (tvOk)
-      list.push({
-        id: "open-tv",
-        group: "Ação",
-        label: "Abrir Modo TV de Recepção",
-        sub: `/tv/${clinicSlug}`,
-        run: () => navigate(`/tv/${clinicSlug}`),
-      });
     list.push({
       id: "toggle-theme",
       group: "Ação",
@@ -586,18 +589,6 @@ export const AdminShell: React.FC<AdminShellProps> = ({
           </nav>
 
           <div className="px-foot">
-            {tvOk && (
-            <a
-              href={`/tv/${clinicSlug}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="px-icon-btn"
-              title="Abrir Modo TV da Recepção"
-              aria-label="Abrir Modo TV da Recepção"
-            >
-              <Tv size={16} strokeWidth={1.9} />
-            </a>
-            )}
             <a
               href={`/c/${clinicSlug}`}
               target="_blank"
@@ -681,7 +672,7 @@ export const AdminShell: React.FC<AdminShellProps> = ({
                 ref={cmdInputRef}
                 className="cmd-input"
                 type="text"
-                placeholder={space === "gestao" ? "Paciente, tela, clínica ou ação..." : space === "recepcao" ? "Paciente ou tela..." : "Paciente, CID ou tela..."}
+                placeholder={space === "gestao" ? "Paciente, tela, clínica ou ação..." : "Paciente ou tela..."}
                 value={cmdQuery}
                 onChange={(e) => setCmdQuery(e.target.value)}
                 onKeyDown={handleCmdKeyDown}

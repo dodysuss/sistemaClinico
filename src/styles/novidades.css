@@ -101,6 +101,7 @@
   background: #fff;
   box-shadow: 0 24px 40px -18px rgba(5, 15, 60, 0.6), 0 0 0 6px rgba(255, 255, 255, 0.95);
 }
+.nv-capa-foto > svg { position: absolute; inset: 0; margin: auto; color: #1f56ff; }
 .nv-capa-foto img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .nv-capa-foto figcaption {
   position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%);

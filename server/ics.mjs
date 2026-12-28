@@ -83,7 +83,7 @@ export function generateAppointmentIcs({
     `DTSTAMP:${nowUtc}`,
     `DTSTART:${startUtc}`,
     `DTEND:${endUtc}`,
-    `SUMMARY:${escapeIcsText(title || "Consulta Medica")}`,
+    `SUMMARY:${escapeIcsText(title || "Atendimento")}`,
   ];
 
   if (description) {

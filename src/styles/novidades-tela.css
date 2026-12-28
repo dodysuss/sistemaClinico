@@ -25,10 +25,10 @@
 }
 @keyframes nt-abre { from { opacity: 0; } }
 
-.nt.cena-coracao { --nt-c1: #ff2d55; --nt-c2: #7f1d3a; }
-.nt.cena-arcada { --nt-c1: #f5b8c4; --nt-c2: #3b5bff; }
-.nt.cena-fisio { --nt-c1: #14b8a6; --nt-c2: #2563eb; }
-.nt.cena-seguranca { --nt-c1: #06b6d4; --nt-c2: #1e3a8a; }
+.nt.cena-ficha { --nt-c1: #ff2d55; --nt-c2: #7f1d3a; }
+.nt.cena-injetaveis { --nt-c1: #f5b8c4; --nt-c2: #3b5bff; }
+.nt.cena-planos { --nt-c1: #14b8a6; --nt-c2: #2563eb; }
+.nt.cena-mensagens { --nt-c1: #06b6d4; --nt-c2: #1e3a8a; }
 .nt.cena-final { --nt-c1: #2f5bff; --nt-c2: #ec4899; }
 
 /* Luz de fundo: duas manchas grandes, só a cor anima. */

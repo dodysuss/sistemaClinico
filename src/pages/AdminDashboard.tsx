@@ -13,7 +13,6 @@ import {
   QrCode,
   RefreshCw,
   ShieldCheck,
-  Tv,
   Wallet,
 } from "lucide-react";
 import {
@@ -48,7 +47,6 @@ const APPT_STATUS_META: Record<string, { label: string; tone: string }> = {
   scheduled: { label: "A confirmar", tone: "warn" },
   confirmed: { label: "Confirmada", tone: "ok" },
   waiting: { label: "Na espera", tone: "info" },
-  called: { label: "Chamada TV", tone: "info" },
   in_progress: { label: "Em consulta", tone: "info" },
   completed: { label: "Concluída", tone: "ok" },
   no_show: { label: "Faltou", tone: "err" },
@@ -363,8 +361,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         await api.admin.updateAppointment(act.appointmentId, { depositStatus: "paid" });
         setDoneActionIds((prev) => ({ ...prev, [act.id]: "Sinal baixado" }));
       } else if (act.kind === "waiting_room") {
-        await api.admin.updateAppointment(act.appointmentId, { status: "called" });
-        setDoneActionIds((prev) => ({ ...prev, [act.id]: "Chamado na TV" }));
+        await api.admin.updateAppointment(act.appointmentId, { status: "in_progress" });
+        setDoneActionIds((prev) => ({ ...prev, [act.id]: "Em atendimento" }));
       }
       onRefresh();
     } finally {
@@ -564,7 +562,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               disabled={isBusy}
                               onClick={() => handleQuickAction(act)}
                             >
-                              <Tv size={12} /> Chamar TV
+                              Iniciar
                             </button>
                           )}
                           {act.whatsappUrl && (
@@ -586,7 +584,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
               {filteredActions.length === 0 && (
                 <div className="bento-empty">
-                  Nenhuma pendência nesta fila agora.
+                  Nenhuma pendência aqui agora.
                 </div>
               )}
             </div>

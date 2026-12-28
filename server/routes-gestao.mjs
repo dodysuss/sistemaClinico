@@ -2,7 +2,6 @@ import express from "express";
 import { createActiveClinicMiddleware, createRequireAuth } from "./auth.mjs";
 import { makeId, safeJsonParse } from "./db.mjs";
 import { audit } from "./security.mjs";
-import { createProblemasRouter } from "./problemas.mjs";
 import { generatePixQr, makePixTxid } from "./pix.mjs";
 import { hasAccess } from "./auth.mjs";
 
@@ -510,7 +509,6 @@ export function createGestaoRouter(db) {
   const router = express.Router();
   router.use(createRequireAuth(db));
   router.use(createActiveClinicMiddleware(db));
-  router.use(createProblemasRouter(db));
 
   // ---------------------------------------------------------------------
   // Meu perfil: nome da pessoa e, se ela atende, o cadastro dela na agenda

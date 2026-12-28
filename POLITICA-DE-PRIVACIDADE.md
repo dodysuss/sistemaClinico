@@ -59,7 +59,7 @@ Se a clínica não resolver, você pode reclamar à **ANPD** (Autoridade Naciona
 
 ## 8. Segurança
 
-Senhas, chaves, documentos assinados e selfies ficam criptografados, o acesso é separado por função, o link da sua triagem é secreto e a TV da recepção mostra só o seu primeiro nome com a inicial do sobrenome.
+Senhas, chaves, documentos assinados, selfies e fotos de antes e depois ficam criptografados, o acesso é separado por função e o link da sua triagem é secreto.
 
 ---
 

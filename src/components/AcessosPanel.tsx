@@ -128,7 +128,7 @@ export const AcessosPanel: React.FC<{
 
   const load = useCallback(async () => {
     try {
-      const r = await api.fila.acessos();
+      const r = await api.dia.acessos();
       setMembers(r.members);
       setProfs(r.professionals);
       setProfessionalScope(r.professionalScope === "own" ? "own" : "clinic");
@@ -182,7 +182,7 @@ export const AcessosPanel: React.FC<{
     }
     setSaving(m.id);
     try {
-      const res = await api.fila.salvarAcessos(m.id, { accesses: d.accesses, professionalId: d.professionalId || null, ...(dados || {}) });
+      const res = await api.dia.salvarAcessos(m.id, { accesses: d.accesses, professionalId: d.professionalId || null, ...(dados || {}) });
       avisarContexto();
       setAcao(null);
       onNotice(
@@ -202,7 +202,7 @@ export const AcessosPanel: React.FC<{
   const trocarSenha = async (m: MemberAccess) => {
     setSaving(m.id);
     try {
-      await api.fila.trocarSenha(m.id, senha);
+      await api.dia.trocarSenha(m.id, senha);
       onNotice("ok", `Senha de ${primeiro(m.name)} trocada. Passe a senha nova para a pessoa; ela foi desconectada.`);
       setAcao(null);
       setSenha("");
@@ -216,7 +216,7 @@ export const AcessosPanel: React.FC<{
   const apagar = async (m: MemberAccess) => {
     setSaving(m.id);
     try {
-      await api.fila.apagarFuncionario(m.id);
+      await api.dia.apagarFuncionario(m.id);
       onNotice("ok", `${primeiro(m.name)} saiu da equipe e foi desconectada.`);
       setAcao(null);
       await load();
@@ -473,7 +473,7 @@ export const AcessosPanel: React.FC<{
                   onCancel={() => setAcao(null)}
                   salvar={async (dados) => {
                     try {
-                      await api.fila.salvarDadosProfissional(prof.id, dados);
+                      await api.dia.salvarDadosProfissional(prof.id, dados);
                       avisarContexto();
                       setAcao(null);
                       onNotice("ok", `Dados de ${primeiro(m.name)} salvos.`);
@@ -864,7 +864,7 @@ const NovoFuncionario: React.FC<{
     setBusy(true);
     try {
       const consultorio = accesses.includes("profissional");
-      await api.fila.criarFuncionario({
+      await api.dia.criarFuncionario({
         name,
         email,
         password,

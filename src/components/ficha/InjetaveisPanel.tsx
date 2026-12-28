@@ -1,0 +1,352 @@
+import React, { Suspense, lazy, useCallback, useEffect, useState } from "react";
+import { Check, Copy, Loader2, Pencil, Plus, Save, Trash2 } from "lucide-react";
+import { api, type MapaInjetaveis, type PontoInjetavel } from "../../lib/api";
+import { PLANOS_APLICACAO, PONTO_TIPOS, REGIOES, dataHora, doseTexto, erroTexto, numeroBr, pontoTipo } from "../../lib/estetica";
+import type { NovoPonto } from "../Mapa3D";
+
+const Mapa3D = lazy(() => import("../Mapa3D"));
+
+type Padrao = Pick<PontoInjetavel, "tipo" | "produto" | "dose" | "unidade" | "plano" | "lote" | "validade">;
+const PADRAO: Padrao = { tipo: "toxina", produto: "", dose: null, unidade: "U", plano: "", lote: "", validade: "" };
+interface Rascunho {
+  id: string | null;
+  area: "facial" | "corporal";
+  title: string;
+  notes: string;
+  pontos: PontoInjetavel[];
+}
+
+function somar(pontos: PontoInjetavel[]) {
+  const m = new Map<string, { nome: string; total: number; unidade: string; pontos: number }>();
+  for (const p of pontos) {
+    if (!p.dose) continue;
+    const nome = p.produto || pontoTipo(p.tipo).label;
+    const k = `${nome}|${p.unidade}`;
+    const t = m.get(k) || { nome, total: 0, unidade: p.unidade, pontos: 0 };
+    t.total = Math.round((t.total + p.dose) * 1000) / 1000;
+    t.pontos += 1;
+    m.set(k, t);
+  }
+  return [...m.values()];
+}
+
+const Totais: React.FC<{ pontos: PontoInjetavel[] }> = ({ pontos }) => {
+  const t = somar(pontos);
+  if (!t.length) return null;
+  return (
+    <div className="es-totais" aria-label="Total por produto">
+      {t.map((x) => (
+        <span key={`${x.nome}${x.unidade}`}>
+          <strong>{numeroBr(x.total)} {x.unidade}</strong> {x.nome} · {x.pontos} {x.pontos === 1 ? "ponto" : "pontos"}
+        </span>
+      ))}
+    </div>
+  );
+};
+
+/** Dose digitada com vírgula sem o campo "comer" o texto no meio. */
+const Dose: React.FC<{ id: string; valor: number | null; onChange: (n: number | null) => void }> = ({ id, valor, onChange }) => {
+  const [t, setT] = useState(valor ? String(valor).replace(".", ",") : "");
+  const num = (s: string) => {
+    const n = Number(s.replace(",", "."));
+    return s.trim() && Number.isFinite(n) && n > 0 ? n : null;
+  };
+  useEffect(() => {
+    if (num(t) !== valor) setT(valor ? String(valor).replace(".", ",") : "");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [valor]);
+  return (
+    <input
+      id={id}
+      className="input mono"
+      inputMode="decimal"
+      value={t}
+      onChange={(e) => {
+        const s = e.target.value.replace(/[^\d.,]/g, "").slice(0, 8);
+        setT(s);
+        onChange(num(s));
+      }}
+    />
+  );
+};
+
+const CamposPonto: React.FC<{ v: Padrao; onChange: (v: Partial<Padrao>) => void; prefixo: string }> = ({ v, onChange, prefixo }) => (
+  <div className="es-campos es-ponto-campos">
+    <div className="es-campo">
+      <label className="field-label" htmlFor={`${prefixo}-tipo`}>Tipo</label>
+      <select id={`${prefixo}-tipo`} className="select" value={v.tipo} onChange={(e) => { const t = pontoTipo(e.target.value as Padrao["tipo"]); onChange({ tipo: t.id, unidade: t.unidade }); }}>
+        {PONTO_TIPOS.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+      </select>
+    </div>
+    <div className="es-campo">
+      <label className="field-label" htmlFor={`${prefixo}-prod`}>Produto</label>
+      <input id={`${prefixo}-prod`} className="input" maxLength={120} value={v.produto} onChange={(e) => onChange({ produto: e.target.value })} placeholder="Marca" />
+    </div>
+    <div className="es-campo es-dose">
+      <label className="field-label" htmlFor={`${prefixo}-dose`}>Quantidade</label>
+      <div>
+        <Dose id={`${prefixo}-dose`} valor={v.dose} onChange={(dose) => onChange({ dose })} />
+        <select className="select" aria-label="Unidade" value={v.unidade} onChange={(e) => onChange({ unidade: e.target.value as Padrao["unidade"] })}>
+          {["U", "mL", "mg", "un"].map((u) => <option key={u}>{u}</option>)}
+        </select>
+      </div>
+    </div>
+    <div className="es-campo">
+      <label className="field-label" htmlFor={`${prefixo}-plano`}>Plano de aplicação</label>
+      <select id={`${prefixo}-plano`} className="select" value={v.plano} onChange={(e) => onChange({ plano: e.target.value })}>
+        <option value="">Não informado</option>
+        {PLANOS_APLICACAO.map((p) => <option key={p}>{p}</option>)}
+      </select>
+    </div>
+    <div className="es-campo">
+      <label className="field-label" htmlFor={`${prefixo}-lote`}>Lote</label>
+      <input id={`${prefixo}-lote`} className="input mono" maxLength={60} value={v.lote} onChange={(e) => onChange({ lote: e.target.value })} />
+    </div>
+    <div className="es-campo">
+      <label className="field-label" htmlFor={`${prefixo}-val`}>Validade</label>
+      <input id={`${prefixo}-val`} className="input" type="month" value={v.validade} onChange={(e) => onChange({ validade: e.target.value })} />
+    </div>
+  </div>
+);
+
+const TabelaPontos: React.FC<{ pontos: PontoInjetavel[]; sel?: number | null; onSel?: (i: number) => void; onDel?: (i: number) => void }> = ({ pontos, sel = null, onSel, onDel }) => (
+  <ol className="es-pontos">
+    {pontos.map((p, i) => (
+      <li key={i} className={sel === i ? "is-on" : ""}>
+        <span className="es-pin" style={{ background: pontoTipo(p.tipo).cor }}>{i + 1}</span>
+        <button type="button" className="es-ponto-nome" onClick={() => onSel?.(i)} disabled={!onSel}>
+          <strong>{p.label}</strong>
+          <span>{[p.produto || pontoTipo(p.tipo).label, doseTexto(p), p.plano, p.lote && `lote ${p.lote}`, p.nota].filter(Boolean).join(" · ")}</span>
+        </button>
+        {onDel && <button type="button" className="pulso-icon-btn" onClick={() => onDel(i)} aria-label={`Tirar o ponto ${i + 1}`}><Trash2 size={14} /></button>}
+      </li>
+    ))}
+  </ol>
+);
+
+/** Mapa de injetáveis: planejador facial e corporal em 3D. */
+export const InjetaveisPanel: React.FC<{ patientId: string; appointmentId?: string }> = ({ patientId, appointmentId }) => {
+  const [lista, setLista] = useState<MapaInjetaveis[] | null>(null);
+  const [r, setR] = useState<Rascunho | null>(null);
+  const [aberto, setAberto] = useState<string | null>(null);
+  const [padrao, setPadrao] = useState<Padrao>(PADRAO);
+  const [sel, setSel] = useState<number | null>(null);
+  const [foco, setFoco] = useState<{ regiao: string; n: number } | null>(null);
+  const [sem3d, setSem3d] = useState(false);
+  const [busy, setBusy] = useState("");
+  const [err, setErr] = useState("");
+  const [sujo, setSujo] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      setLista((await api.injetaveis.listar(patientId)).mapas);
+    } catch (e) {
+      setErr(erroTexto(e, "Não foi possível carregar os mapas."));
+      setLista((l) => l || []);
+    }
+  }, [patientId]);
+  useEffect(() => {
+    setLista(null);
+    setR(null);
+    setAberto(null);
+    void load();
+  }, [load]);
+
+  const abrir = (x: Rascunho) => {
+    setR(x);
+    setSel(null);
+    setFoco(null);
+    setErr("");
+    setSujo(false);
+    setAberto(null);
+  };
+  const muda = (x: Partial<Rascunho>) => {
+    setR((v) => (v ? { ...v, ...x } : v));
+    setSujo(true);
+  };
+  const mudaPonto = (i: number, x: Partial<PontoInjetavel>) => r && muda({ pontos: r.pontos.map((p, k) => (k === i ? { ...p, ...x } : p)) });
+  const adicionar = (n: NovoPonto) => {
+    if (!r) return;
+    if (r.pontos.length >= 200) return setErr("São no máximo 200 pontos por mapa.");
+    muda({ pontos: [...r.pontos, { ...n, ...padrao, nota: "" }] });
+    setSel(r.pontos.length);
+  };
+  const tirar = (i: number) => {
+    if (!r) return;
+    muda({ pontos: r.pontos.filter((_, k) => k !== i) });
+    setSel(null);
+  };
+
+  const fazer = async (id: string, fn: () => Promise<unknown>) => {
+    setBusy(id);
+    setErr("");
+    try {
+      await fn();
+      await load();
+      return true;
+    } catch (e) {
+      setErr(erroTexto(e, "Não deu certo. Tente de novo."));
+      return false;
+    } finally {
+      setBusy("");
+    }
+  };
+  const salvar = async (aplicar: boolean) => {
+    if (!r) return;
+    if (aplicar && !window.confirm("Registrar como aplicado? Depois disso o mapa vira registro do prontuário e não muda mais.")) return;
+    const corpo = { area: r.area, title: r.title, notes: r.notes, pontos: r.pontos };
+    const ok = await fazer("salvar", async () => {
+      const { mapa } = r.id ? await api.injetaveis.salvar(r.id, { ...corpo, ...(appointmentId ? { appointmentId } : {}) }) : await api.injetaveis.criar({ ...corpo, patientId, appointmentId });
+      // Se o "aplicar" falhar, o próximo clique continua neste mesmo mapa em vez de criar outro.
+      setR((v) => (v ? { ...v, id: mapa.id } : v));
+      setSujo(false);
+      if (aplicar) await api.injetaveis.aplicar(mapa.id);
+    });
+    if (ok) setR(null);
+  };
+  const fechar = () => {
+    if (!sujo || window.confirm("Sair sem salvar o mapa?")) setR(null);
+  };
+
+  const ponto = r && sel !== null ? r.pontos[sel] : null;
+  const regioes = r ? REGIOES.filter((x) => x.area === r.area) : [];
+  const mapa3d = (x: { area: "facial" | "corporal"; pontos: PontoInjetavel[] }, editavel: boolean) =>
+    sem3d ? (
+      <p className="es-caixa">O 3D não abre neste computador. {editavel ? "Clique nas regiões abaixo para marcar os pontos." : "A lista de pontos está abaixo."}</p>
+    ) : (
+      <Suspense fallback={<div className="b3 b3-wait">Abrindo o modelo 3D…</div>}>
+        <Mapa3D
+          key={`${x.area}-${editavel ? "ed" : "ver"}`}
+          area={x.area}
+          pontos={x.pontos}
+          selecionado={editavel ? sel : null}
+          foco={editavel ? foco : null}
+          readOnly={!editavel}
+          onAdd={editavel ? adicionar : undefined}
+          onSelect={editavel ? setSel : undefined}
+          onFail={() => setSem3d(true)}
+        />
+      </Suspense>
+    );
+
+  return (
+    <section className="p360-section" aria-label="Mapa de injetáveis">
+      <div className="asp-topo">
+        <div>
+          <h3>Mapa de injetáveis</h3>
+          <p>Marque no 3D onde aplicar, com produto, dose e lote.</p>
+        </div>
+        {!r && (
+          <div className="asp-linha">
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => abrir({ id: null, area: "facial", title: "", notes: "", pontos: [] })}><Plus size={14} /> Mapa facial</button>
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => abrir({ id: null, area: "corporal", title: "", notes: "", pontos: [] })}><Plus size={14} /> Mapa corporal</button>
+          </div>
+        )}
+      </div>
+
+      {r && (
+        <div className="es-editor">
+          <div className="es-editor-3d">
+            {mapa3d(r, true)}
+            <div className="es-opcoes es-regioes" role="group" aria-label={sem3d ? "Marcar ponto na região" : "Ir para a região"}>
+              {regioes.map((x) => (
+                <button
+                  key={x.id}
+                  type="button"
+                  className={`ex-chip${foco?.regiao === x.id && !sem3d ? " is-on" : ""}`}
+                  onClick={() => (sem3d ? adicionar({ x: 0, y: 0, z: 0, region: x.id, label: x.label }) : setFoco((f) => ({ regiao: x.id, n: (f?.n || 0) + 1 })))}
+                >
+                  {x.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="es-editor-lado">
+            <div className="es-campo">
+              <label className="field-label" htmlFor="inj-titulo">Nome do mapa</label>
+              <input id="inj-titulo" className="input" maxLength={140} value={r.title} onChange={(e) => muda({ title: e.target.value })} placeholder={r.area === "facial" ? "Ex.: Toxina terço superior" : "Ex.: Bioestimulador glúteo"} />
+            </div>
+
+            {ponto && sel !== null ? (
+              <div className="es-caixa">
+                <div className="es-linha-topo">
+                  <strong><span className="es-pin" style={{ background: pontoTipo(ponto.tipo).cor }}>{sel + 1}</span> {ponto.label}</strong>
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSel(null)}>Pronto</button>
+                </div>
+                {/* O que muda aqui também vale para os próximos pontos. */}
+                <CamposPonto prefixo="pt" v={ponto} onChange={(x) => { mudaPonto(sel, x); setPadrao((p) => ({ ...p, ...x })); }} />
+                <div className="es-campo">
+                  <label className="field-label" htmlFor="pt-nota">Observação do ponto</label>
+                  <input id="pt-nota" className="input" maxLength={300} value={ponto.nota} onChange={(e) => mudaPonto(sel, { nota: e.target.value })} />
+                </div>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => tirar(sel)}><Trash2 size={14} /> Tirar este ponto</button>
+              </div>
+            ) : (
+              <div className="es-caixa">
+                <strong>Próximos pontos</strong>
+                <CamposPonto prefixo="pd" v={padrao} onChange={(x) => setPadrao((p) => ({ ...p, ...x }))} />
+              </div>
+            )}
+
+            <Totais pontos={r.pontos} />
+            {r.pontos.length === 0 ? <p className="asp-vazio">Nenhum ponto marcado ainda.</p> : <TabelaPontos pontos={r.pontos} sel={sel} onSel={setSel} onDel={tirar} />}
+            <div className="es-campo">
+              <label className="field-label" htmlFor="inj-notas">Observações</label>
+              <textarea id="inj-notas" className="input" rows={2} maxLength={2000} value={r.notes} onChange={(e) => muda({ notes: e.target.value })} />
+            </div>
+            {err && <p className="anx-err" role="alert">{err}</p>}
+            <div className="asp-linha">
+              <button type="button" className="btn btn-secondary btn-sm" disabled={Boolean(busy) || !r.pontos.length} onClick={() => void salvar(false)}><Save size={14} /> Salvar planejamento</button>
+              <button type="button" className="btn btn-primary btn-sm" disabled={Boolean(busy) || !r.pontos.length} onClick={() => void salvar(true)}>
+                {busy ? <Loader2 size={14} className="wa-spin" /> : <Check size={14} />} Registrar aplicação
+              </button>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={fechar}>Cancelar</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {!r && err && <p className="anx-err" role="alert">{err}</p>}
+
+      {lista === null ? (
+        <p className="asp-vazio"><Loader2 size={14} className="wa-spin" /> Carregando…</p>
+      ) : lista.length === 0 ? (
+        !r && <p className="asp-vazio">Nenhum mapa ainda.</p>
+      ) : (
+        !r && (
+          <ul className="es-lista">
+            {lista.map((m) => (
+              <li key={m.id} className="es-card es-card-corpo">
+                <div className="es-linha-topo">
+                  <button type="button" className="es-card-nome es-link" onClick={() => setAberto(aberto === m.id ? null : m.id)} aria-expanded={aberto === m.id}>
+                    <strong>{m.title || (m.area === "facial" ? "Mapa facial" : "Mapa corporal")}</strong>
+                    <span>{m.status === "aplicado" ? `Aplicado em ${dataHora(m.appliedAt)} por ${m.appliedBy}${m.appliedRegistry ? ` (${m.appliedRegistry})` : ""}` : `Planejado em ${dataHora(m.createdAt)} por ${m.createdBy}`}</span>
+                  </button>
+                  <span className={`badge ${m.status === "aplicado" ? "badge-ok" : "badge-warn"}`}>{m.status === "aplicado" ? "Aplicado" : "Planejado"}</span>
+                </div>
+                <Totais pontos={m.pontos} />
+                {aberto === m.id && (
+                  <>
+                    {mapa3d(m, false)}
+                    <TabelaPontos pontos={m.pontos} />
+                    {m.notes && <p className="es-notas">{m.notes}</p>}
+                  </>
+                )}
+                <div className="asp-linha">
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => setAberto(aberto === m.id ? null : m.id)}>{aberto === m.id ? "Fechar" : "Ver mapa"}</button>
+                  {m.status === "planejado" && (
+                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => abrir({ id: m.id, area: m.area, title: m.title, notes: m.notes, pontos: m.pontos })}><Pencil size={14} /> Editar ou aplicar</button>
+                  )}
+                  {/* Lote e validade mudam de um atendimento para o outro: não vêm na cópia. */}
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => abrir({ id: null, area: m.area, title: m.title, notes: "", pontos: m.pontos.map((p) => ({ ...p, lote: "", validade: "" })) })}><Copy size={14} /> Repetir</button>
+                  {m.status === "planejado" && (
+                    <button type="button" className="btn btn-ghost btn-sm" disabled={busy === m.id} onClick={() => { if (window.confirm("Apagar este planejamento?")) void fazer(m.id, () => api.injetaveis.apagar(m.id)); }}><Trash2 size={14} /> Apagar</button>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )
+      )}
+    </section>
+  );
+};

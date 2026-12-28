@@ -1,6 +1,5 @@
 import crypto from "node:crypto";
 import { isDemoEnabled, origemPublica } from "./security.mjs";
-import { tvChaveDe } from "./fila.mjs";
 import express from "express";
 import {
   makeId,
@@ -119,7 +118,6 @@ function formatClinicPublic(clinic) {
     gallery: safeJsonParse(clinic.gallery_json, []),
     testimonials: safeJsonParse(clinic.testimonials_json, []),
     faqs: safeJsonParse(clinic.faqs_json, []),
-    tvNotice: clinic.tv_notice,
     pixConfigured: Boolean(clinic.pix_key && clinic.pix_key.trim()),
     isDemo: Boolean(clinic.is_demo),
   };
@@ -1039,7 +1037,7 @@ export function createPublicRouter(db) {
           code: "ALREADY_CANCELLED",
         });
       }
-      const nextStatus = ["completed", "called", "waiting"].includes(row.status)
+      const nextStatus = ["completed", "waiting"].includes(row.status)
         ? row.status
         : "confirmed";
       db.prepare(`
@@ -1669,97 +1667,6 @@ export function createPublicRouter(db) {
     res.setHeader("Content-Type", "text/calendar; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="consulta-${row.clinic_slug}.ics"`);
     return res.send(ics);
-  });
-
-  // Painel TV de recepcao ao vivo (chamada atual + fila de espera + proximos)
-  router.get("/tv/:slug", (req, res) => {
-    const clinic = findClinicBySlugOrDefault(db, req.params.slug);
-    if (!clinic) {
-      return res.status(404).json({ error: "Clinica nao encontrada.", code: "CLINIC_NOT_FOUND" });
-    }
-    // A fila do dia (nome, serviço, horário) é dado pessoal: a TV só abre com o código da clínica.
-    const esperado = Buffer.from(String(tvChaveDe(db, clinic.id) || ""));
-    const dado = Buffer.from(String(req.query.k || ""));
-    if (!esperado.length || dado.length !== esperado.length || !crypto.timingSafeEqual(dado, esperado)) {
-      return res.status(401).json({ error: "Esta TV precisa do link com o código. Abra pelo botão TV do painel e copie o endereço.", code: "TV_KEY_REQUIRED" });
-    }
-
-    const today = getSaoPauloTodayDateStr();
-    const dayStart = `${today}T00:00:00${TZ_OFFSET}`;
-    const dayEnd = `${today}T23:59:59${TZ_OFFSET}`;
-
-    const rows = db
-      .prepare(`
-        SELECT
-          a.id, a.starts_at, a.ends_at, a.status, a.title,
-          a.checked_in_at, a.called_at, a.called_room,
-          p.name AS patient_name,
-          pr.name AS professional_name, pr.room_name AS professional_room_name
-        FROM appointments a
-        LEFT JOIN patients p ON p.id = a.patient_id
-        JOIN professionals pr ON pr.id = a.professional_id
-        WHERE a.clinic_id = ?
-          AND a.kind = 'consultation'
-          AND a.starts_at >= ?
-          AND a.starts_at <= ?
-          AND a.status NOT IN ('cancelled', 'no_show')
-        ORDER BY a.starts_at ASC
-      `)
-      .all(clinic.id, dayStart, dayEnd);
-
-    const withTicket = rows.map((r, idx) => ({
-      id: r.id,
-      ticket: `P-${String(idx + 1).padStart(2, "0")}`,
-      displayName: formatLgpdName(r.patient_name),
-      firstName: String(r.patient_name || "Paciente").trim().split(/\s+/)[0],
-      room: r.called_room || r.professional_room_name || "Consultorio 01",
-      professionalName: r.professional_name,
-      serviceTitle: r.title,
-      startsAt: r.starts_at,
-      status: r.status,
-      checkedInAt: r.checked_in_at,
-      calledAt: r.called_at,
-    }));
-
-    const calledList = withTicket
-      .filter((item) => item.status === "called" || item.calledAt)
-      .sort((a, b) => String(b.calledAt || b.startsAt).localeCompare(String(a.calledAt || a.startsAt)));
-
-    const currentCall =
-      calledList.find((item) => item.status === "called") || calledList[0] || null;
-
-    const recentCalls = calledList.filter((item) => !currentCall || item.id !== currentCall.id).slice(0, 4);
-
-    const waitingQueue = withTicket
-      .filter((item) => item.status === "waiting")
-      .sort((a, b) => String(a.checkedInAt || a.startsAt).localeCompare(String(b.checkedInAt || b.startsAt)));
-
-    const upcoming = withTicket
-      .filter((item) => item.status === "confirmed" || item.status === "scheduled")
-      .slice(0, 6);
-
-    return res.json({
-      clinic: {
-        id: clinic.id,
-        slug: clinic.slug,
-        name: clinic.name,
-        specialty: clinic.specialty,
-        palette: clinic.palette,
-        primaryColor: clinic.primary_color,
-        tvNotice: clinic.tv_notice,
-      },
-      today,
-      serverTime: new Date().toISOString(),
-      currentCall,
-      recentCalls,
-      waitingQueue,
-      upcoming,
-      stats: {
-        waitingCount: waitingQueue.length,
-        totalToday: withTicket.length,
-        completedToday: withTicket.filter((i) => i.status === "completed").length,
-      },
-    });
   });
 
   // Verificação pública de autenticidade/integridade SHA-256 de documento clínico (sem expor dados do paciente — LGPD)

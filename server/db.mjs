@@ -184,7 +184,7 @@ CREATE TABLE IF NOT EXISTS clinics (
   gallery_json TEXT NOT NULL DEFAULT '[]',
   testimonials_json TEXT NOT NULL DEFAULT '[]',
   faqs_json TEXT NOT NULL DEFAULT '[]',
-  tv_notice TEXT NOT NULL DEFAULT 'Bem-vindo! Acompanhe sua chamada no painel ou preencha sua pre-triagem pelo celular.',
+  tv_notice TEXT NOT NULL DEFAULT '',
   is_demo INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
@@ -547,16 +547,6 @@ export function openDatabase(dbPath = process.env.PULSO_DB_PATH || DEFAULT_DB_PA
   ensureColumn(db, "professionals", "council", "TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, "professionals", "council_uf", "TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, "professionals", "council_number", "TEXT NOT NULL DEFAULT ''");
-  // A ficha do prontuário segue o CBO (mesma regra de specialtyFromCbo em cbo.mjs).
-  // Conserta cadastros antigos em que o CBO mudou e a ficha ficou para trás.
-  db.exec(`
-    UPDATE professionals SET specialty_key = CASE
-      WHEN replace(cbo_code, '-', '') LIKE '2232%' THEN 'odontologia'
-      WHEN replace(cbo_code, '-', '') LIKE '2236%' THEN 'fisioterapia'
-      WHEN replace(cbo_code, '-', '') = '225120' THEN 'cardiologia'
-      ELSE 'geral' END
-    WHERE replace(cbo_code, '-', '') LIKE '225%' OR replace(cbo_code, '-', '') LIKE '2234%' OR replace(cbo_code, '-', '') LIKE '2232%' OR replace(cbo_code, '-', '') LIKE '2236%'
-  `);
   ensureColumn(db, "clinical_notes", "status", "TEXT NOT NULL DEFAULT 'finalized'");
   ensureColumn(db, "clinical_notes", "signed_at", "TEXT DEFAULT NULL");
   ensureColumn(db, "clinical_notes", "signed_by_registry", "TEXT NOT NULL DEFAULT ''");

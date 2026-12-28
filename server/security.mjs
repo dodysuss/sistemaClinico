@@ -209,7 +209,7 @@ export function verifyAuditChain(db, { clinicId } = {}) {
   };
 }
 
-const SENSITIVE_READ = /\/(patients|records|notes|prontuario|fila)(\/|$)/i;
+const SENSITIVE_READ = /\/(patients|records|notes|prontuario|dia|anamneses|fotos|injetaveis)(\/|$)/i;
 const AUDIT_SECRET_KEY = /(password|passphrase|senha|secret|token|key|hash|authorization|cookie|credential|private)/i;
 
 /** Lista nomes de campos enviados, nunca os valores; percorre objetos aninhados. */

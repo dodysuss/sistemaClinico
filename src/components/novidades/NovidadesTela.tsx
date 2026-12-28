@@ -1,36 +1,9 @@
-import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  ArrowDown,
-  ArrowLeft,
-  ArrowRight,
-  HeartPulse,
-  KeyRound,
-  Lock,
-  Smile,
-  Activity,
-  Sparkles,
-} from "lucide-react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, ArrowRight, ClipboardList, Layers, MessageCircle, Sparkles, Syringe } from "lucide-react";
 import type { Access } from "../../lib/spaces";
-import { ESPECIALISTAS, NOVIDADES_TITULO, novidadesPara, type NovidadeArte } from "../../lib/novidades";
+import { NOVIDADES_TITULO, novidadesPara, type NovidadeArte } from "../../lib/novidades";
 import { PulsoLogo } from "../PulsoLogo";
 import "../../styles/novidades-tela.css";
-
-// O three.js só baixa quando o slide do coração ou da arcada aparece.
-const Vitrine3D = lazy(() => import("./Vitrine3D").then((m) => ({ default: m.Vitrine3D })));
-const foto = (id: "dentista" | "cardiologista" | "fisioterapeuta") => ESPECIALISTAS.find((e) => e.id === id)!.foto;
-
-/** Celular fraco ou economia de dados: foto no lugar do 3D (e o three.js nem baixa). */
-function podeMostrar3D(): boolean {
-  try {
-    const nav = navigator as Navigator & { connection?: { saveData?: boolean }; deviceMemory?: number };
-    if (nav.connection?.saveData) return false;
-    if (typeof nav.deviceMemory === "number" && nav.deviceMemory < 3) return false;
-    const c = document.createElement("canvas");
-    return Boolean(c.getContext("webgl2") || c.getContext("webgl"));
-  } catch {
-    return false;
-  }
-}
 
 /** Título que entra palavra por palavra (só transform e opacidade: leve). */
 const Titulo: React.FC<{ texto: string }> = ({ texto }) => (
@@ -43,8 +16,6 @@ const Titulo: React.FC<{ texto: string }> = ({ texto }) => (
   </h1>
 );
 
-const Foto3D: React.FC<{ src: string }> = ({ src }) => <img className="nt-3d-foto" src={src} alt="" draggable={false} />;
-
 /* ------------------------------------------------------------------ cenas */
 
 const Abertura: React.FC = () => (
@@ -56,97 +27,27 @@ const Abertura: React.FC = () => (
     <span className="nt-onda is-2" />
     <span className="nt-onda is-3" />
     <img className="nt-pulsinho" src="/pulsinho.png" alt="" draggable={false} />
-    {ESPECIALISTAS.map((e, i) => (
-      <figure key={e.id} className={`nt-orbita is-${i} nt-p2`}>
-        <img src={e.foto} alt="" draggable={false} />
-        <figcaption>{e.nome}</figcaption>
-      </figure>
-    ))}
   </div>
 );
 
-const Vitrine: React.FC<{ modelo: "coracao" | "boca"; fotoSrc: string; para: string; chips: Array<{ t: string; cor: string }>; usar3d: boolean }> = ({ modelo, fotoSrc, para, chips, usar3d }) => (
-  <div className={`nt-vitrine is-${modelo}`}>
-    <div className="nt-vitrine-luz" aria-hidden="true" />
-    <div className="nt-vitrine-modelo">
-      {usar3d ? (
-        <Suspense fallback={<Foto3D src={fotoSrc} />}>
-          <Vitrine3D modelo={modelo} fallback={<span className="nt-3d-carregando" />} />
-        </Suspense>
-      ) : (
-        <Foto3D src={fotoSrc} />
-      )}
-    </div>
+const Cena: React.FC<{ icone: React.ReactNode; chips: Array<{ t: string; cor: string }> }> = ({ icone, chips }) => (
+  <div className="nt-vitrine is-icone" aria-hidden="true">
+    <div className="nt-vitrine-luz" />
+    <div className="nt-icone nt-p1">{icone}</div>
     {chips.map((c, i) => (
-      <span key={c.t} className={`nt-chip is-${i} nt-p2`} style={{ animationDelay: `${500 + i * 140}ms` }} aria-hidden="true">
+      <span key={c.t} className={`nt-chip is-${i} nt-p2`} style={{ animationDelay: `${500 + i * 140}ms` }}>
         <i style={{ background: c.cor }} />
         {c.t}
       </span>
     ))}
-    <figure className="nt-quem nt-p1" aria-hidden="true">
-      <img src={fotoSrc} alt="" draggable={false} />
-      <figcaption>{para}</figcaption>
-    </figure>
-    {usar3d && <span className="nt-dica">Arraste para girar</span>}
-    {usar3d && (
-      <span className="nt-credito">
-        {modelo === "coracao" ? "Coração" : "Arcada"} 3D: BodyParts3D © DBCLS (CC BY-SA 2.1 Japão), via OrganUI
-      </span>
-    )}
-  </div>
-);
-
-const Fisio: React.FC = () => (
-  <div className="nt-fisio" aria-hidden="true">
-    <figure className="nt-fisio-foto">
-      <img src={foto("fisioterapeuta")} alt="" draggable={false} />
-      <span className="nt-dor is-1" />
-      <span className="nt-dor is-2" />
-    </figure>
-    <div className="nt-gonio nt-p2">
-      <svg viewBox="0 0 120 70">
-        <path className="nt-gonio-base" d="M10 60 A50 50 0 0 1 110 60" pathLength={1} />
-        <path className="nt-gonio-arco" d="M10 60 A50 50 0 0 1 110 60" pathLength={1} />
-      </svg>
-      <strong>120°</strong>
-      <small>Flexão do ombro</small>
-    </div>
-    <span className="nt-chip is-0 nt-p2" style={{ animationDelay: "650ms" }}>
-      <i style={{ background: "#22c55e" }} />
-      Força · grau 4
-    </span>
-    <span className="nt-chip is-1 nt-p2" style={{ animationDelay: "800ms" }}>
-      <i style={{ background: "#f97316" }} />
-      Lasègue positivo
-    </span>
-  </div>
-);
-
-const Seguranca: React.FC = () => (
-  <div className="nt-seguranca" aria-hidden="true">
-    <div className="nt-cadeado nt-p1">
-      <Lock size={54} strokeWidth={1.5} />
-    </div>
-    <div className="nt-senhas nt-p2">
-      <span className="is-velha">
-        <KeyRound size={14} /> senha padrão de manual
-      </span>
-      <ArrowDown size={16} />
-      <span className="is-nova">
-        {Array.from({ length: 16 }).map((_, i) => (
-          <i key={i} style={{ animationDelay: `${700 + i * 45}ms` }} />
-        ))}
-      </span>
-      <small>única desta instalação</small>
-    </div>
   </div>
 );
 
 const ICONE: Partial<Record<NovidadeArte, React.ReactNode>> = {
-  coracao: <HeartPulse size={15} />,
-  arcada: <Smile size={15} />,
-  fisio: <Activity size={15} />,
-  seguranca: <Lock size={15} />,
+  ficha: <ClipboardList size={15} />,
+  injetaveis: <Syringe size={15} />,
+  planos: <Layers size={15} />,
+  mensagens: <MessageCircle size={15} />,
 };
 
 const Final: React.FC<{ vistos: Array<{ arte: NovidadeArte; titulo: string }> }> = ({ vistos }) => (
@@ -169,7 +70,7 @@ const Final: React.FC<{ vistos: Array<{ arte: NovidadeArte; titulo: string }> }>
 
 /**
  * Novidades da versão em tela cheia, antes do painel. Leve: este pedaço é carregado só
- * quando aparece, o 3D só no slide dele, e as animações mexem só em posição e opacidade.
+ * quando aparece, e as animações mexem só em posição e opacidade.
  */
 export const NovidadesTela: React.FC<{
   accesses: Access[];
@@ -179,7 +80,6 @@ export const NovidadesTela: React.FC<{
   const passos = useMemo(() => novidadesPara(accesses), [accesses]);
   const [i, setI] = useState(0);
   const [dir, setDir] = useState<1 | -1>(1);
-  const [usar3d] = useState(podeMostrar3D);
   const raiz = useRef<HTMLDivElement | null>(null);
   const p = passos[Math.min(i, passos.length - 1)];
   const ultimo = i === passos.length - 1;
@@ -225,7 +125,7 @@ export const NovidadesTela: React.FC<{
   }, []);
 
   if (!p) return null;
-  const titulo = p.arte === "abertura" && primeiroNome ? `${primeiroNome}, o Pulso ficou especialista` : p.titulo;
+  const titulo = p.arte === "abertura" && primeiroNome ? `${primeiroNome}, o Pulso agora é da estética` : p.titulo;
   const vistos = passos.filter((x) => x.arte !== "abertura" && x.arte !== "final").map((x) => ({ arte: x.arte, titulo: x.titulo }));
 
   let arte: React.ReactNode = null;
@@ -233,42 +133,54 @@ export const NovidadesTela: React.FC<{
     case "abertura":
       arte = <Abertura />;
       break;
-    case "coracao":
+    case "ficha":
       arte = (
-        <Vitrine
-          modelo="coracao"
-          fotoSrc={foto("cardiologista")}
-          para="Para o cardiologista"
-          usar3d={usar3d}
+        <Cena
+          icone={<ClipboardList size={96} strokeWidth={1.3} />}
           chips={[
-            { t: "Valva mitral · sopro", cor: "#f59e0b" },
-            { t: "Ventrículo esquerdo", cor: "#ef4444" },
-            { t: "ECG · ritmo sinusal", cor: "#22c55e" },
-            { t: "CHA₂DS₂-VASc 2", cor: "#60a5fa" },
+            { t: "Anamnese facial", cor: "#2f6bff" },
+            { t: "Antes e depois", cor: "#d6336c" },
+            { t: "Planos e orçamentos", cor: "#0f8a55" },
+            { t: "Contratos e termos", cor: "#f59e0b" },
           ]}
         />
       );
       break;
-    case "arcada":
+    case "injetaveis":
       arte = (
-        <Vitrine
-          modelo="boca"
-          fotoSrc={foto("dentista")}
-          para="Para o dentista"
-          usar3d={usar3d}
+        <Cena
+          icone={<Syringe size={96} strokeWidth={1.3} />}
           chips={[
-            { t: "36 · cárie oclusal", cor: "#dc2626" },
-            { t: "11 · canal", cor: "#ea580c" },
-            { t: "46 · implante → orçamento", cor: "#a78bfa" },
+            { t: "Glabela · toxina", cor: "#2f6bff" },
+            { t: "Lábios · preenchedor", cor: "#d6336c" },
+            { t: "Lote e validade", cor: "#0f8a55" },
           ]}
         />
       );
       break;
-    case "fisio":
-      arte = <Fisio />;
+    case "planos":
+      arte = (
+        <Cena
+          icone={<Layers size={96} strokeWidth={1.3} />}
+          chips={[
+            { t: "3 de 10 sessões usadas", cor: "#2f6bff" },
+            { t: "Vale-presente", cor: "#d6336c" },
+            { t: "Cupom com validade", cor: "#0f8a55" },
+          ]}
+        />
+      );
       break;
-    case "seguranca":
-      arte = <Seguranca />;
+    case "mensagens":
+      arte = (
+        <Cena
+          icone={<MessageCircle size={96} strokeWidth={1.3} />}
+          chips={[
+            { t: "Confirme seu horário", cor: "#2f6bff" },
+            { t: "Feliz aniversário!", cor: "#d6336c" },
+            { t: "Hora do retorno", cor: "#0f8a55" },
+          ]}
+        />
+      );
       break;
     case "final":
       arte = <Final vistos={vistos} />;
