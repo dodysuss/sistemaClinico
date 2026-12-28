@@ -25,12 +25,12 @@ const ATALHOS: Record<string, Array<{ to: string; icon: ClinicIconName; tone: "a
   enfermagem: [
     { to: "/admin/atendimentos", icon: "heartbeat", tone: "rosa", title: "Escuta inicial", sub: "Sinais e prioridade" },
     { to: "/admin/agenda", icon: "calendarDots", tone: "lilas", title: "Agenda do dia", sub: "Quem vem agora" },
-    { to: "/admin/consulta", icon: "firstAid", tone: "agua", title: "Consulta SUS", sub: "CID e procedimentos" },
+    { to: "/admin/consulta", icon: "firstAid", tone: "agua", title: "Consulta CID-10", sub: "Código ou nome" },
   ],
   profissional: [
     { to: "/admin/atendimentos", icon: "stethoscope", tone: "azul", title: "Minha fila", sub: "Chamar o próximo" },
     { to: "/admin/agenda", icon: "calendarCheck", tone: "lilas", title: "Minha agenda", sub: "Dia, semana e mês" },
-    { to: "/admin/consulta", icon: "firstAid", tone: "agua", title: "Consulta SUS", sub: "CID e procedimentos" },
+    { to: "/admin/consulta", icon: "firstAid", tone: "agua", title: "Consulta CID-10", sub: "Código ou nome" },
   ],
   gestao: [
     { to: "/admin/dashboard", icon: "chartUp", tone: "azul", title: "Painel", sub: "Caixa e indicadores" },

@@ -162,12 +162,12 @@ export const AuthGate: React.FC<AuthGateProps> = ({
             </div>
 
             <h1 className="auth-rail-title">
-              Cadeira cheia no particular. Zero glosa no SUS.
+              Cadeira cheia, do agendamento ao retorno.
             </h1>
 
             <p className="auth-rail-desc">
-              Agenda blindada com sinal no Pix, CRM de orçamentos parados, prontuário CID-10/SIGTAP
-              e inteligência mensal DATASUS para credenciamento em Prefeituras.
+              Agenda blindada com sinal no Pix, CRM de orçamentos parados, prontuário com CID-10
+              e documentos assinados pelo celular do paciente.
             </p>
 
             <ul className="auth-rail-list">
@@ -181,7 +181,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
               </li>
               <li>
                 <Check size={16} strokeWidth={2.2} style={{ flex: "none", marginTop: 2 }} />
-                <span>Base oficial DATASUS/SIGTAP com diff mensal, anti-glosa e dossiê A4.</span>
+                <span>Documentos enviados pelo WhatsApp e assinados com selfie.</span>
               </li>
             </ul>
           </div>
@@ -207,7 +207,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
               <p className="auth-form-sub">
                 {needsSetup
                   ? "Defina o responsável da instalação. Leva menos de 30 segundos."
-                  : "Acesse o Raio-X, a Agenda Blindada, o CRM e o Radar SUS."}
+                  : "Acesse o Raio-X, a Agenda Blindada, o CRM e o prontuário."}
               </p>
             </div>
 

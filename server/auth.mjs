@@ -252,7 +252,7 @@ export function resolveClinicForUser(db, req) {
 }
 
 /*
- * Acessos por equipe (no espirito das lotacoes do PEC/e-SUS APS). Uma pessoa pode ter varios.
+ * Acessos por equipe . Uma pessoa pode ter varios.
  * - recepcao: agenda, fila, conversas, cadastro, tarefas, baixa do pagamento do dia. Nunca prontuario.
  * - enfermagem: fila, escuta inicial, prontuario.
  * - profissional: fila, atendimento, prontuario, exames.
@@ -315,6 +315,8 @@ export function isAllowedByAccess(req) {
   if (path === "/context") return m === "GET";
   // Fila, tarefas, exames e anexos: o roteador de atendimento confere acesso por acao.
   if (/^\/(fila|tarefas|exames|anexos)(\/|$)/.test(path)) return true;
+  // Documentos para assinar: o roteador confere quem abre o documento e quem vê a selfie.
+  if (/^\/assinaturas(\/|$)/.test(path)) return R || clinical;
   if (path === "/patients") return m === "GET" || m === "POST";
   // Ficha: recepcao recebe a versao sem dado clinico e nao grava campo clinico (ver filtros).
   if (/^\/patients\/[^/]+$/.test(path)) return m === "GET" || m === "PATCH";
@@ -330,9 +332,7 @@ export function isAllowedByAccess(req) {
     return m === "GET";
   }
   if (path.startsWith("/whatsapp/")) return R;
-  if (/^\/sus\/(search|procedures|cids)(\/|$)/.test(path)) return clinical;
-  // Conferir se o SUS aceita o procedimento (idade, sexo, CID, profissão) antes de faturar.
-  if (path === "/sus/validate") return m === "POST" && clinical;
+  if (/^\/cid10\//.test(path)) return m === "GET" && clinical;
   // Meu perfil: cada pessoa vê e ajusta os próprios dados.
   if (path === "/me/perfil") return m === "GET" || m === "PUT";
   // Minha foto: cada pessoa troca a própria (quem atende troca também a do site).

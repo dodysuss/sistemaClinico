@@ -277,8 +277,11 @@ const CSP = [
 export function securityHeaders(req, res, next) {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("X-Frame-Options", "SAMEORIGIN");
-  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
-  res.setHeader("Permissions-Policy", "camera=(), geolocation=(), microphone=(), payment=(), usb=()");
+  // Link de assinatura: única página que usa a câmera (selfie), e o endereço dela não vaza para outros sites.
+  const assinar = req.path.startsWith("/assinar/");
+  res.setHeader("Referrer-Policy", assinar ? "no-referrer" : "strict-origin-when-cross-origin");
+  if (assinar) res.setHeader("X-Robots-Tag", "noindex");
+  res.setHeader("Permissions-Policy", `camera=(${assinar ? "self" : ""}), geolocation=(), microphone=(), payment=(), usb=()`);
   res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
   res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
   res.setHeader("Content-Security-Policy", CSP);

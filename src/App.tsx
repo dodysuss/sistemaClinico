@@ -32,6 +32,7 @@ const ProposalPage = lazy(() =>
 );
 // Novidades em tela cheia, antes do painel: só baixa quando aparece.
 const NovidadesTela = lazy(() => import("./components/novidades/NovidadesTela"));
+const AssinarPage = lazy(() => import("./pages/AssinarPage").then((m) => ({ default: m.AssinarPage })));
 const TvPanelPage = lazy(() =>
   import("./pages/TvPanelPage").then((m) => ({ default: m.TvPanelPage })),
 );
@@ -47,9 +48,6 @@ const AdminCrm = lazy(() =>
 const AdminRadar = lazy(() =>
   import("./pages/AdminRadar").then((m) => ({ default: m.AdminRadar })),
 );
-const AdminSusRadar = lazy(() =>
-  import("./pages/AdminSusRadar").then((m) => ({ default: m.AdminSusRadar })),
-);
 const AdminFinance = lazy(() =>
   import("./pages/AdminFinance").then((m) => ({ default: m.AdminFinance })),
 );
@@ -59,7 +57,7 @@ const AdminSiteStudio = lazy(() =>
 const AdminAgency = lazy(() =>
   import("./pages/AdminAgency").then((m) => ({ default: m.AdminAgency })),
 );
-const ConsultaSus = lazy(() => import("./pages/ConsultaSus").then((m) => ({ default: m.ConsultaSus })));
+const ConsultaCid = lazy(() => import("./pages/ConsultaCid").then((m) => ({ default: m.ConsultaCid })));
 const MeuPerfil = lazy(() => import("./pages/MeuPerfil").then((m) => ({ default: m.MeuPerfil })));
 const AdminPacientes = lazy(() =>
   import("./pages/AdminPacientes").then((m) => ({ default: m.AdminPacientes })),
@@ -71,7 +69,6 @@ const AdminConexoes = lazy(() =>
   import("./pages/AdminConexoes").then((m) => ({ default: m.AdminConexoes })),
 );
 const AdminServicos = lazy(() => import("./pages/AdminServicos").then((m) => ({ default: m.AdminServicos })));
-const AdminBpa = lazy(() => import("./pages/AdminBpa").then((m) => ({ default: m.AdminBpa })));
 const AdminRelatorios = lazy(() => import("./pages/AdminRelatorios").then((m) => ({ default: m.AdminRelatorios })));
 const AdminContratos = lazy(() => import("./pages/AdminContratos").then((m) => ({ default: m.AdminContratos })));
 const AdminAtendimentos = lazy(() =>
@@ -382,6 +379,13 @@ export const App: React.FC = () => {
       </Suspense>
     );
   }
+  if (route.kind === "assinar") {
+    return (
+      <Suspense fallback={<ModuleFallback />}>
+        <AssinarPage token={route.token} />
+      </Suspense>
+    );
+  }
   if (route.kind === "tv") {
     return (
       <Suspense fallback={<ModuleFallback />}>
@@ -435,8 +439,6 @@ export const App: React.FC = () => {
 
   const badges: AdminShellBadges = {
     riskCount: overview?.immediateActions?.length || 0,
-    // Só o que pede ação na clínica (código revogado, preço caiu, regra mudou).
-    susChangesCount: overview?.susClinicAlerts || 0,
   };
 
   const refreshActive = () => {
@@ -532,7 +534,6 @@ export const App: React.FC = () => {
           {route.section === "radar" && (
             <AdminRadar context={adminCtx} onRefreshContext={refreshActive} />
           )}
-          {route.section === "sus" && <AdminSusRadar context={adminCtx} />}
           {route.section === "financeiro" && (
             <AdminFinance context={adminCtx} onRefreshContext={refreshActive} />
           )}
@@ -549,7 +550,7 @@ export const App: React.FC = () => {
           {route.section === "pacientes" && (
             <AdminPacientes key={route.id || "lista"} context={adminCtx} onRefreshContext={refreshActive} initialOpenId={route.id || null} />
           )}
-          {route.section === "consulta" && <ConsultaSus code={route.id} />}
+          {route.section === "consulta" && <ConsultaCid code={route.id} />}
           {route.section === "perfil" && <MeuPerfil theme={theme} onToggleTheme={toggleTheme} onSaved={refreshActive} />}
           {route.section === "conversas" && <AdminConversas context={adminCtx} />}
           {route.section === "configuracoes" && <AdminConexoes context={adminCtx} />}
@@ -557,14 +558,13 @@ export const App: React.FC = () => {
           {route.section === "ia" && <AdminIa />}
           {route.section === "servicos" && <AdminServicos context={adminCtx} />}
           {route.section === "relatorios" && <AdminRelatorios context={adminCtx} />}
-          {route.section === "bpa" && <AdminBpa context={adminCtx} />}
           {route.section === "contratos" && <AdminContratos context={adminCtx} soPaciente={space === "recepcao"} />}
           {route.section === "atendimentos" && <AdminAtendimentos context={adminCtx} space={space} accesses={accesses} />}
         </Suspense>
       ) : (
         <div className="panel">
           <p className="panel-title">Carregando clínica ativa...</p>
-          <p className="panel-sub">Sincronizando equipe, agenda, financeiro e inteligência SUS.</p>
+          <p className="panel-sub">Sincronizando equipe, agenda e financeiro.</p>
         </div>
       )}
 

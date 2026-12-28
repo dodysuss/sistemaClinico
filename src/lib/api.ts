@@ -1,6 +1,6 @@
 import { readVerComo } from "./ver-como";
 /* ==========================================================================
-   Pulso — Cliente HTTP Tipado (Publico, Auth, Admin, Growth e DATASUS/SUS)
+   Pulso — Cliente HTTP Tipado (Publico, Auth, Admin, Growth)
    ========================================================================== */
 
 export class ApiError extends Error {
@@ -194,7 +194,6 @@ export interface ServiceItem {
   depositCents: number;
   returnCycleDays?: number;
   featured?: boolean;
-  sigtapCode?: string | null;
   photoUrl?: string;
   active?: boolean;
   sortOrder?: number;
@@ -722,30 +721,6 @@ export interface PublicProposalActionResponse {
   message?: string;
 }
 
-export interface SusOverviewHighlight {
-  codigo: string;
-  descricao: string;
-  oldCents: number;
-  newCents: number;
-  diffCents: number;
-}
-
-export interface SusOverviewSummary {
-  indexed: boolean;
-  latestCompetencia: string | null;
-  previousCompetencia: string | null;
-  totalProcedimentos: number;
-  newCount: number;
-  revokedCount: number;
-  priceChangesCount: number;
-  municipiosCount?: number;
-  localPackagesCount: number;
-  localPackages: string[];
-  syncedAt: string | null;
-  highlights: SusOverviewHighlight[];
-  statusNote: string;
-}
-
 export interface OverviewAppointmentItem {
   id: string;
   clinicId: string;
@@ -875,169 +850,6 @@ export interface OverviewResponse {
     estimatedValueCents: number;
   }>;
   immediateActions: OverviewImmediateAction[];
-  susSummary: SusOverviewSummary;
-  /** Alertas do Radar SUS nos serviços e contratos desta clínica (selo do menu). */
-  susClinicAlerts?: number;
-}
-
-export type SusClinicStatus = "ok" | "subiu" | "caiu" | "regra" | "novo" | "revogado" | "nao_encontrado" | "sem_codigo" | "sem_base";
-export interface SusClinicService {
-  serviceId: string;
-  name: string;
-  category: string;
-  priceCents: number;
-  sigtapCode: string;
-  sigtapCodeFormatted: string;
-  sigtapName: string;
-  doneLast30: number;
-  status: SusClinicStatus;
-  procName?: string;
-  lastSeenLabel?: string;
-  susCents: number;
-  prevCents: number;
-  pct: number | null;
-  rules: string[];
-  changes: string[];
-  history: { competencia: string; label: string; cents: number | null }[];
-  susVsPricePct?: number | null;
-}
-export interface SusClinicContract {
-  id: string;
-  number: string;
-  title: string;
-  clientType: string;
-  clientName: string;
-  status: string;
-  monthlyCapCents: number;
-  alerts: number;
-  items: { serviceId: string | null; name: string; unitCents: number; sigtapCode: string; status: SusClinicStatus; procName?: string; susCents: number; multiplier: number | null }[];
-}
-export interface SusClinicRadar {
-  indexed: boolean;
-  competencia: string | null;
-  competenciaLabel: string;
-  previous: string | null;
-  previousLabel: string;
-  summary: { services: number; linked: number; unlinked: number; alerts: number; revoked: number; priceUp: number; priceDown: number; ruleChanged: number; prefeituraContracts: number };
-  services: SusClinicService[];
-  contracts: SusClinicContract[];
-}
-
-export interface SusStatusResponse {
-  ready: boolean;
-  latestCompetencia: string | null;
-  previousCompetencia: string | null;
-  competencias: string[];
-  counts: {
-    procedimentosVigentes: number;
-    procedimentosTotal: number;
-    cids: number;
-    cbos: number;
-    regrasCbo: number;
-    regrasCid: number;
-    compatibilidades: number;
-    municipios: number;
-    ufs: number;
-  };
-  latestPackage: Record<string, unknown> | null;
-  grupos: Array<{ code: string; label: string }>;
-}
-
-export interface SusDiffItem {
-  codigo: string;
-  nome: string;
-  grupo: string;
-  fromTotal?: number;
-  toTotal?: number;
-  deltaTotal?: number;
-  deltaPct?: number | null;
-  fromSa?: number;
-  toSa?: number;
-  fromSp?: number;
-  toSp?: number;
-  fromSh?: number;
-  toSh?: number;
-  changedRules?: string[];
-}
-
-export interface SusDiffResponse {
-  from: string;
-  to: string;
-  competencias: string[];
-  summary: {
-    novos: number;
-    revogados: number;
-    altas: number;
-    quedas: number;
-    regrasAlteradas: number;
-    totalMudancas: number;
-  };
-  novos: SusDiffItem[];
-  revogados: SusDiffItem[];
-  altas: SusDiffItem[];
-  quedas: SusDiffItem[];
-  regrasAlteradas: SusDiffItem[];
-}
-
-export interface SusSearchResponse {
-  competencia: string | null;
-  query: string;
-  sigtap: Array<Record<string, unknown>>;
-  cids: Array<Record<string, unknown>>;
-  cbos: Array<Record<string, unknown>>;
-}
-
-export interface SusValidateInput {
-  codigo: string;
-  cbo?: string;
-  cid?: string;
-  idade?: number | null;
-  sexo?: string;
-  quantidade?: number;
-  secundarios?: string[];
-  competencia?: string;
-}
-
-export interface SusValidateResponse {
-  status: "APROVADO" | "ALERTA" | "GLOSA_PROVAVEL";
-  score: number;
-  competencia: string;
-  procedure: Record<string, unknown> | null;
-  checks: Array<{
-    rule: string;
-    status: "ok" | "warn" | "error";
-    title: string;
-    detail: string;
-  }>;
-  estimatedTotalReais: number;
-}
-
-export interface SusSimulateInput {
-  municipioCodigo?: string;
-  multipliers?: number[];
-  customMultiplier?: number;
-  competencia?: string;
-  items: Array<{
-    codigo: string;
-    quantidadeMensal: number;
-    custoUnitario?: number;
-  }>;
-}
-
-export interface SusSimulateResponse {
-  competencia: string;
-  municipio: Record<string, unknown> | null;
-  items: Array<Record<string, unknown>>;
-  scenarios: Array<{
-    label: string;
-    multiplier: number;
-    receitaMensal: number;
-    receitaAnual: number;
-    custoMensal: number;
-    margemMensal: number;
-    margemPct: number;
-    pctTetoPab: number | null;
-  }>;
 }
 
 /* ================= CORE FETCH ================= */
@@ -1107,7 +919,6 @@ export type ContractStatus = "rascunho" | "ativo" | "encerrado" | "cancelado";
 export interface ContractItem {
   serviceId: string | null;
   name: string;
-  sigtapCode?: string;
   qty: number;
   unitCents: number;
 }
@@ -1121,7 +932,7 @@ export interface Contract {
   patientId: string | null;
   patientName: string;
   proposalId: string | null;
-  clientType: "" | "convenio" | "prefeitura" | "empresa";
+  clientType: "" | "convenio" | "empresa";
   clientName: string;
   clientDoc: string;
   clientContact: string;
@@ -1199,11 +1010,13 @@ async function request<T>(
     query?: QueryParams;
     includeClinic?: boolean;
     signal?: AbortSignal;
+    headers?: Record<string, string>;
   } = {},
 ): Promise<T> {
   const { method = "GET", body, query, includeClinic = true, signal } = options;
   const headers: Record<string, string> = {
     Accept: "application/json",
+    ...options.headers,
   };
   if (body !== undefined) {
     headers["Content-Type"] = "application/json";
@@ -1249,6 +1062,15 @@ async function request<T>(
   }
 
   return (json as T) ?? ({} as T);
+}
+
+async function baixarArquivo(path: string, headers: Record<string, string>): Promise<Blob> {
+  const res = await fetch(path, { headers, credentials: "same-origin" });
+  if (!res.ok) {
+    const j = (await res.json().catch(() => null)) as { error?: string; code?: string } | null;
+    throw new ApiError(j?.error || "Não foi possível abrir o documento.", res.status, j?.code || `HTTP_${res.status}`);
+  }
+  return res.blob();
 }
 
 
@@ -1504,8 +1326,6 @@ export interface AppointmentItem {
   serviceId: string | null;
   /** Convênio que paga o atendimento; null = particular. */
   contractId?: string | null;
-  /** Nº da autorização/guia da prefeitura (BPA-I). */
-  susAutorizacao?: string;
   kind: AppointmentKind;
   title: string;
   startsAt: string;
@@ -2446,7 +2266,7 @@ export const api = {
     addNoteAmendment: (
       patientId: string,
       noteId: string,
-      body: { reason: string; content: string; sigtapCode?: string; sigtapLabel?: string; cidCode?: string; cidLabel?: string },
+      body: { reason: string; content: string; cidCode?: string; cidLabel?: string },
     ) =>
       request<Record<string, unknown>>(
         `/api/admin/patients/${encodeURIComponent(patientId)}/notes/${encodeURIComponent(noteId)}/amendments`,
@@ -2554,9 +2374,9 @@ export const api = {
     updateStudioFaqs: (faqs: unknown[]) =>
       request<Record<string, unknown>>("/api/admin/studio/faqs", { method: "PUT", body: { faqs } }),
     listServices: () => request<Record<string, unknown>>("/api/admin/studio/services"),
-    /** Serviços ativos com o código SUS, para o prontuário (consultório e recepção leem). */
+    /** Serviços ativos para o prontuário (consultório e recepção leem). */
     clinicServices: () =>
-      request<{ services: { id: string; name: string; category: string; durationMin: number; sigtapCode: string; sigtapName: string }[] }>(
+      request<{ services: { id: string; name: string; category: string; durationMin: number }[] }>(
         "/api/admin/clinic-services",
       ),
     createService: (body: Record<string, unknown>) =>
@@ -2627,115 +2447,119 @@ export const api = {
       ),
   },
 
-  /* ---------- DATASUS / SIA-SUS & PREFEITURAS ---------- */
-  sus: {
-    getStatus: () => request<SusStatusResponse>("/api/admin/sus/status"),
-    clinic: () => request<SusClinicRadar>("/api/admin/sus/clinica"),
-    listPackages: (remote = true) =>
-      request<Record<string, unknown>>("/api/admin/sus/packages", {
-        query: { remote: remote ? "1" : "0" },
-      }),
-    sync: (body?: { filename?: string; source?: "auto" | "local" | "ftp"; force?: boolean }) =>
-      request<Record<string, unknown>>("/api/admin/sus/sync", {
-        method: "POST",
-        body: body || { source: "auto" },
-      }),
-    getDiff: (query?: { from?: string; to?: string; q?: string; group?: string; limit?: number }) =>
-      request<SusDiffResponse>("/api/admin/sus/diff", { query }),
-    search: (query: {
-      q?: string;
-      type?: "all" | "sigtap" | "cid" | "cbo";
-      competencia?: string;
-      group?: string;
-      financiamento?: string;
-      complexidade?: string;
-      onlyPriced?: boolean;
-      limit?: number;
-    }) => request<SusSearchResponse>("/api/admin/sus/search", { query }),
-    cid: (codigo: string) =>
-      request<SusCidDetail>(`/api/admin/sus/cids/${encodeURIComponent(codigo)}`),
-    getProcedure: (codigo: string, competencia?: string) =>
-      request<Record<string, unknown>>(
-        `/api/admin/sus/procedures/${encodeURIComponent(codigo)}`,
-        { query: competencia ? { competencia } : undefined },
-      ),
-    validate: (body: SusValidateInput) =>
-      request<SusValidateResponse>("/api/admin/sus/validate", { method: "POST", body }),
-    simulate: (body: SusSimulateInput) =>
-      request<SusSimulateResponse>("/api/admin/sus/simulate", { method: "POST", body }),
-    listMunicipios: (query?: {
-      q?: string;
-      uf?: string;
-      condicao?: string;
-      sort?: string;
-      limit?: number;
-      offset?: number;
-    }) => request<Record<string, unknown>>("/api/admin/sus/municipios", { query }),
-    searchCiap2: (q = "", limit = 15) =>
-      request<{ items: Array<{ code: string; label: string; chapter: string }> }>("/api/admin/sus/ciap2", {
-        query: { q, limit },
-      }),
-    listBpaProfessionals: () =>
-      request<{ professionals: Array<{ id: string; name: string; cns: string; cboCode: string }> }>("/api/admin/sus/bpa-professionals"),
-    updateBpaProfessionalCns: (id: string, cns: string) =>
-      request<{ cns: string }>(`/api/admin/sus/bpa-professionals/${encodeURIComponent(id)}`, { method: "PATCH", body: { cns } }),
-    getBpaSettings: () =>
-      request<{ settings: { responsibleName: string; responsibleAcronym: string; responsibleDocument: string; destinationName: string; destinationIndicator: "M" | "E" | ""; systemVersion: string } }>("/api/admin/sus/bpa-settings"),
-    saveBpaSettings: (settings: { responsibleName: string; responsibleAcronym: string; responsibleDocument: string; destinationName: string; destinationIndicator: "M" | "E"; systemVersion: string }) =>
-      request<{ ok: boolean }>("/api/admin/sus/bpa-settings", { method: "PUT", body: settings }),
-    exportBpaI: (competencia?: string) =>
-      request<{
-        competencia: string;
-        clinic: { id: string; name: string; cnes: string; hasValidCnes: boolean };
-        summary: { totalNotes: number; readyCount: number; pendingCount: number; sheets: number; controlField: string };
-        txt: string;
-        pending: Array<{ noteId: string; patientName: string; professionalName?: string; sigtap?: string; missing: string[] }>;
-        disclaimer: string;
-      }>("/api/admin/sus/export/bpa-i", {
-        query: competencia ? { competencia } : undefined,
-      }),
-    bpa: (competencia?: string, contrato?: string | null) =>
-      request<BpaProducao>("/api/admin/sus/bpa", { query: { ...(competencia ? { competencia } : {}), ...(contrato ? { contrato } : {}) } }),
-    bpaSavePrefeitura: (id: string, body: Partial<Pick<BpaPrefeitura, "destinoNome" | "destinoIndicador" | "municipioIbge" | "mapeamento">>) =>
-      request<{ prefeitura: BpaPrefeitura }>(`/api/admin/sus/bpa/prefeituras/${encodeURIComponent(id)}`, { method: "PUT", body }),
-    saveBpaRule: (sigtap: string, rule: BpaRule) =>
-      request<{ rule: BpaRule }>(`/api/admin/sus/bpa/regras/${encodeURIComponent(sigtap)}`, { method: "PUT", body: rule }),
-    bpaExclude: (noteId: string, reason: string) =>
-      request<{ ok: boolean }>(`/api/admin/sus/bpa/fora/${encodeURIComponent(noteId)}`, { method: "POST", body: { reason } }),
-    bpaInclude: (noteId: string) =>
-      request<{ ok: boolean }>(`/api/admin/sus/bpa/fora/${encodeURIComponent(noteId)}`, { method: "DELETE" }),
-    bpaGenerate: (competencia: string, contrato?: string | null) =>
-      request<{ remessa: BpaRemessa }>("/api/admin/sus/bpa/remessas", { method: "POST", body: contrato ? { competencia, contrato } : { competencia } }),
-    saveBpaCnes: (cnes: string) =>
-      request<{ cnes: string }>("/api/admin/sus/bpa/cnes", { method: "PUT", body: { cnes } }),
-    bpaMarkSent: (id: string) =>
-      request<{ ok: boolean }>(`/api/admin/sus/bpa/remessas/${encodeURIComponent(id)}/enviada`, { method: "POST" }),
-    /** Baixa o arquivo exatamente como foi gerado (bytes Latin-1, sem conversão). */
-    bpaDownload: async (id: string, fileName: string) => {
-      const headers: Record<string, string> = {};
+  /* ---------- DOCUMENTOS PARA ASSINAR ---------- */
+  assinaturas: {
+    listar: (patientId: string) => request<{ assinaturas: Assinatura[] }>("/api/admin/assinaturas", { query: { patientId } }),
+    criar: (body: { patientId: string; title: string; days: number; text?: string; file?: { name: string; dataBase64: string } }) =>
+      request<AssinaturaEnvio>("/api/admin/assinaturas", { method: "POST", body }),
+    reenviar: (id: string) => request<AssinaturaEnvio>(`/api/admin/assinaturas/${encodeURIComponent(id)}/reenviar`, { method: "POST", body: {} }),
+    cancelar: (id: string) => request<{ ok: boolean }>(`/api/admin/assinaturas/${encodeURIComponent(id)}/cancelar`, { method: "POST", body: {} }),
+    comprovante: (id: string) => request<AssinaturaComprovante>(`/api/admin/assinaturas/${encodeURIComponent(id)}/comprovante`),
+    documento: (id: string) => {
       const clinicId = getStoredClinicId();
-      if (clinicId) headers["X-Clinic-Id"] = clinicId;
-      const res = await fetch(`/api/admin/sus/bpa/remessas/${encodeURIComponent(id)}/arquivo`, { headers, credentials: "same-origin" });
-      if (!res.ok) throw new ApiError("Não foi possível baixar o arquivo.", res.status);
-      const url = URL.createObjectURL(await res.blob());
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = fileName;
-      a.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      return baixarArquivo(`/api/admin/assinaturas/${encodeURIComponent(id)}/documento`, clinicId ? { "X-Clinic-Id": clinicId } : {});
     },
+  },
+
+  /** Página pública do paciente (link do WhatsApp). */
+  assinar: {
+    info: (token: string) => request<AssinarInfo>(`/api/public/assinar/${encodeURIComponent(token)}`),
+    entrar: (token: string, body: { cpf?: string; nascimento?: string }) =>
+      request<{ chave: string; paciente: string; documento: { title: string; kind: "pdf" | "texto"; text: string } }>(`/api/public/assinar/${encodeURIComponent(token)}/entrar`, { method: "POST", body }),
+    documento: (token: string, chave: string) => baixarArquivo(`/api/public/assinar/${encodeURIComponent(token)}/documento`, { "X-Assinatura-Chave": chave }),
+    assinar: (
+      token: string,
+      chave: string,
+      body: { nome: string; cpf: string; relacao: "paciente" | "responsavel"; assinatura: string; selfie: string; aceiteDocumento: boolean; aceiteSelfie: boolean },
+    ) =>
+      request<{ ok: boolean; signedAt: string; codigo: string }>(`/api/public/assinar/${encodeURIComponent(token)}/assinar`, {
+        method: "POST",
+        body,
+        headers: { "X-Assinatura-Chave": chave },
+      }),
+    recusar: (token: string, chave: string, motivo: string) =>
+      request<{ ok: boolean }>(`/api/public/assinar/${encodeURIComponent(token)}/recusar`, { method: "POST", body: { motivo }, headers: { "X-Assinatura-Chave": chave } }),
+  },
+
+  /* ---------- CID-10 E CIAP-2 ---------- */
+  cid10: {
+    buscar: (q: string, limit = 8) => request<{ cids: Cid10[] }>("/api/admin/cid10/busca", { query: { q, limit } }),
+    detalhe: (codigo: string) => request<Cid10Detalhe>(`/api/admin/cid10/${encodeURIComponent(codigo)}`),
+    ciap2: (q = "", limit = 15) => request<{ items: Array<{ code: string; label: string; chapter: string }> }>("/api/admin/cid10/ciap2", { query: { q, limit } }),
   },
 };
 
+export interface Assinatura {
+  id: string;
+  patientId: string;
+  title: string;
+  kind: "pdf" | "texto";
+  status: "pendente" | "visualizado" | "assinado" | "recusado" | "expirado" | "cancelado";
+  blocked: boolean;
+  createdBy: string;
+  createdAt: string;
+  sentAt: string | null;
+  viewedAt: string | null;
+  expiresAt: string;
+  signedAt: string | null;
+  signerName: string;
+  declinedAt: string | null;
+  declineReason: string;
+  canOpen?: boolean;
+}
+export interface AssinaturaEnvio {
+  assinatura: Assinatura;
+  enviado: boolean;
+  erro: string;
+  link: string;
+  whatsappUrl: string;
+  soLocal: boolean;
+  semHttps: boolean;
+}
+export interface AssinaturaComprovante extends Assinatura {
+  patientName: string;
+  clinicName: string;
+  signerCpf: string;
+  signerRelation: "paciente" | "responsavel";
+  identityCheck: "cpf" | "nascimento";
+  ip: string;
+  userAgent: string;
+  consent: string[];
+  docSha256: string;
+  evidenceSha256: string;
+  integro: boolean;
+  text: string;
+  signatureImage: string;
+  selfieImage: string;
+}
+export interface AssinarInfo {
+  status: Assinatura["status"];
+  bloqueado: boolean;
+  pede: "cpf" | "nascimento";
+  signedAt: string | null;
+  clinic: { name: string; logoUrl: string; palette: string; phone: string };
+  aceite: { versao: string; documento: string; selfie: string };
+}
+
+export interface Cid10 {
+  codigo: string;
+  descricao: string;
+  restrSexo: string;
+  sexoLabel: string;
+}
+export interface Cid10Detalhe extends Cid10 {
+  relacionados: Cid10[];
+}
+
 export interface CboGrupo {
-  id: "medico" | "dentista" | "fisio";
+  id: "medico" | "dentista" | "fisio" | "farmaceutico";
   label: string;
   conselho: string;
   prontuario: string;
   cbos: Array<{ codigo: string; formatado: string; descricao: string }>;
 }
 
-/** O que o cadastro do profissional guarda para agenda, prontuário e BPA. */
+/** O que o cadastro do profissional guarda para agenda e prontuário. */
 export interface DadosProfissionalInput {
   cboCode: string;
   professionalRole: string;
@@ -2743,8 +2567,6 @@ export interface DadosProfissionalInput {
   councilUf: string;
   councilNumber: string;
   cpf: string;
-  cns: string;
-  ine: string;
 }
 
 export interface ProfissionalDados {
@@ -2761,149 +2583,6 @@ export interface ProfissionalDados {
   councilUf: string;
   councilNumber: string;
   cpf: string;
-  cns: string;
-  ine: string;
-}
-
-export interface BpaRule {
-  carater: string;
-  servico: string;
-  classificacao: string;
-  quantidade: string;
-}
-
-export interface BpaServicoSus {
-  servico: string;
-  classificacao: string;
-  servicoNome: string;
-  classificacaoNome: string;
-}
-
-export interface BpaIssue {
-  field: string;
-  label: string;
-  message: string;
-  fix: "paciente" | "profissional" | "clinica" | "evolucao" | "regra" | "contrato";
-  /** A tabela SIGTAP ou o contrato recusaria: fica fora do arquivo até corrigir. */
-  glosa?: boolean;
-}
-
-export interface BpaAlert {
-  code: string;
-  title: string;
-  message: string;
-  severity: "glosa" | "atencao";
-}
-
-export interface BpaRow {
-  noteId: string;
-  patientId: string;
-  patientName: string;
-  professionalId: string | null;
-  professionalName: string;
-  date: string;
-  dateFromRecord: boolean;
-  sigtap: string;
-  sigtapFormatted: string;
-  sigtapName: string;
-  /** SIGTAP ou CID corrigido por adendo (o original fica guardado). */
-  retificado?: boolean;
-  quantity: number;
-  valueCents: number;
-  status: "pronto" | "pendente" | "fora";
-  issues: BpaIssue[];
-  alerts: BpaAlert[];
-  excludedReason: string;
-}
-
-export interface BpaRemessa {
-  id: string;
-  competencia: string;
-  versao: number;
-  fileName: string;
-  sha256: string;
-  recordCount: number;
-  sheetCount: number;
-  control: string;
-  valueCents: number;
-  noteIds: string[];
-  createdAt: string;
-  createdBy: string;
-  sentAt: string | null;
-  sentBy: string;
-}
-
-export type BpaOrigem = "pulso" | "fixo" | "vazio";
-export interface BpaCampo {
-  key: string;
-  label: string;
-  bloco: string;
-  pulso: string;
-  fixo: boolean;
-  vazio: boolean;
-  max?: number;
-  num?: boolean;
-  opcoes?: string[];
-}
-export interface BpaPrefeitura {
-  id: string;
-  numero: string;
-  nome: string;
-  cnpj: string;
-  status: string;
-  vigenciaInicio: string;
-  vigenciaFim: string;
-  tetoMensalCents: number;
-  procedimentos: string[];
-  destinoNome: string;
-  destinoIndicador: "M" | "E" | string;
-  municipioIbge: string;
-  mapeamento: Record<string, { origem: BpaOrigem; valor: string }>;
-  configurado: boolean;
-}
-
-export interface BpaProducao {
-  competencia: string;
-  clinic: { id: string; name: string; cnes: string; cnesOk: boolean };
-  remessa: {
-    ok: boolean;
-    settings: { responsibleName: string; responsibleAcronym: string; responsibleDocument: string; destinationName: string; destinationIndicator: string; systemVersion: string };
-  };
-  susAvailable: boolean;
-  summary: {
-    total: number;
-    ready: number;
-    pending: number;
-    out: number;
-    readyValueCents: number;
-    pendingValueCents: number;
-    sheets: number;
-    professionals: number;
-    glosaAlerts: number;
-    dateFromRecord: number;
-    tetoCents: number;
-  };
-  /** Prefeitura aberta (null = clínica sem contrato de prefeitura: um arquivo só). */
-  prefeitura: BpaPrefeitura | null;
-  prefeituras: Array<{ id: string; nome: string; numero: string; status: string; atendimentos: number }>;
-  semPrefeitura: number;
-  campos: BpaCampo[];
-  professionals: Array<{ professionalId: string | null; name: string; cns: string; cbo: string; ready: number; pending: number; out: number; valueCents: number; sheets: number }>;
-  procedures: Array<{
-    sigtap: string;
-    sigtapFormatted: string;
-    name: string;
-    count: number;
-    ready: number;
-    valueCents: number;
-    rule: BpaRule;
-    /** Pares serviço/classificação aceitos pela tabela SIGTAP (vazio = não exige). */
-    servicos: BpaServicoSus[];
-  }>;
-  rows: BpaRow[];
-  remessas: BpaRemessa[];
-  status: { sent: boolean; sentAt: string | null; latestVersion: number; newSinceLatest: number; leftLatest: number };
-  carater: Array<[string, string]>;
 }
 
 export interface StructuredAllergy {
@@ -2939,6 +2618,6 @@ export type PrimeiroAcesso = {
   mostrar: boolean;
   modo: "criar" | "completar" | null;
   usuario?: { nome: string };
-  clinica?: { id: string; nome: string; especialidade: string; whatsapp: string; cidade: string; uf: string; endereco: string; slug: string; cnes?: string } | null;
+  clinica?: { id: string; nome: string; especialidade: string; whatsapp: string; cidade: string; uf: string; endereco: string; slug: string } | null;
   feito?: { profissionais: number; servicos: number; pix: boolean; euAtendo: boolean };
 };

@@ -9,7 +9,7 @@
 > Atenção: isso descarta alterações que você tenha feito no código. Depois disso o `git pull` volta a funcionar normalmente.
 
 > [!WARNING]
-> **Versão beta.** O Pulso ainda está em teste. Use com dados de demonstração e não cadastre pacientes reais até as validações terminarem. O arquivo do BPA é gerado no formato do BPA Magnético, mas confira cada remessa no BPA Magnético antes de enviar à secretaria.
+> **Versão beta.** O Pulso ainda está em teste. Use com dados de demonstração e não cadastre pacientes reais até as validações terminarem.
 
 <div align="center">
 
@@ -19,7 +19,7 @@
 
 **Sistema para clínicas. Grátis, aberto e rodando no seu PC ou VPS.**
 
-Agenda com sinal no Pix, recepção com caixa, prontuário com corpo, coração e arcada em 3D, BPA do SUS, WhatsApp com IA, financeiro, CRM e o site da clínica no mesmo lugar, sem mensalidade.
+Agenda com sinal no Pix, recepção com caixa, prontuário com corpo, coração e arcada em 3D, documentos assinados pelo WhatsApp, WhatsApp com IA, financeiro, CRM e o site da clínica no mesmo lugar, sem mensalidade.
 
 [![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-22c55e?style=flat-square)](./LICENSE)
 [![Node 22.13+](https://img.shields.io/badge/node-22.13%2B-3b82f6?style=flat-square&logo=node.js&logoColor=white)](https://nodejs.org)
@@ -73,6 +73,7 @@ Quer só dar uma olhada antes? Rode `npm run demo` no lugar de `npm start`, abra
 
 ## Atualizações
 
+- **28/12/2026 · Assinatura pelo celular e farmacêuticos.** Mande um PDF ou um termo pelo WhatsApp e o paciente **lê, assina com o dedo e tira uma selfie** como prova. **Farmacêuticos** entram no cadastro de profissionais, com CRF. Os módulos do SUS e de prefeituras (BPA, Radar SUS, SIGTAP) **saíram**; o CID-10 continua, agora embutido no Pulso. Quem já usava: os registros antigos continuam no banco, só não aparecem mais.
 - **09/12/2026 · O Pulso ficou especialista. 🫀🦷** Prontuário com **coração 3D que bate** (câmaras, valvas, coronárias, ECG, eco e escores), **arcada 3D dente por dente** (cárie, canal e implante face por face, que já viram orçamento) e **mapa da dor da fisioterapia** (goniometria, força e testes especiais). **BPA do SUS automático:** a produção do mês sai das evoluções com SIGTAP, um arquivo por prefeitura, no formato do BPA Magnético. **Auditoria do SUS:** o que seria glosado (CBO, CID, sexo, idade, serviço/classificação, fora do contrato, repetido) fica segurado com o motivo, e correção é por adendo. Primeiro acesso com passo do SUS (CNES, CPF/CNS da equipe, SIGTAP e prefeituras) e uma tela de novidades para quem atualizou.
 - **09/12/2026 · Segurança.** Webhook da Meta só entra com assinatura válida; agendar, confirmar, triagem e proposta pelo site têm limite por IP; a lista pública de clínicas vem fechada; links de confirmação e triagem vencem 7 dias depois da consulta; chave de API nasce só com leitura; avisos no início do servidor quando falta `PULSO_TRUST_PROXY` ou `NODE_ENV=production`.
 - **05/12/2026 · LGPD.** Termos de uso e aviso de privacidade (com link no agendamento, na triagem e no login), **Baixar dados** e **Remover** na ficha do paciente (quem já foi atendido é arquivado e o prontuário fica guardado 20 anos) e consentimento da triagem que não vem mais marcado.
@@ -81,9 +82,9 @@ Quer só dar uma olhada antes? Rode `npm run demo` no lugar de `npm start`, abra
 
 ## Sobre
 
-Sistema de gestão para clínicas particulares e credenciadas ao SUS. Junta o site que agenda sozinho, a recepção, o consultório e a gestão numa aplicação local, com dados em SQLite na sua máquina.
+Sistema de gestão para clínicas particulares e com convênio. Junta o site que agenda sozinho, a recepção, o consultório e a gestão numa aplicação local, com dados em SQLite na sua máquina.
 
-> Cada pessoa da equipe vê só o que é dela, no espírito do PEC: a recepção cuida de fila, agenda, conversas e caixa e **nunca vê prontuário**; a enfermagem faz a escuta; quem atende abre o prontuário; a gestão vê tudo.
+> Cada pessoa da equipe vê só o que é dela: a recepção cuida de fila, agenda, conversas e caixa e **nunca vê prontuário**; a enfermagem faz a escuta; quem atende abre o prontuário; a gestão vê tudo.
 
 ## O que o sistema reúne
 
@@ -91,14 +92,13 @@ Sistema de gestão para clínicas particulares e credenciadas ao SUS. Junta o si
 - **Agenda Blindada:** dia e semana, encaixes, bloqueios, confirmação e reagendamento pelo link do paciente.
 - **Recepção e caixa:** fila do dia, chegada, Pix com QR e copia e cola gerado na hora, dinheiro com troco, cartão, e o caixa de hoje separado por forma de pagamento.
 - **Fila e TV:** chamada na TV da recepção com voz em português, sala de espera ao vivo e prioridade por risco. A TV abre com um código secreto no link: clique em **TV** no painel e use esse endereço no aparelho.
-- **Prontuário:** evolução com CID-10 (15.615) e SIGTAP (5.572), problemas do paciente, exames, anexos, impressão A4 e mapa do corpo em 3D.
+- **Prontuário:** evolução com CID-10 (mais de 14 mil códigos, sem internet), problemas do paciente, exames, anexos, impressão A4 e mapa do corpo em 3D.
 - **Especialidades:** cardiologia com coração 3D, odontologia com arcada 3D e odontograma, fisioterapia com mapa da dor, cada uma com a ficha do seu CBO.
-- **BPA e auditoria do SUS:** arquivo do BPA Magnético por prefeitura, gerado das evoluções, com a auditoria segurando o que seria glosado.
+- **Documentos para assinar:** o paciente recebe o link no WhatsApp, confirma quem é, lê, assina e tira a selfie. A clínica guarda o comprovante com data, IP, aparelho e a conferência de que nada mudou.
 - **Conversas no WhatsApp:** todas as conversas da clínica num lugar, setores, e uma IA que responde, triagem e passa para a equipe em assunto de saúde.
 - **CRM e recuperação:** funil Kanban, orçamentos parados, faltas e retornos vencidos com mensagem pronta.
 - **Financeiro:** quanto entrou, quanto sobrou, repasse por profissional, recibo A4 e cobrança Pix.
 - **Relatórios e contratos:** números do mês, pacotes com parcelas e sessões, convênios com teto.
-- **Radar SUS:** base oficial DATASUS/SIGTAP, preço SUS de cada serviço e mudanças da tabela mês a mês.
 - **Agência e API:** clone uma clínica de exemplo, chaves de API e webhooks para n8n, ZapFlow e afins.
 
 ## Telas
@@ -130,12 +130,22 @@ Ao lado da fila fica o **Caixa de hoje**: o total do dia e quanto entrou em dinh
 
 A chave Pix da clínica é cadastrada pela gestão em **Estúdio do Site**. Sem ela, o botão de gerar QR avisa o que falta.
 
+## Documentos para assinar
+
+Na ficha do paciente, abra **Assinaturas** e use **Enviar documento**: escolha um PDF ou escreva o texto. O link vai pelo WhatsApp da clínica e vale pelos dias que você escolher.
+
+- **Precisa de endereço na internet com HTTPS.** Configure `PULSO_PUBLIC_URL` (ex.: `https://clinica.exemplo.com.br`). Sem HTTPS, o navegador não abre a câmera dentro da página.
+- **O paciente confirma quem é** com o CPF (ou o nascimento) da ficha antes de ver qualquer coisa. Depois de 5 erros o link trava.
+- **Documento, assinatura e selfie ficam criptografados** em `data/exames/assinaturas`. A chave é `data/.pulso-secret.key` (ou `PULSO_SECRET_KEY`): **guarde uma cópia dela; sem a chave não dá para abrir os documentos**.
+- **Quem vê:** a selfie e o comprovante são da equipe clínica e da gestão. A recepção envia e acompanha a situação.
+- **Valor legal:** é uma assinatura eletrônica com provas (Lei 14.063/2020), não um certificado ICP-Brasil. Documentos que a lei exige com ICP-Brasil não servem aqui. Confirme com o seu advogado.
+
 ## Tecnologias
 
 - **Interface:** React 19, TypeScript, Vite, three.js (corpo 3D) e lucide-react.
 - **Servidor:** Node.js, Express 5 e módulos ES.
 - **Persistência:** SQLite local (`node:sqlite`), com as tabelas criadas e atualizadas pelo próprio servidor.
-- **Integrações:** Pix EMVCo com QR, WhatsApp, provedores de IA com chave própria, base DATASUS/SIGTAP, webhooks e API v1.
+- **Integrações:** Pix EMVCo com QR, WhatsApp, provedores de IA com chave própria, webhooks e API v1.
 
 ## Requisitos
 
@@ -218,9 +228,8 @@ Na primeira vez que abre o painel, o Pulso pede a conta de quem manda na clínic
 1. **Clínica:** nome, especialidade, WhatsApp e endereço.
 2. **Horário:** dias e horas de atendimento.
 3. **Equipe:** se você também atende e quem mais atende.
-4. **Serviços:** o que a clínica oferece, quanto custa e, se atende SUS, o código SIGTAP.
-5. **SUS (só se atende SUS):** CNES e as prefeituras que pagam, já com contrato criado.
-6. **Pagamento:** chave Pix e se cobra sinal no agendamento.
+4. **Serviços:** o que a clínica oferece, e quanto custa.
+5. **Pagamento:** chave Pix e se cobra sinal no agendamento.
 
 Dá para pular e voltar depois. Recepção, enfermagem e profissionais entram com o acesso que a gestão der para cada um.
 
@@ -242,7 +251,7 @@ No Docker: `docker exec -it pulso node scripts/usuario.mjs --email voce@clinica.
 | `npm run build` | Gera a interface de produção em `dist/`. |
 | `npm run typecheck` | Verifica os tipos TypeScript sem emitir arquivos. |
 | `npm start` | Inicia o servidor Express e serve a aplicação. |
-| `npm test` | Roda a bateria de testes: Pix, agenda, fila, recepção e caixa, prontuário, SUS, IA e segurança. |
+| `npm test` | Roda a bateria de testes: Pix, agenda, fila, recepção e caixa, prontuário, assinatura, IA e segurança. |
 
 ## Estrutura do projeto
 
@@ -250,10 +259,10 @@ No Docker: `docker exec -it pulso node scripts/usuario.mjs --email voce@clinica.
 server/                 API, SQLite, regras de negócio e integrações
 server/fila.mjs         Fila do dia, recepção, caixa, exames e tarefas
 server/pix.mjs          Pix EMVCo (payload, CRC16 e QR)
-server/datasus.mjs      Base DATASUS/SIGTAP e diferenças do mês
+server/cid10.mjs        Busca de CID-10 (tabela local)
 server/whatsapp.mjs     WhatsApp e conversas
 server/ai.mjs           IA das conversas e do consultório
-server/bpa.mjs          Produção do mês e arquivo do BPA Magnético
+server/assinaturas.mjs  Documentos assinados pelo celular, com selfie
 src/                    Aplicação React e telas
 public/anatomia/        Modelos 3D (corpo, coração, arcada e vasos)
 scripts/                Testes e o utilitário de usuário
@@ -295,8 +304,7 @@ Pulso é desenvolvido por [Matheus Mongarde](https://github.com/matheusmongarde)
 - Modelo 3D do corpo: *Écorché*, licença [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) (veja `public/anatomia`).
 - Coração, arcada e vasos em 3D: [BodyParts3D](https://lifesciencedb.jp/bp3d/) © The Database Center for Life Science (DBCLS), licença [CC BY-SA 2.1 Japão](https://creativecommons.org/licenses/by-sa/2.1/jp/), empacotados via OrganUI (código MIT).
 - Fotos dos especialistas: [Pexels](https://www.pexels.com) (Polina Zimmerman, Antoni Shkraba e outros; veja `public/novidades/CREDITOS.md`).
-- Arquivo do BPA no formato do [bpa_automatico](https://github.com/matheusmongarde/bpa_automatico).
-- Tabelas SIGTAP, CID-10 e municípios: dados públicos do DATASUS e do IBGE.
+- Tabela CID-10: dados públicos do DATASUS.
 
 ## Bugs e PRs
 

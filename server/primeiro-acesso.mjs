@@ -64,7 +64,6 @@ export function statusPrimeiroAcesso(db, req) {
           uf: row.state || "",
           endereco: row.address || "",
           slug: row.slug,
-          cnes: row.cnes || "",
         }
       : null,
     feito: {

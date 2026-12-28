@@ -1,0 +1,53 @@
+/* ---------- Assinar documento pelo celular (página do paciente) ---------- */
+.as .cl-pt-sheet { display: grid; gap: 16px; }
+.as .cl-pt-sheet.cl-pt-empty { justify-items: center; }
+.as button:disabled { opacity: 0.5; cursor: not-allowed; }
+.as-passos { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 0 0 16px; padding: 0; list-style: none; }
+.as-passos li { padding-top: 8px; border-top: 4px solid var(--linha, #dfe4ee); font-size: 13px; font-weight: 600; color: var(--tinta-2); }
+.as-passos li.is-feito, .as-passos li.is-agora { border-color: var(--cl-cor); }
+.as-passos li.is-agora { color: var(--tinta-1); }
+.as-doc { max-height: 62vh; overflow: auto; padding: 16px; border-radius: 12px; background: #eef1f6; -webkit-overflow-scrolling: touch; }
+.as-texto { margin: 0; padding: 18px; border-radius: 8px; background: #fff; color: #0d1424; font-size: 16px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.as-pdf { display: grid; gap: 10px; }
+.as-pdf canvas { display: block; width: 100%; height: auto; background: #fff; }
+.as-espera { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 0; padding: 24px 8px; font-size: 14px; color: #4c566b; text-align: center; }
+.as-link { justify-self: center; padding: 10px 16px; border: 0; background: none; color: var(--tinta-2); font: inherit; font-size: 14px; text-decoration: underline; cursor: pointer; }
+.as-recusa { display: grid; gap: 8px; }
+.as .as-nao { color: var(--erro); }
+.as-quem { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.as-quadro { position: relative; }
+.as-quadro canvas { display: block; width: 100%; height: 200px; border: 1.5px dashed #9aa5bb; border-radius: 12px; background: #fff; touch-action: none; cursor: crosshair; }
+.as-quadro-dica { position: absolute; inset: 0 0 44px; display: grid; place-items: center; color: #66718a; font-size: 15px; pointer-events: none; }
+.as-limpar { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 4px; border: 0; background: none; color: var(--tinta-2); font: inherit; font-size: 14px; cursor: pointer; }
+.as-selfie { display: grid; gap: 14px; }
+.as-camera { position: relative; display: grid; place-items: center; width: min(100%, 320px); aspect-ratio: 3 / 4; margin: 0 auto; border-radius: 18px; overflow: hidden; background: #0d1424; color: #9aa5bb; }
+.as-camera video, .as-camera img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.as-camera video { transform: scaleX(-1); opacity: 0; }
+.as-camera video.is-on { opacity: 1; }
+.as-arquivo { position: relative; cursor: pointer; }
+.as-arquivo input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.as-arquivo:focus-within { outline: 2px solid var(--cl-cor); outline-offset: 2px; }
+.as-erro { margin: 0; font-size: 14px; color: var(--erro); text-align: center; }
+.as-revisao { display: grid; grid-template-columns: 1.6fr 1fr; gap: 10px; }
+.as-revisao img { width: 100%; height: 150px; object-fit: cover; border-radius: 12px; background: #fff; border: 1px solid #dfe4ee; }
+.as-revisao img.is-assinatura { object-fit: contain; }
+.as-aceite { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; font-size: 15px; line-height: 1.45; color: var(--tinta-1); cursor: pointer; }
+.as-aceite input { flex: none; width: 22px; height: 22px; margin: 0; accent-color: var(--cl-cor); }
+
+/* ---------- Painel na ficha do paciente ---------- */
+.asp { display: grid; gap: 14px; }
+.asp-topo { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.asp-topo h3 { margin: 0; font-size: 16px; color: var(--tinta-1); }
+.asp-topo p { margin: 2px 0 0; font-size: 13px; color: var(--tinta-2); }
+.asp-form { display: grid; gap: 10px; padding: 14px; border-radius: 12px; background: var(--rebaixo); }
+.asp-tipo { display: flex; gap: 6px; flex-wrap: wrap; }
+.asp-linha { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.asp-aviso { display: grid; gap: 8px; margin: 0; padding: 12px 14px; border-radius: 12px; font-size: 13.5px; background: var(--ok-suave); color: var(--ok); }
+.asp-aviso.is-warn { background: var(--alerta-suave); color: var(--alerta); }
+.asp-aviso p { margin: 0; }
+.asp-lista { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+.asp-lista > li { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 0; border-top: 1px solid var(--linha-suave, var(--rebaixo)); }
+.asp-info { display: grid; gap: 3px; min-width: 0; flex: 1 1 220px; }
+.asp-info strong { font-size: 14px; color: var(--tinta-1); overflow-wrap: anywhere; }
+.asp-info span { font-size: 12.5px; color: var(--tinta-2); }
+.asp-vazio { margin: 0; font-size: 13.5px; color: var(--tinta-2); }

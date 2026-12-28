@@ -361,7 +361,7 @@ export const AdminSiteStudio: React.FC<{
             <div className="panel" style={{ display: "grid", gap: 10, padding: 14 }}>
               <p className="panel-title" style={{ margin: 0 }}>Os serviços agora têm tela própria</p>
               <p className="panel-sub" style={{ margin: 0 }}>
-                Preço, duração, sinal e código SUS ficam em <strong>Serviços</strong>. O site mostra os que estão marcados como
+                Preço, duração e sinal ficam em <strong>Serviços</strong>. O site mostra os que estão marcados como
                 &ldquo;Mostrar no site&rdquo;. {(data?.services || []).filter((x) => x.active !== false).length} ativos hoje.
               </p>
               <button type="button" className="btn btn-primary btn-sm" style={{ justifySelf: "start" }} onClick={() => navigate("/admin/servicos")}>

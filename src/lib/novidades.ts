@@ -4,7 +4,7 @@ import type { Access } from "./spaces";
 export const NOVIDADES_VERSAO = "2026-12";
 export const NOVIDADES_TITULO = "Dezembro de 2026";
 
-export type NovidadeArte = "abertura" | "coracao" | "arcada" | "fisio" | "bpa" | "recepcao" | "auditoria" | "seguranca" | "final";
+export type NovidadeArte = "abertura" | "coracao" | "arcada" | "fisio" | "seguranca" | "final";
 
 export interface Novidade {
   id: string;
@@ -72,7 +72,7 @@ export const NOVIDADES: Novidade[] = [
     para: TODOS,
     kicker: `Novidades · ${NOVIDADES_TITULO}`,
     titulo: "O Pulso ficou especialista",
-    texto: "Coração e arcada em 3D, BPA por prefeitura e auditoria do SUS. Leva um minuto para ver tudo.",
+    texto: "Coração e arcada em 3D e o mapa da dor no corpo. Leva um minuto para ver tudo.",
   },
   {
     id: "coracao",
@@ -99,33 +99,6 @@ export const NOVIDADES: Novidade[] = [
     texto: "Marque onde dói, meça o ângulo e a força, registre os testes especiais e as condutas da sessão.",
   },
   {
-    id: "bpa",
-    arte: "bpa",
-    para: ["gestao"],
-    kicker: "BPA automático",
-    titulo: "Um arquivo por prefeitura",
-    texto: "Cada prefeitura tem o seu BPA-I, pronto para o BPA Magnético. Já testado: importou de primeira.",
-    acao: { label: "Abrir o BPA", href: "/admin/bpa" },
-  },
-  {
-    id: "recepcao",
-    arte: "recepcao",
-    para: ["recepcao", "gestao"],
-    kicker: "Agenda",
-    titulo: "Quem paga já vem marcado",
-    texto: "Paciente da prefeitura? Marque uma vez na ficha e as próximas consultas já saem com ela no \"Pago por\", com o número da guia.",
-    acao: { label: "Ver a agenda", href: "/admin/agenda", para: ["recepcao", "gestao"] },
-  },
-  {
-    id: "auditoria",
-    arte: "auditoria",
-    para: ["gestao", "profissional"],
-    kicker: "Auditoria do SUS",
-    titulo: "Glosa não sai no arquivo",
-    texto: "O que o SUS recusaria fica segurado até corrigir, com o motivo e onde arrumar. Errou o código? Corrija por adendo: o original fica guardado.",
-    acao: { label: "Ver pendências", href: "/admin/bpa", para: ["gestao"] },
-  },
-  {
     id: "seguranca",
     arte: "seguranca",
     para: ["gestao"],
@@ -141,17 +114,6 @@ export const NOVIDADES: Novidade[] = [
     titulo: "Bora usar",
     texto: "Dá para rever tudo isto quando quiser no ✨ do rodapé da barra lateral.",
   },
-];
-
-export const AUDITORIA_CHECAGENS = [
-  "CBO × procedimento",
-  "CID obrigatório e compatível",
-  "Sexo e idade",
-  "Serviço e classificação",
-  "Quantidade máxima",
-  "Fora do contrato",
-  "Atendimento repetido",
-  "Procedimento revogado",
 ];
 
 export function novidadesPara(accesses: Access[]): Novidade[] {

@@ -3,7 +3,7 @@ import { AlertTriangle, Eye, IdCard, KeyRound, Loader2, Save, Shield, ShieldChec
 import { api, ApiError, type DadosProfissionalInput, type MemberAccess, type ProfissionalDados } from "../lib/api";
 import { SPACES, type Access } from "../lib/spaces";
 import { startVerComo } from "../lib/ver-como";
-import { DadosProfissional, dadosDe, faltasBpa } from "./DadosProfissional";
+import { DadosProfissional, dadosDe } from "./DadosProfissional";
 import "../styles/dados-profissional.css";
 
 const ORDER: Access[] = ["recepcao", "enfermagem", "profissional", "gestao"];
@@ -788,9 +788,8 @@ export const AcessosPanel: React.FC<{
   );
 };
 
-/** Linha curta embaixo do nome: CBO, conselho e se já dá para entrar no BPA. */
+/** Linha curta embaixo do nome: CBO e conselho. */
 const ProfLinha: React.FC<{ prof: Prof }> = ({ prof }) => {
-  const faltas = faltasBpa(dadosDe(prof));
   return (
     <span className="ac-prof-line">
       {prof.cboLiberado ? (
@@ -801,8 +800,6 @@ const ProfLinha: React.FC<{ prof: Prof }> = ({ prof }) => {
         <>Sem CBO da lista</>
       )}
       {prof.registry ? ` · ${prof.registry}` : ""}
-      {" · "}
-      <strong className={faltas.length ? "is-warn" : "is-ok"}>{faltas.length ? `BPA: falta ${faltas.join(" e ")}` : "BPA ok"}</strong>
     </span>
   );
 };

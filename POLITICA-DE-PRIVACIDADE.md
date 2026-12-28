@@ -1,6 +1,6 @@
 # Aviso de Privacidade
 
-Última atualização: 5 de dezembro de 2026
+Última atualização: 28 de dezembro de 2026
 
 Este aviso explica como a clínica que te atende usa os seus dados quando você marca uma consulta, preenche a triagem ou é atendido. A clínica usa o **Pulso**, um sistema de código aberto que roda nos computadores dela. Quem fez o Pulso **não recebe nem vê** os seus dados.
 
@@ -14,6 +14,7 @@ A **clínica onde você agendou** ([nome da clínica], [CNPJ], [endereço]) é a
 
 - **Cadastro:** nome, telefone, e-mail, CPF e data de nascimento.
 - **Saúde:** queixa, triagem, alergias, remédios, tipo sanguíneo, prontuário, exames, anexos e o que o profissional registrar no atendimento.
+- **Documentos assinados pelo celular:** o documento, a sua assinatura, a selfie, o nome e o CPF de quem assinou, a data, o endereço IP e o tipo do aparelho. A selfie serve só como prova da assinatura.
 - **Agenda e pagamento:** horários marcados, presença, valores e forma de pagamento.
 - **Conversas:** mensagens trocadas com a clínica pelo WhatsApp, quando você usa esse canal.
 
@@ -37,7 +38,7 @@ A clínica **não vende** os seus dados. Eles podem passar por:
 
 ## 5. Quem da clínica vê o quê
 
-A recepção vê cadastro, agenda e pagamento, **mas não vê o prontuário**. Enfermagem e profissionais de saúde veem o que precisam para te atender. Tudo o que é feito fica registrado: quem, o quê e quando.
+A recepção vê cadastro, agenda e pagamento, **mas não vê o prontuário**. Enfermagem e profissionais de saúde veem o que precisam para te atender. A selfie e o comprovante de assinatura só aparecem para a equipe clínica e a gestão. Tudo o que é feito fica registrado: quem, o quê e quando.
 
 ## 6. Por quanto tempo
 
@@ -58,7 +59,7 @@ Se a clínica não resolver, você pode reclamar à **ANPD** (Autoridade Naciona
 
 ## 8. Segurança
 
-Senhas e chaves ficam criptografadas, o acesso é separado por função, o link da sua triagem é secreto e a TV da recepção mostra só o seu primeiro nome com a inicial do sobrenome.
+Senhas, chaves, documentos assinados e selfies ficam criptografados, o acesso é separado por função, o link da sua triagem é secreto e a TV da recepção mostra só o seu primeiro nome com a inicial do sobrenome.
 
 ---
 

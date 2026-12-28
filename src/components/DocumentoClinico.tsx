@@ -46,8 +46,6 @@ export interface DocNote {
   plan?: string;
   cidCode?: string;
   cidLabel?: string;
-  sigtapCode?: string;
-  sigtapLabel?: string;
   prescription?: DocPrescriptionItem[];
   bodyMarks?: BodyMark[];
   specialtyKey?: SpecialtyKey;
@@ -596,16 +594,10 @@ export const DocumentoClinico: React.FC<{
                         <p className="dc-pre">{resumo}</p>
                       </section>
                     )}
-                    {(cid || note.sigtapCode) && (
+                    {cid && (
                       <section>
                         <h2>Códigos</h2>
                         {cid && <p>CID-10: {cid}</p>}
-                        {note.sigtapCode && (
-                          <p>
-                            Procedimento SIGTAP: {note.sigtapCode}
-                            {note.sigtapLabel ? ` · ${note.sigtapLabel}` : ""}
-                          </p>
-                        )}
                       </section>
                     )}
                   </>
@@ -643,16 +635,10 @@ export const DocumentoClinico: React.FC<{
                           <p className="dc-pre">{v}</p>
                         </section>
                       ))}
-                    {(cid || note.sigtapCode) && (
+                    {cid && (
                       <section>
-                        <h2>Diagnóstico e procedimento</h2>
+                        <h2>Diagnóstico</h2>
                         {cid && <p>CID-10: {cid}</p>}
-                        {note.sigtapCode && (
-                          <p>
-                            SIGTAP: {note.sigtapCode}
-                            {note.sigtapLabel ? ` · ${note.sigtapLabel}` : ""}
-                          </p>
-                        )}
                       </section>
                     )}
                     {marcas && (

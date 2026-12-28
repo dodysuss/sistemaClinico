@@ -3,20 +3,15 @@ import {
   ArrowDown,
   ArrowLeft,
   ArrowRight,
-  BadgeCheck,
-  Check,
-  FileText,
   HeartPulse,
   KeyRound,
   Lock,
-  ReceiptText,
-  ShieldCheck,
   Smile,
   Activity,
   Sparkles,
 } from "lucide-react";
 import type { Access } from "../../lib/spaces";
-import { AUDITORIA_CHECAGENS, ESPECIALISTAS, NOVIDADES_TITULO, novidadesPara, type NovidadeArte } from "../../lib/novidades";
+import { ESPECIALISTAS, NOVIDADES_TITULO, novidadesPara, type NovidadeArte } from "../../lib/novidades";
 import { PulsoLogo } from "../PulsoLogo";
 import "../../styles/novidades-tela.css";
 
@@ -127,84 +122,6 @@ const Fisio: React.FC = () => (
   </div>
 );
 
-const LINHAS_BPA = [
-  "01#BPA#202612000004000001&5512ESTABELECIMENTO",
-  "032155555202612225125000001010301010072",
-  "032155555202612223208000001010301010153",
-  "032155555202612225125000002010211020036",
-];
-
-const Bpa: React.FC = () => (
-  <div className="nt-bpa" aria-hidden="true">
-    <div className="nt-pilha nt-p2">
-    <div className="nt-arquivo is-tras">
-      <FileText size={15} /> BPA-202612-BOCAIUVA.txt
-    </div>
-    <div className="nt-arquivo">
-      <header>
-        <FileText size={16} /> BPA-202612-MONTES-CLAROS.txt
-      </header>
-      <pre>
-        {LINHAS_BPA.map((l, i) => (
-          <span key={i} style={{ animationDelay: `${350 + i * 260}ms` }}>
-            {l}
-          </span>
-        ))}
-      </pre>
-    </div>
-    <div className="nt-carimbo">
-      <BadgeCheck size={18} /> Importado no BPA Magnético
-    </div>
-    </div>
-  </div>
-);
-
-const Recepcao: React.FC = () => (
-  <div className="nt-agenda nt-p2" aria-hidden="true">
-    {[
-      { h: "08:30", n: "Maria Souza", s: "Particular" },
-      { h: "09:30", n: "João Pereira", s: "", destaque: true },
-      { h: "10:00", n: "Ana Lima", s: "Particular" },
-    ].map((r) => (
-      <div key={r.h} className={`nt-agenda-linha${r.destaque ? " is-destaque" : ""}`}>
-        <b>{r.h}</b>
-        <span>{r.n}</span>
-        {r.destaque ? (
-          <span className="nt-pago">
-            <ReceiptText size={13} /> Pago por: Prefeitura de Montes Claros
-            <em>Guia 2026 0001 2345</em>
-          </span>
-        ) : (
-          <small>{r.s}</small>
-        )}
-      </div>
-    ))}
-  </div>
-);
-
-const Auditoria: React.FC = () => {
-  const metade = Math.ceil(AUDITORIA_CHECAGENS.length / 2);
-  const coluna = (lista: string[], base: number) => (
-    <ul>
-      {lista.map((c, i) => (
-        <li key={c} style={{ animationDelay: `${300 + (base + i) * 120}ms` }}>
-          <Check size={14} strokeWidth={3} /> {c}
-        </li>
-      ))}
-    </ul>
-  );
-  return (
-    <div className="nt-auditoria" aria-hidden="true">
-      {coluna(AUDITORIA_CHECAGENS.slice(0, metade), 0)}
-      <div className="nt-escudo nt-p1">
-        <ShieldCheck size={72} strokeWidth={1.4} />
-        <span className="nt-varredura" />
-      </div>
-      {coluna(AUDITORIA_CHECAGENS.slice(metade), metade)}
-    </div>
-  );
-};
-
 const Seguranca: React.FC = () => (
   <div className="nt-seguranca" aria-hidden="true">
     <div className="nt-cadeado nt-p1">
@@ -229,9 +146,6 @@ const ICONE: Partial<Record<NovidadeArte, React.ReactNode>> = {
   coracao: <HeartPulse size={15} />,
   arcada: <Smile size={15} />,
   fisio: <Activity size={15} />,
-  bpa: <FileText size={15} />,
-  recepcao: <ReceiptText size={15} />,
-  auditoria: <ShieldCheck size={15} />,
   seguranca: <Lock size={15} />,
 };
 
@@ -352,15 +266,6 @@ export const NovidadesTela: React.FC<{
       break;
     case "fisio":
       arte = <Fisio />;
-      break;
-    case "bpa":
-      arte = <Bpa />;
-      break;
-    case "recepcao":
-      arte = <Recepcao />;
-      break;
-    case "auditoria":
-      arte = <Auditoria />;
       break;
     case "seguranca":
       arte = <Seguranca />;

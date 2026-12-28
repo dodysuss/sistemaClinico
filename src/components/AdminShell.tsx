@@ -39,7 +39,6 @@ import { PulsoLogo } from "./PulsoLogo";
 
 export interface AdminShellBadges {
   riskCount?: number;
-  susChangesCount?: number;
 }
 
 interface AdminShellProps {
@@ -127,14 +126,14 @@ const ALL_NAV_ITEMS: NavDef[] = [
   {
     id: "servicos",
     label: "Serviços",
-    shortDesc: "Consultas, exames e procedimentos, com preço e código SUS",
+    shortDesc: "Consultas, exames e procedimentos, com preço",
     group: "faturamento",
     icon: Stethoscope,
   },
   {
     id: "contratos",
     label: "Contratos",
-    shortDesc: "Pacotes de pacientes e contratos com convênio e prefeitura",
+    shortDesc: "Pacotes de pacientes e contratos com convênio e empresa",
     group: "faturamento",
     icon: FileSignature,
   },
@@ -144,20 +143,6 @@ const ALL_NAV_ITEMS: NavDef[] = [
     shortDesc: "O mês da clínica: atendimentos, faltas, dinheiro e equipe",
     group: "faturamento",
     icon: BarChart3,
-  },
-  {
-    id: "sus",
-    label: "Radar SUS",
-    shortDesc: "Diff mensal DATASUS, anti-glosa e edital A4",
-    group: "faturamento",
-    icon: Landmark,
-  },
-  {
-    id: "bpa",
-    label: "BPA automático",
-    shortDesc: "Faturamento SUS da prefeitura: o arquivo do mês sai dos atendimentos",
-    group: "faturamento",
-    icon: FileCheck2,
   },
   {
     id: "site",
@@ -182,8 +167,8 @@ const ALL_NAV_ITEMS: NavDef[] = [
   },
   {
     id: "consulta",
-    label: "Consulta SUS",
-    shortDesc: "CID-10, procedimentos SIGTAP e se o SUS aceita",
+    label: "Consulta CID-10",
+    shortDesc: "Diagnósticos por código ou nome",
     group: "pacientes",
     icon: BookOpenCheck,
   },
@@ -213,7 +198,7 @@ const ALL_NAV_ITEMS: NavDef[] = [
 const GROUP_LABELS: Record<NavDef["group"], string> = {
   operacao: "Operação",
   pacientes: "Pacientes",
-  faturamento: "Caixa & SUS",
+  faturamento: "Caixa",
   crescimento: "Crescimento",
   sistema: "Sistema",
 };
@@ -307,7 +292,7 @@ export const AdminShell: React.FC<AdminShellProps> = ({
   const clinicSlug = clinic?.slug || clinics[0]?.slug || "dra-helena-vilar";
   const activeNav = NAV_ITEMS.find((item) => item.id === section) || NAV_ITEMS[0];
 
-  // Busca de verdade: pacientes e, para quem atende, CID e procedimento SUS.
+  // Busca de verdade: pacientes e, para quem atende, CID.
   useEffect(() => {
     const q = cmdQuery.trim();
     if (!cmdOpen || q.length < 2) {
@@ -334,18 +319,12 @@ export const AdminShell: React.FC<AdminShellProps> = ({
       }
       if (space !== "recepcao" && space !== "gestao") {
         try {
-          const r = (await api.sus.search({ q, type: "all", limit: 4 })) as unknown as {
-            procedures?: Array<{ codigo: string; codigoFormatado: string; descricao: string }>;
-            cids?: Array<{ codigo: string; descricao: string }>;
-          };
-          for (const c of (r.cids || []).slice(0, 4)) {
-            hits.push({ id: `cid-${c.codigo}`, group: "CID-10", label: c.descricao, sub: "Ver na Consulta SUS", run: () => navigate(`/admin/consulta/${encodeURIComponent(c.codigo)}`) });
-          }
-          for (const p of (r.procedures || []).slice(0, 4)) {
-            hits.push({ id: `sig-${p.codigo}`, group: "SIGTAP", label: p.descricao, sub: p.codigoFormatado, run: () => navigate(`/admin/consulta/${encodeURIComponent(p.codigo)}`) });
+          const r = await api.cid10.buscar(q, 4);
+          for (const c of r.cids) {
+            hits.push({ id: `cid-${c.codigo}`, group: "CID-10", label: c.descricao, sub: "Ver o CID", run: () => navigate(`/admin/consulta/${encodeURIComponent(c.codigo)}`) });
           }
         } catch {
-          /* base SUS fora do ar */
+          /* sem acesso ou sem rede */
         }
       }
       if (alive) setRemoteHits(hits);
@@ -442,9 +421,6 @@ export const AdminShell: React.FC<AdminShellProps> = ({
   const renderBadge = (id: AdminSection) => {
     if (id === "radar" && badges?.riskCount && badges.riskCount > 0) {
       return <span className="fx-nav-badge">{badges.riskCount}</span>;
-    }
-    if (id === "sus" && badges?.susChangesCount && badges.susChangesCount > 0) {
-      return <span className="fx-nav-badge">{badges.susChangesCount}</span>;
     }
     return null;
   };
@@ -705,7 +681,7 @@ export const AdminShell: React.FC<AdminShellProps> = ({
                 ref={cmdInputRef}
                 className="cmd-input"
                 type="text"
-                placeholder={space === "gestao" ? "Paciente, tela, clínica ou ação..." : space === "recepcao" ? "Paciente ou tela..." : "Paciente, CID, procedimento SUS ou tela..."}
+                placeholder={space === "gestao" ? "Paciente, tela, clínica ou ação..." : space === "recepcao" ? "Paciente ou tela..." : "Paciente, CID ou tela..."}
                 value={cmdQuery}
                 onChange={(e) => setCmdQuery(e.target.value)}
                 onKeyDown={handleCmdKeyDown}

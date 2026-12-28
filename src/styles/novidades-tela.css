@@ -28,9 +28,6 @@
 .nt.cena-coracao { --nt-c1: #ff2d55; --nt-c2: #7f1d3a; }
 .nt.cena-arcada { --nt-c1: #f5b8c4; --nt-c2: #3b5bff; }
 .nt.cena-fisio { --nt-c1: #14b8a6; --nt-c2: #2563eb; }
-.nt.cena-bpa { --nt-c1: #2f5bff; --nt-c2: #06b6d4; }
-.nt.cena-recepcao { --nt-c1: #8b5cf6; --nt-c2: #2f5bff; }
-.nt.cena-auditoria { --nt-c1: #10b981; --nt-c2: #0f766e; }
 .nt.cena-seguranca { --nt-c1: #06b6d4; --nt-c2: #1e3a8a; }
 .nt.cena-final { --nt-c1: #2f5bff; --nt-c2: #ec4899; }
 
@@ -231,42 +228,8 @@
 .nt-gonio small { font-size: 11.5px; color: rgba(255, 255, 255, 0.6); }
 .nt-fisio .nt-chip.is-0 { left: 9%; top: 22%; }
 .nt-fisio .nt-chip.is-1 { left: 14%; top: auto; bottom: 14%; }
-
-/* ---------- BPA ---------- */
-.nt-bpa { position: relative; width: 100%; height: 100%; display: grid; place-items: center; }
-.nt-arquivo { position: relative; width: min(560px, 88vw); border-radius: 20px; background: #fff; color: #0b1640; box-shadow: 0 40px 80px -36px rgba(0, 0, 0, 0.9); overflow: hidden; }
-.nt-arquivo header { display: flex; align-items: center; gap: 8px; padding: 12px 16px; font-size: 13px; font-weight: 700; border-bottom: 1px solid #eef1f6; font-family: var(--fonte-codigo); }
-.nt-arquivo header svg { color: #2f5bff; }
-.nt-arquivo pre { margin: 0; padding: 14px 16px 18px; display: grid; gap: 6px; font-family: var(--fonte-codigo); font-size: clamp(10.5px, 1.1vw, 12.5px); color: #334155; white-space: pre; overflow: hidden; }
-.nt-arquivo pre span { animation: nt-linha 500ms cubic-bezier(0.16, 1, 0.3, 1) both; }
 @keyframes nt-linha { from { opacity: 0; transform: translate3d(-16px, 0, 0); } }
-.nt-arquivo.is-tras { position: absolute; width: min(500px, 80vw); padding: 12px 16px; translate: 0 -118px; rotate: -4deg; opacity: 0.55; font-size: 13px; font-weight: 700; display: flex; gap: 8px; align-items: center; font-family: var(--fonte-codigo); }
-.nt-carimbo {
-  position: absolute; z-index: 3; right: max(4%, calc(50% - 330px)); bottom: 10%; display: inline-flex; align-items: center; gap: 8px;
-  padding: 12px 18px; border-radius: 16px; background: #10b981; color: #fff; font-weight: 800; font-size: 15px;
-  box-shadow: 0 24px 50px -20px rgba(16, 185, 129, 0.9); rotate: -6deg; animation: nt-carimbo 600ms 1.6s cubic-bezier(0.34, 1.56, 0.64, 1) both;
-}
 @keyframes nt-carimbo { from { opacity: 0; transform: scale(2.2); } }
-
-/* ---------- Recepção ---------- */
-.nt-agenda { width: min(560px, 90vw); display: grid; gap: 10px; }
-.nt-agenda-linha { display: grid; grid-template-columns: 64px 1fr auto; align-items: center; gap: 12px; padding: 14px 18px; border-radius: 18px; background: rgba(255, 255, 255, 0.07); animation: nt-sobe 600ms both; }
-.nt-agenda-linha:nth-child(2) { animation-delay: 120ms; }
-.nt-agenda-linha:nth-child(3) { animation-delay: 240ms; }
-.nt-agenda-linha b { font-variant-numeric: tabular-nums; }
-.nt-agenda-linha small { color: rgba(255, 255, 255, 0.55); }
-.nt-agenda-linha.is-destaque { background: #fff; color: #0b1640; padding: 18px; box-shadow: 0 30px 60px -28px rgba(0, 0, 0, 0.9); scale: 1.04; }
-.nt-pago { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; padding: 9px 12px; border-radius: 12px; background: #efe9ff; color: #5b21b6; font-size: 13px; font-weight: 800; animation: nt-sobe 600ms 700ms cubic-bezier(0.34, 1.56, 0.64, 1) both; }
-.nt-pago em { font-style: normal; font-family: var(--fonte-codigo); font-weight: 600; color: #6d28d9; padding: 2px 8px; border-radius: 8px; background: #fff; }
-
-/* ---------- Auditoria ---------- */
-.nt-auditoria { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: clamp(16px, 4vw, 48px); width: min(900px, 100%); }
-.nt-auditoria ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
-.nt-auditoria ul:first-child { justify-items: end; }
-.nt-auditoria li { display: inline-flex; align-items: center; gap: 8px; padding: 9px 14px; border-radius: 999px; background: rgba(255, 255, 255, 0.08); font-size: 14px; font-weight: 600; white-space: nowrap; animation: nt-sobe 500ms cubic-bezier(0.16, 1, 0.3, 1) both; }
-.nt-auditoria li svg { color: #34d399; }
-.nt-escudo { position: relative; width: 170px; height: 190px; display: grid; place-items: center; border-radius: 40px 40px 80px 80px; background: linear-gradient(160deg, #34d399, #0f766e); box-shadow: 0 40px 80px -30px rgba(16, 185, 129, 0.8); overflow: hidden; animation: nt-surge 800ms cubic-bezier(0.34, 1.56, 0.64, 1) both; }
-.nt-varredura { position: absolute; left: 0; right: 0; height: 40px; top: -40px; background: linear-gradient(180deg, transparent, rgba(255, 255, 255, 0.45), transparent); animation: nt-varre 2.2s ease-in-out 800ms infinite; }
 @keyframes nt-varre { to { transform: translateY(270px); } }
 
 /* ---------- Segurança ---------- */
@@ -310,13 +273,6 @@
   .nt-chip.is-2 { left: 0; bottom: 18%; }
   .nt-chip.is-3, .nt-quem, .nt-dica { display: none; }
   .nt-gonio { right: 0; top: 0; scale: 0.8; }
-  .nt-auditoria { grid-template-columns: 1fr; justify-items: center; }
-  .nt-auditoria ul { grid-template-columns: 1fr 1fr; justify-items: center !important; }
-  .nt-auditoria li { font-size: 12px; padding: 7px 10px; }
-  .nt-escudo { width: 110px; height: 124px; grid-row: 1; }
-  .nt-escudo svg { width: 48px; height: 48px; }
-  .nt-arquivo.is-tras { display: none; }
-  .nt-carimbo { right: 4%; bottom: 0; font-size: 13px; }
   .nt-pe { padding: 14px 16px 22px; }
 }
 @media (max-height: 700px) {
@@ -331,12 +287,6 @@
 
 /* Ajustes depois dos prints */
 .nt-fisio .nt-chip.is-1 { right: auto; }
-.nt-auditoria ul:last-child { justify-items: start; }
-.nt-pilha { position: relative; width: min(560px, 88vw); }
-.nt-pilha .nt-arquivo { width: 100%; }
-.nt-pilha .nt-arquivo.is-tras { position: absolute; left: 24px; right: 24px; width: auto; top: -38px; translate: none; rotate: -2.5deg; z-index: -1; padding: 10px 16px 30px; background: rgba(255, 255, 255, 0.55); }
-.nt-pilha .nt-carimbo { right: -36px; bottom: -30px; }
-@media (max-width: 760px) { .nt-pilha .nt-carimbo { right: -6px; bottom: -34px; } }
 
 /* Crédito do modelo 3D (CC BY-SA): discreto, mas sempre visível junto do modelo */
 .nt-credito { position: absolute; left: 50%; bottom: -6px; translate: -50% 0; white-space: nowrap; font-size: 10.5px; letter-spacing: .01em; color: rgba(255,255,255,0.42); pointer-events: none; }

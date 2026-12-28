@@ -1,9 +1,7 @@
 /**
- * CBOs liberados no cadastro de profissional (por enquanto: médicos, dentistas
- * e fisioterapeutas). Códigos da tabela oficial usada pelo SIA/SUS (BDSIA,
- * sus_cbos); nomes completos da CBO, porque a tabela do SUS corta em 40
- * letras e sem acento. Fica no código para o cadastro funcionar mesmo antes de
- * baixar a base SUS.
+ * CBOs liberados no cadastro de profissional (por enquanto: médicos, dentistas,
+ * fisioterapeutas e farmacêuticos), com os nomes completos da Classificação
+ * Brasileira de Ocupações.
  *
  * Para liberar outra profissão: acrescente o grupo em CBO_GRUPOS (cbo.mjs) e os
  * códigos aqui, depois de o prontuário dela estar pronto.
@@ -112,4 +110,14 @@ export const CBOS_LIBERADOS = [
   ["223650", "Fisioterapeuta acupunturista", "fisio"],
   ["223655", "Fisioterapeuta esportivo", "fisio"],
   ["223660", "Fisioterapeuta do trabalho", "fisio"],
+
+  // Farmacêuticos (família 2234): prontuário geral (SOAP)
+  ["223405", "Farmacêutico", "farmaceutico"],
+  ["223415", "Farmacêutico analista clínico", "farmaceutico"],
+  ["223420", "Farmacêutico de alimentos", "farmaceutico"],
+  ["223425", "Farmacêutico em práticas integrativas e complementares", "farmaceutico"],
+  ["223430", "Farmacêutico em saúde pública", "farmaceutico"],
+  ["223435", "Farmacêutico industrial", "farmaceutico"],
+  ["223440", "Farmacêutico toxicologista", "farmaceutico"],
+  ["223445", "Farmacêutico hospitalar e clínico", "farmaceutico"],
 ];

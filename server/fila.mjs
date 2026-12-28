@@ -1,5 +1,5 @@
 /*
- * Atendimento no espirito do PEC (e-SUS APS):
+ * Atendimento da clinica:
  * - Fila do dia em cima das consultas (aguardando -> chamado -> em atendimento -> atendido / nao aguardou).
  * - Escuta inicial (sinais vitais + classificacao de risco), opcional por clinica.
  * - Desfecho do atendimento vira tarefa da recepcao (agendar retorno, cobrar, encaminhamento).
@@ -9,7 +9,7 @@
 import crypto from "node:crypto";
 import express from "express";
 import { CBO_FORA_DA_LISTA, cboInfo, formatCbo, isOfficialCbo, listarCbosLiberados, specialtyFromCbo } from "./cbo.mjs";
-import { validCns, validCpf } from "./bpa.mjs";
+import { validCpf } from "./documentos-br.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { hasAccess, hasClinicalAccess, parseAccesses, ACCESSES } from "./auth.mjs";
@@ -949,11 +949,11 @@ export function createFilaRouter(db, { requireAuth, activeClinic, examesDir, ai 
   // ------------------------------------------------------------------ Acessos da equipe
 
   const UFS = ["AC", "AL", "AM", "AP", "BA", "CE", "DF", "ES", "GO", "MA", "MG", "MS", "MT", "PA", "PB", "PE", "PI", "PR", "RJ", "RN", "RO", "RR", "RS", "SC", "SE", "SP", "TO"];
-  const CONSELHOS = ["CRM", "CRO", "CREFITO"];
+  const CONSELHOS = ["CRM", "CRO", "CREFITO", "CRF"];
 
   /**
-   * Dados do profissional para agenda, prontuário e BPA: CBO (só os liberados),
-   * conselho/UF/número, CPF, CNS e INE da equipe. Campo ausente = não mexe.
+   * Dados do profissional para agenda e prontuário: CBO (só os liberados),
+   * conselho/UF/número, CPF. Campo ausente = não mexe.
    * Devolve { set: {coluna: valor} } ou { error, code }.
    */
   function lerDadosProfissional(body, { exigirCbo = false } = {}) {
@@ -970,7 +970,7 @@ export function createFilaRouter(db, { requireAuth, activeClinic, examesDir, ai 
     }
     if (has("council")) {
       const c = String(body.council).trim().toUpperCase();
-      if (c && !CONSELHOS.includes(c)) return { error: "Conselho inválido (CRM, CRO ou CREFITO).", code: "INVALID_COUNCIL" };
+      if (c && !CONSELHOS.includes(c)) return { error: "Conselho inválido (CRM, CRO, CREFITO ou CRF).", code: "INVALID_COUNCIL" };
       set.council = c;
     }
     if (has("councilUf")) {
@@ -988,16 +988,6 @@ export function createFilaRouter(db, { requireAuth, activeClinic, examesDir, ai 
       if (cpf && !validCpf(cpf)) return { error: "CPF inválido: confira os números.", code: "INVALID_CPF" };
       set.cpf = cpf;
     }
-    if (has("cns")) {
-      const cns = String(body.cns).replace(/\D/g, "");
-      if (cns && !validCns(cns)) return { error: "CNS inválido: o cartão do SUS tem 15 números e o último confere os outros.", code: "INVALID_CNS" };
-      set.cns = cns;
-    }
-    if (has("ine")) {
-      const ine = String(body.ine).replace(/\D/g, "");
-      if (ine && ine.length !== 10) return { error: "O INE da equipe tem 10 números.", code: "INVALID_INE" };
-      set.ine = ine;
-    }
     if (has("professionalRole") && String(body.professionalRole).trim()) set.role = String(body.professionalRole).trim().slice(0, 120);
     return { set };
   }
@@ -1009,7 +999,7 @@ export function createFilaRouter(db, { requireAuth, activeClinic, examesDir, ai 
       const other = db.prepare(`SELECT name FROM professionals WHERE clinic_id = ? AND ${col} = ? AND id != ? LIMIT 1`).get(req.clinic.id, val, profId);
       return other ? { error: `Esse ${label} já está no cadastro de ${other.name}.`, code: "DUPLICATE_PROFESSIONAL_DOC" } : null;
     };
-    const conflict = dup("cpf", set.cpf, "CPF") || dup("cns", set.cns, "CNS");
+    const conflict = dup("cpf", set.cpf, "CPF");
     if (conflict) return conflict;
     const cols = Object.keys(set);
     if (cols.length) {
@@ -1028,7 +1018,7 @@ export function createFilaRouter(db, { requireAuth, activeClinic, examesDir, ai 
    * Cadastro na agenda de quem atende (equipe Consultório).
    * - professionalId de um cadastro que já existe: liga (se não estiver ligado a outra pessoa);
    * - vazio ou "new": cria o profissional na hora, com o nome da pessoa, e ele já aparece na agenda e no site.
-   * Os dados profissionais (CBO, conselho, CPF, CNS, INE) vão junto. Devolve { id, created } ou { error }.
+   * Os dados profissionais (CBO, conselho, CPF) vão junto. Devolve { id, created } ou { error }.
    */
   function ligarProfissional(req, { userId = null, name, professionalId, keepId = null, ...body }) {
     const wanted = String(professionalId || "").trim();
@@ -1084,7 +1074,7 @@ export function createFilaRouter(db, { requireAuth, activeClinic, examesDir, ai 
     return res.json({ grupos: listarCbosLiberados() });
   });
 
-  /** Dados profissionais (CBO, conselho, CPF, CNS, INE) de um cadastro da agenda. Só a gestão. */
+  /** Dados profissionais (CBO, conselho, CPF) de um cadastro da agenda. Só a gestão. */
   router.put("/profissionais/:id/dados", (req, res) => {
     if (!hasAccess(req)) return deny(res, "Só a gestão muda os dados dos profissionais.");
     const prof = db.prepare("SELECT id FROM professionals WHERE id = ? AND clinic_id = ?").get(req.params.id, req.clinic.id);
@@ -1113,8 +1103,6 @@ export function createFilaRouter(db, { requireAuth, activeClinic, examesDir, ai 
       councilUf: p.council_uf || "",
       councilNumber: p.council_number || "",
       cpf: p.cpf || "",
-      cns: p.cns || "",
-      ine: p.ine || "",
     };
   }
 

@@ -70,7 +70,7 @@ const VALID_RECOVERY_STATUSES = new Set(["contacted", "recovered", "dismissed"])
 const VALID_TX_TYPES = new Set(["income", "expense"]);
 const VALID_TX_STATUSES = new Set(["pending", "paid", "cancelled"]);
 // O banco usa os nomes em português; os em inglês (antigos) viram português ao gravar.
-const VALID_TX_METHODS = new Set(["pix", "dinheiro", "cartao_credito", "cartao_debito", "transferencia", "boleto", "sus"]);
+const VALID_TX_METHODS = new Set(["pix", "dinheiro", "cartao_credito", "cartao_debito", "transferencia", "boleto"]);
 const TX_METHOD_ALIAS = { cash: "dinheiro", credit_card: "cartao_credito", debit_card: "cartao_debito", transfer: "transferencia" };
 const txMethod = (v) => {
   const m = String(v || "");
@@ -338,21 +338,8 @@ function formatServiceRow(s) {
     featured: Boolean(s.featured),
     active: Boolean(s.active),
     sortOrder: s.sort_order,
-    sigtapCode: s.sigtap_code || "",
-    sigtapName: s.sigtap_name || "",
     createdAt: s.created_at,
   };
-}
-
-/** Código SIGTAP: 10 dígitos (aceita com pontos e traço). Vazio desliga. undefined = não mexer. */
-function cleanSigtap(body, existing = null) {
-  if (body.sigtapCode === undefined) return existing ? [existing.sigtap_code, existing.sigtap_name] : ["", ""];
-  const code = String(body.sigtapCode || "").replace(/\D/g, "");
-  if (!code) return ["", ""];
-  if (code.length !== 10) {
-    throw Object.assign(new Error("O código SUS (SIGTAP) tem 10 dígitos."), { status: 400, code: "INVALID_SIGTAP" });
-  }
-  return [code, String(body.sigtapName || "").trim().slice(0, 250)];
 }
 
 function formatProfessionalRow(p) {
@@ -1850,12 +1837,6 @@ export function createGrowthAdminRouter(db) {
     if (!name) {
       return res.status(400).json({ error: "Informe o nome do serviço.", code: "MISSING_NAME" });
     }
-    let sigtap;
-    try {
-      sigtap = cleanSigtap(body);
-    } catch (err) {
-      return res.status(400).json({ error: err.message, code: err.code });
-    }
     const id = makeId("srv");
     const nowIso = new Date().toISOString();
     const maxOrder =
@@ -1864,9 +1845,8 @@ export function createGrowthAdminRouter(db) {
     db.prepare(`
       INSERT INTO services (
         id, clinic_id, name, category, description, duration_min,
-        price_cents, deposit_cents, return_cycle_days, featured, active, sort_order, created_at,
-        sigtap_code, sigtap_name
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        price_cents, deposit_cents, return_cycle_days, featured, active, sort_order, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       id,
       clinic.id,
@@ -1881,8 +1861,6 @@ export function createGrowthAdminRouter(db) {
       body.active === false ? 0 : 1,
       body.sortOrder != null ? Math.round(Number(body.sortOrder)) : maxOrder + 1,
       nowIso,
-      sigtap[0],
-      sigtap[1],
     );
 
     const created = db.prepare("SELECT * FROM services WHERE id = ? LIMIT 1").get(id);
@@ -1898,17 +1876,11 @@ export function createGrowthAdminRouter(db) {
       return res.status(404).json({ error: "Serviço não encontrado.", code: "NOT_FOUND" });
     }
     const body = req.body || {};
-    let sigtap;
-    try {
-      sigtap = cleanSigtap(body, existing);
-    } catch (err) {
-      return res.status(400).json({ error: err.message, code: err.code });
-    }
     db.prepare(`
       UPDATE services SET
         name = ?, category = ?, description = ?, duration_min = ?,
         price_cents = ?, deposit_cents = ?, return_cycle_days = ?,
-        featured = ?, active = ?, sort_order = ?, sigtap_code = ?, sigtap_name = ?
+        featured = ?, active = ?, sort_order = ?
       WHERE id = ? AND clinic_id = ?
     `).run(
       body.name != null ? String(body.name).trim().slice(0, 120) || existing.name : existing.name,
@@ -1921,8 +1893,6 @@ export function createGrowthAdminRouter(db) {
       body.featured != null ? (body.featured ? 1 : 0) : existing.featured,
       body.active != null ? (body.active ? 1 : 0) : existing.active,
       body.sortOrder != null ? Math.round(Number(body.sortOrder)) : existing.sort_order,
-      sigtap[0],
-      sigtap[1],
       existing.id,
       clinic.id,
     );
@@ -1951,12 +1921,12 @@ export function createGrowthAdminRouter(db) {
     return res.json({ ok: true, deletedId: existing.id, archived: false });
   });
 
-  // Serviços ativos da clínica, para o prontuário sugerir o procedimento SUS de cada um.
+  // Serviços ativos da clínica, para o prontuário e a recepção.
   router.get("/clinic-services", (req, res) => {
     const services = db
       .prepare("SELECT * FROM services WHERE clinic_id = ? AND active = 1 ORDER BY sort_order ASC, name ASC")
       .all(req.clinic.id)
-      .map((s) => ({ id: s.id, name: s.name, category: s.category, durationMin: s.duration_min, sigtapCode: s.sigtap_code || "", sigtapName: s.sigtap_name || "" }));
+      .map((s) => ({ id: s.id, name: s.name, category: s.category, durationMin: s.duration_min }));
     return res.json({ services });
   });
 

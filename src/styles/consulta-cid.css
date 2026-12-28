@@ -1,4 +1,4 @@
-/* ---------- Consulta SUS (consultório) ---------- */
+/* ---------- Consulta CID-10 (consultório) ---------- */
 .cs-page { display: grid; gap: 18px; min-width: 0; }
 .cs-page > * { min-width: 0; }
 .cs-sub { margin: 4px 0 0; color: var(--tinta-3); font-size: 14px; }

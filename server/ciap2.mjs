@@ -1,12 +1,4 @@
-/**
- * SUS no consultório:
- * - Catálogo CIAP-2 (Atenção Primária à Saúde)
- * - Exportador BPA-I (Boletim de Produção Ambulatorial Individualizado — SIA/SUS),
- *   que usa as regras do bpa_automatico (server/bpa.mjs). O arquivo é importado
- *   no BPA Magnético da secretaria.
- */
-
-import { buildProducao, gerarArquivo } from "./bpa.mjs";
+/** Catálogo CIAP-2 (classificação da atenção primária) para codificar o motivo da consulta. */
 
 export const CIAP2_CATALOG = [
   { code: "A03", label: "Febre", chapter: "A - Geral e inespecífico" },
@@ -84,57 +76,3 @@ export function searchCiap2(q = "", limit = 20) {
   ).slice(0, max);
 }
 
-function digits(v) {
-  return String(v || "").replace(/\D/g, "");
-}
-
-function safeJson(v, fallback) {
-  if (!v) return fallback;
-  try {
-    return JSON.parse(v);
-  } catch {
-    return fallback;
-  }
-}
-
-/**
- * Gera exportação BPA-I (SIA/SUS) da competência AAAAMM.
- * Usa o mesmo motor do BPA automático (server/bpa.mjs), com as regras do
- * bpa_automatico. Não inventa dados faltantes: separa prontos e pendências.
- */
-export function buildBpaIExport(db, clinicId, { competencia } = {}) {
-  const producao = buildProducao(db, clinicId, competencia, { susDb: null, arquivoUnico: true });
-  if (!producao.remessa.ok) {
-    throw new Error("Configure os dados da remessa BPA-I antes de exportar.");
-  }
-  const ready = producao.rows.filter((r) => r.status === "pronto");
-  const pending = producao.rows.filter((r) => r.status === "pendente");
-  const file = ready.length ? gerarArquivo(producao) : null;
-  return {
-    competencia: producao.competencia,
-    clinic: {
-      id: producao.clinic.id,
-      name: producao.clinic.name,
-      cnes: producao.clinic.cnes,
-      hasValidCnes: producao.clinic.cnesOk,
-    },
-    summary: {
-      totalNotes: ready.length + pending.length,
-      readyCount: ready.length,
-      pendingCount: pending.length,
-      sheets: file?.sheetCount || 0,
-      controlField: file?.control || "",
-    },
-    txt: file?.content || "",
-    pending: pending.map((r) => ({
-      noteId: r.noteId,
-      patientId: r.patientId,
-      patientName: r.patientName,
-      professionalName: r.professionalName,
-      createdAt: r.date,
-      missing: r.issues.map((i) => i.message),
-    })),
-    disclaimer:
-      "Arquivo BPA-I gerado com as regras do bpa_automatico. Importe no BPA Magnético da sua secretaria antes da transmissão oficial.",
-  };
-}

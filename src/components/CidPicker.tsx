@@ -4,7 +4,7 @@ import { api, ApiError } from "../lib/api";
 import "../styles/equipes.css";
 import "../styles/servicos.css";
 
-/** Busca de CID-10 na base SUS, no mesmo jeito do SigtapPicker. */
+/** Busca de CID-10 por código ou nome. */
 export const CidPicker: React.FC<{ code: string; name: string; onPick: (code: string, name: string) => void }> = ({ code, name, onPick }) => {
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
@@ -21,13 +21,12 @@ export const CidPicker: React.FC<{ code: string; name: string; onPick: (code: st
     const t = window.setTimeout(async () => {
       setBusy(true);
       try {
-        const res = await api.sus.search({ q: term, type: "cid", limit: 8 });
-        const list = (res.cids || []) as Array<Record<string, unknown>>;
-        setRows(list.map((r) => ({ code: String(r.codigo || r.code || ""), label: String(r.descricao || r.label || "") })));
+        const res = await api.cid10.buscar(term);
+        setRows(res.cids.map((r) => ({ code: r.codigo, label: r.descricao })));
         setErr("");
       } catch (e) {
         setRows([]);
-        setErr(e instanceof ApiError ? e.message : "A tabela SUS não respondeu.");
+        setErr(e instanceof ApiError ? e.message : "A busca de CID não respondeu.");
       } finally {
         setBusy(false);
       }
@@ -37,7 +36,7 @@ export const CidPicker: React.FC<{ code: string; name: string; onPick: (code: st
 
   if (code) {
     return (
-      <div className="sv-sigtap-on">
+      <div className="sv-busca-on">
         <Stethoscope size={16} aria-hidden="true" />
         <span>
           <strong className="mono">{code}</strong>
@@ -51,7 +50,7 @@ export const CidPicker: React.FC<{ code: string; name: string; onPick: (code: st
   }
 
   return (
-    <div className="sv-sigtap">
+    <div className="sv-busca">
       <div className="at-search">
         <Search size={15} />
         <input

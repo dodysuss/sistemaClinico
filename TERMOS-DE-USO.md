@@ -38,7 +38,7 @@ O Pulso gera cobranças Pix com a chave que a clínica informar. Ele **não** pr
 
 ## 6. Tabelas públicas
 
-CID-10, SIGTAP, CBO e municípios vêm de bases públicas do DATASUS e do IBGE. Valores e códigos podem mudar; confira na fonte oficial antes de faturar.
+CID-10, CIAP-2 e CBO vêm de tabelas públicas. Os códigos podem mudar; confira na fonte oficial quando precisar.
 
 ## 7. Uso proibido
 

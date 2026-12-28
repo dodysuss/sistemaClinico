@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Pulso â€” Suite Completa de Testes Automatizados (M19)
- * Testa: Pix EMVCo/CRC16, ICS RFC 5545, DATASUS DBF/Diff/Anti-Glosa/Simulador,
+ * Testa: Pix EMVCo/CRC16, ICS RFC 5545, CID-10, assinatura com selfie,
  * Auth, Prevencao de Double-Booking (409), Fluxo E2E completo (Booking -> Confirm ->
  * Triagem -> Proposta -> Pix -> Metricas do Raio-X), Isolamento Multi-Clinica e API v1.
  */
@@ -21,21 +21,7 @@ import {
   crc16ccitt,
 } from "../server/pix.mjs";
 import { generateAppointmentIcs } from "../server/ics.mjs";
-import {
-  openSusDatabase,
-  closeSusDatabase,
-  getSusStatus,
-  computeCompetenciaDiff,
-  searchSusCatalog,
-  validateAntiGlosa,
-  servicosDoProcedimento,
-  completarServicosSus,
-  simulateMunicipalityContract,
-  listMunicipios,
-  listLocalPackages,
-  parseDbfHeader,
-  readDbfRecords,
-} from "../server/datasus.mjs";
+import { buscarCid10, detalheCid10 } from "../server/cid10.mjs";
 import { createApp } from "../server/index.mjs";
 import { seedDatabase } from "../server/seed.mjs";
 import { backfillClinicMembers, hashPassword, openDatabase } from "../server/db.mjs";
@@ -154,117 +140,13 @@ await test("ICS RFC 5545: gera evento VCALENDAR valido com resumo e horarios", a
   assert.ok(ics.includes("Avaliacao Clinica"));
 });
 
-// 2. DATASUS / SIGTAP / DBF / Diff / Anti-Glosa / Simulador Prefeitura
-const susDb = openSusDatabase();
-
-await test("DATASUS: base sus.sqlite indexada com SIGTAP, CID-10, CBOs e 5.722 municipios IBGE", async () => {
-  const status = getSusStatus(susDb);
-  assert.equal(status.indexed, true, "Base sus.sqlite precisa estar indexada");
-  assert.ok(status.counts.procedimentosAtual > 4000, "Esperava > 4000 procedimentos vigentes");
-  assert.ok(status.counts.cids > 14000, "Esperava > 14000 CIDs");
-  assert.ok(status.counts.cbos > 2000, "Esperava > 2000 CBOs");
-  assert.ok(status.counts.municipios >= 5500, "Esperava >= 5500 municipios");
-  assert.ok(status.competencias.length >= 2, "Esperava ao menos 2 competencias");
-
-  const localPkgs = listLocalPackages();
-  assert.ok(Array.isArray(localPkgs));
-});
-
-await test("DATASUS Diff: compara 202610 -> 202611 retornando novos, revogados, reajustes e regras", async () => {
-  const status = getSusStatus(susDb);
-  const comps = status.competencias.map((c) => (typeof c === "string" ? c : c.code));
-  const from = comps.includes("202610") ? "202610" : comps[1];
-  const to = comps.includes("202611") ? "202611" : comps[0];
-  const diff = computeCompetenciaDiff(susDb, { from, to, limit: 25 });
-  assert.equal(diff.from, from);
-  assert.equal(diff.to, to);
-  assert.ok(diff.summary && typeof diff.summary.novosCount === "number");
-  assert.ok(Array.isArray(diff.novos));
-  assert.ok(Array.isArray(diff.revogados));
-  assert.ok(diff.reajustes && Array.isArray(diff.reajustes.altas) && Array.isArray(diff.reajustes.quedas));
-  assert.ok(Array.isArray(diff.mudancasRegras));
-});
-
-await test("DATASUS: serviço/classificação (S_PASRV) exigido pelo procedimento segura a glosa", async () => {
-  completarServicosSus({ log: {} });
-  const cmp = getSusStatus(susDb).competencias[0];
-  const comp = typeof cmp === "string" ? cmp : cmp.competencia;
-  // Fisioterapia exige serviço/classificação; consulta médica não.
-  const fisio = servicosDoProcedimento(susDb, "0302050027", comp);
-  assert.ok(fisio.length > 0, "fisioterapia tem pares aceitos");
-  assert.ok(fisio.some((p) => p.servico === "126" && p.classificacao === "005" && /fisioterap/i.test(p.servicoNome)), "par 126/005 com nome");
-  assert.equal(servicosDoProcedimento(susDb, "0301010072", comp).length, 0, "consulta médica não exige");
-  const codes = (input) => validateAntiGlosa(susDb, { codigo: "0302050027", competencia: comp, ...input }).checks.filter((c) => c.code.startsWith("SERVICO_")).map((c) => `${c.code}:${c.status}`);
-  assert.deepEqual(codes({ servico: "" }), ["SERVICO_OBRIGATORIO:fail"]);
-  assert.deepEqual(codes({ servico: "999", classificacao: "001" }), ["SERVICO_INCOMPATIVEL:fail"]);
-  assert.deepEqual(codes({ servico: "126", classificacao: "005" }), ["SERVICO_OK:ok"]);
-  assert.deepEqual(codes({}), [], "quem não informa serviço (simulador) não é cobrado");
-});
-
-await test("DATASUS Validador Anti-Glosa & Simulador de Edital de Prefeitura", async () => {
-  const found = searchSusCatalog(susDb, { q: "CONSULTA MEDICA", type: "sigtap", limit: 5 });
-  const procList = found.procedures || [];
-  assert.ok(procList.length > 0, "Busca SIGTAP deveria retornar consultas");
-  const procCode = procList[0].codigo;
-
-  const validRes = validateAntiGlosa(susDb, {
-    codigo: procCode,
-    idade: 35,
-    sexo: "F",
-    quantidade: 1,
-  });
-  assert.ok(["APROVADO", "ATENCAO", "ALERTA", "GLOSA_PROVAVEL"].includes(validRes.verdict), `Verdict inesperado: ${validRes.verdict}`);
-  assert.ok(Array.isArray(validRes.checks) && validRes.checks.length > 0);
-
-  const badRes = validateAntiGlosa(susDb, {
-    codigo: "9999999999",
-    idade: 35,
-    sexo: "M",
-  });
-  assert.equal(badRes.verdict, "GLOSA_PROVAVEL");
-
-  const munis = listMunicipios(susDb, { uf: "SP", limit: 5 });
-  const mList = munis.municipios || munis.items || [];
-  assert.ok(mList.length > 0, "Deveria listar municipios de SP");
-  const sim = simulateMunicipalityContract(susDb, {
-    municipioIbge: mList[0].codigoIbge || mList[0].codigo,
-    multipliers: [1, 1.5, 2],
-    items: [{ codigo: procCode, quantidadeMensal: 200, custoUnitario: 12 }],
-  });
-  assert.ok(Array.isArray(sim.scenarios) && sim.scenarios.length >= 3);
-  assert.ok(sim.municipio && (sim.municipio.codigoIbge === mList[0].codigoIbge || sim.municipio.codigo === mList[0].codigo));
-});
-
-await test("Parser DBF nativo: valida leitura de arquivo DBF dBase III sintetico", async () => {
-  const headerSize = 65;
-  const recordSize = 11;
-  const buf = Buffer.alloc(headerSize + recordSize + 1, 0);
-  buf[0] = 0x03;
-  buf[1] = 26; buf[2] = 11; buf[3] = 1;
-  buf.writeUInt32LE(1, 4);
-  buf.writeUInt16LE(headerSize, 8);
-  buf.writeUInt16LE(recordSize, 10);
-  buf.write("CODIGO", 32, "ascii");
-  buf[43] = "C".charCodeAt(0);
-  buf[48] = 10;
-  buf[64] = 0x0d;
-  buf[65] = 0x20;
-  buf.write("0301010072", 66, "ascii");
-  buf[headerSize + recordSize] = 0x1a;
-
-  const tmpDbf = path.join(os.tmpdir(), `pulso-test-${Date.now()}.dbf`);
-  fs.writeFileSync(tmpDbf, buf);
-  try {
-    const hdr = parseDbfHeader(buf);
-    assert.equal(hdr.numRecords, 1);
-    assert.equal(hdr.fields[0].name, "CODIGO");
-    const rows = [];
-    readDbfRecords(tmpDbf, (r) => rows.push(r));
-    assert.equal(rows.length, 1);
-    assert.equal(rows[0].CODIGO, "0301010072");
-  } finally {
-    try { fs.unlinkSync(tmpDbf); } catch {}
-  }
+// 2. CID-10
+await test("CID-10: tabela local acha por código e por nome, sem depender de base externa", async () => {
+  assert.equal(buscarCid10("I10", 5)[0].codigo, "I10");
+  assert.ok(buscarCid10("hipertensao essencial", 10).some((c) => c.codigo === "I10"), "busca sem acento");
+  assert.ok(buscarCid10("M54.5", 5).some((c) => c.codigo === "M545"), "aceita o ponto");
+  assert.ok(detalheCid10("M545").relacionados.length > 0);
+  assert.equal(detalheCid10("ZZZ9"), null);
 });
 
 // 3. Testes HTTP Integrados em SQLite Temporario
@@ -374,11 +256,9 @@ try {
     assert.equal(pr.status, 200);
     assert.equal(pr.json.professional, null);
 
-    // Consulta SUS no consultório; recepção fora.
-    assert.equal((await httpJson("/api/admin/sus/cids/I10", { headers: med.H })).status, 200);
-    assert.equal((await httpJson("/api/admin/sus/cids/I10", { headers: rec.H })).status, 403);
-    const val = await httpJson("/api/admin/sus/validate", { method: "POST", headers: med.H, body: JSON.stringify({ codigo: "0301010072", idade: 40, sexo: "F" }) });
-    assert.equal(val.status, 200);
+    // Consulta CID-10 no consultório; recepção fora. As rotas do SUS não existem mais.
+    assert.equal((await httpJson("/api/admin/cid10/I10", { headers: med.H })).status, 200);
+    assert.equal((await httpJson("/api/admin/cid10/I10", { headers: rec.H })).status, 403);
   });
 
   await test("Recepção recebe: gera Pix da consulta (QR + copia e cola), confirma, recebe em dinheiro e fecha o caixa do dia", async () => {
@@ -1721,7 +1601,7 @@ try {
     assert.ok(cdsAudit >= 1, "Override CDS deve gerar trilha em audit_log");
   });
 
-  await test("Fase 1 P0: imutabilidade + adendo CFM, consentimento triagem backend, sexo/CNS e auditoria /fila", async () => {
+  await test("Fase 1 P0: imutabilidade + adendo CFM, consentimento triagem backend, sexo e auditoria /fila", async () => {
     const H = { "Content-Type": "application/json", Cookie: ownerCookie, "X-Clinic-Id": clinicA.id };
     const patientId = db.prepare("SELECT id FROM patients WHERE clinic_id = ? LIMIT 1").get(clinicA.id).id;
 
@@ -1787,22 +1667,15 @@ try {
     });
     assert.equal(patchAfterSign.status, 409);
 
-    // 4. Cadastro paciente salva sex, cns, motherName, socialName
+    // 4. Cadastro paciente salva sex, motherName, socialName
     const updPat = await httpJson(`/api/admin/patients/${patientId}`, {
       method: "PATCH",
       headers: H,
-      body: JSON.stringify({ sex: "F", cns: "700001234567890", motherName: "Maria Silva", socialName: "Ana" }),
+      body: JSON.stringify({ sex: "F", motherName: "Maria Silva", socialName: "Ana" }),
     });
     assert.equal(updPat.status, 200);
     assert.equal(updPat.json.patient.sex, "F");
-    assert.equal(updPat.json.patient.cns, "700001234567890");
     assert.equal(updPat.json.patient.motherName, "Maria Silva");
-    const invalidPatientCns = await httpJson(`/api/admin/patients/${patientId}`, {
-      method: "PATCH", headers: H, body: JSON.stringify({ cns: "12345678901234567890" }),
-    });
-    assert.equal(invalidPatientCns.status, 400);
-    assert.equal(invalidPatientCns.json.code, "INVALID_CNS");
-    assert.equal((await httpJson(`/api/admin/patients/${patientId}`, { headers: H })).json.patient.cns, "700001234567890");
 
     // 5. Consentimento na pré-triagem obrigatório no backend
     // Identificadores da unidade são editáveis e validados no backend.
@@ -1962,7 +1835,7 @@ try {
       [HC, "/api/admin/finance/summary"],
       [HC, "/api/admin/whatsapp/conversations"],
       [HL, "/api/admin/overview"],
-      [HR, "/api/admin/sus/search?q=I10"],
+      [HR, "/api/admin/cid10/busca?q=I10"],
     ]) {
       assert.equal((await httpJson(url, { headers: hdr })).status, 403, url);
     }
@@ -2199,30 +2072,20 @@ try {
     assert.equal((await fetch(`${BASE}/api/admin/anexos/${up.json.anexo.id}/arquivo`, { headers: { Cookie: caio.cookie } })).status, 404);
   });
 
-  await test("Serviços: código SUS (SIGTAP), apagar com histórico só desativa, médico novo ganha cadastro na agenda", async () => {
+  await test("Serviços: apagar com histórico só desativa, médico novo ganha cadastro na agenda", async () => {
     const H = { "Content-Type": "application/json", Cookie: ownerCookie };
-    // Código SUS: 10 dígitos, aceita com pontos e traço.
-    const bad = await httpJson("/api/admin/studio/services", { method: "POST", headers: H, body: JSON.stringify({ name: "Consulta X", sigtapCode: "123" }) });
-    assert.equal(bad.status, 400);
-    assert.equal(bad.json.code, "INVALID_SIGTAP");
     const ok = await httpJson("/api/admin/studio/services", {
       method: "POST",
       headers: H,
-      body: JSON.stringify({ name: "Consulta clínica", durationMin: 30, priceCents: 20000, sigtapCode: "03.01.01.007-2", sigtapName: "CONSULTA MEDICA EM ATENCAO ESPECIALIZADA" }),
+      body: JSON.stringify({ name: "Consulta clínica", durationMin: 30, priceCents: 20000 }),
     });
     assert.equal(ok.status, 201, JSON.stringify(ok.json));
-    assert.equal(ok.json.service.sigtapCode, "0301010072");
-    const keep = await httpJson(`/api/admin/studio/services/${ok.json.service.id}`, { method: "PUT", headers: H, body: JSON.stringify({ priceCents: 22000 }) });
-    assert.equal(keep.json.service.sigtapCode, "0301010072", "Editar outro campo não apaga o código");
-    const clear = await httpJson(`/api/admin/studio/services/${ok.json.service.id}`, { method: "PUT", headers: H, body: JSON.stringify({ sigtapCode: "" }) });
-    assert.equal(clear.json.service.sigtapCode, "");
-    await httpJson(`/api/admin/studio/services/${ok.json.service.id}`, { method: "PUT", headers: H, body: JSON.stringify({ sigtapCode: "0301010072", sigtapName: "CONSULTA" }) });
 
     // O prontuário (consultório) e a recepção leem os serviços; não editam.
     const caio = await loginAs("caio@clinica-a.com", "senha-inicial-forte");
     const lista = await httpJson("/api/admin/clinic-services", { headers: { Cookie: caio.cookie } });
     assert.equal(lista.status, 200);
-    assert.ok(lista.json.services.some((sv) => sv.sigtapCode === "0301010072"));
+    assert.ok(lista.json.services.some((sv) => sv.name === "Consulta clínica"));
     assert.equal((await httpJson("/api/admin/studio/services", { method: "POST", headers: { "Content-Type": "application/json", Cookie: caio.cookie }, body: JSON.stringify({ name: "X" }) })).status, 403);
 
     // Apagar serviço que já está na agenda só desativa.
@@ -2265,12 +2128,12 @@ try {
     assert.equal(rec.status, 201);
     assert.equal(rec.json.professionalId, null);
 
-    // Cadastro profissional: só CBO da lista liberada (médicos, dentistas, fisioterapeutas) + CPF/CNS/conselho/INE.
+    // Cadastro profissional: só CBO da lista liberada (médicos, dentistas, fisioterapeutas, farmacêuticos) + CPF/conselho.
     const cbos = await httpJson("/api/admin/cbos", { headers: H });
     assert.equal(cbos.status, 200);
-    assert.deepEqual(cbos.json.grupos.map((g) => g.id), ["medico", "dentista", "fisio"]);
-    assert.equal(cbos.json.grupos.reduce((n, g) => n + g.cbos.length, 0), 98);
-    assert.ok(cbos.json.grupos[1].cbos.some((c) => c.codigo === "2232B1"), "CBO do SUS com letra");
+    assert.deepEqual(cbos.json.grupos.map((g) => g.id), ["medico", "dentista", "fisio", "farmaceutico"]);
+    assert.equal(cbos.json.grupos.reduce((n, g) => n + g.cbos.length, 0), 106);
+    assert.ok(cbos.json.grupos[1].cbos.some((c) => c.codigo === "2232B1"), "CBO com letra");
     const novoProf = (extra) => httpJson("/api/admin/acessos", {
       method: "POST",
       headers: H,
@@ -2280,10 +2143,8 @@ try {
     assert.equal(enfermeiro.status, 400, "enfermeiro ainda não entra");
     assert.equal(enfermeiro.json.code, "CBO_NOT_ALLOWED");
     assert.equal((await novoProf({ cboCode: "2232-08", cpf: "529.982.247-24" })).json.code, "INVALID_CPF");
-    assert.equal((await novoProf({ cboCode: "2232-08", cns: "700001234567890" })).json.code, "INVALID_CNS");
-    assert.equal((await novoProf({ cboCode: "2232-08", ine: "123" })).json.code, "INVALID_INE");
     assert.equal((await novoProf({ cboCode: "2232-08", councilUf: "XX" })).json.code, "INVALID_UF");
-    const dentista = await novoProf({ cboCode: "2232-08", cpf: "529.982.247-25", cns: "700 0012 3456 0008", councilUf: "mg", councilNumber: "12345", ine: "0001234567" });
+    const dentista = await novoProf({ cboCode: "2232-08", cpf: "529.982.247-25", councilUf: "mg", councilNumber: "12345" });
     assert.equal(dentista.status, 201, JSON.stringify(dentista.json));
     const den = db.prepare("SELECT * FROM professionals WHERE id = ?").get(dentista.json.professionalId);
     assert.equal(den.cbo_code, "2232-08");
@@ -2291,9 +2152,7 @@ try {
     assert.equal(den.council, "CRO", "conselho vem do grupo do CBO");
     assert.equal(den.registry, "CRO-MG 12345");
     assert.equal(den.cpf, "52998224725");
-    assert.equal(den.cns, "700001234560008");
-    assert.equal(den.ine, "0001234567");
-    // CPF ou CNS repetido em outro profissional: recusa e não deixa cadastro solto.
+    // CPF repetido em outro profissional: recusa e não deixa cadastro solto.
     const antesDup = db.prepare("SELECT COUNT(*) AS n FROM professionals WHERE clinic_id = ?").get(clinicA.id).n;
     const dup = await novoProf({ cboCode: "2251-25", cpf: "52998224725" });
     assert.equal(dup.status, 400);
@@ -2320,10 +2179,18 @@ try {
     const listaAcessos = await httpJson("/api/admin/acessos", { headers: H });
     const naLista = listaAcessos.json.professionals.find((p) => p.id === den.id);
     assert.equal(naLista.cboDescricao, "Fisioterapeuta geral");
-    assert.equal(naLista.cns, "700001234560008");
+    // Farmacêutico: conselho CRF, prontuário geral e lugar na agenda.
+    const farma = await novoProf({ name: "Dra. Farma Teste", cboCode: "2234-05", councilUf: "SP", councilNumber: "54321" });
+    assert.equal(farma.status, 201, JSON.stringify(farma.json));
+    const far = db.prepare("SELECT * FROM professionals WHERE id = ?").get(farma.json.professionalId);
+    assert.equal(far.council, "CRF");
+    assert.equal(far.registry, "CRF-SP 54321");
+    assert.equal(far.specialty_key, "geral");
+    assert.equal(far.active, 1);
+    assert.equal(cbos.json.grupos[3].cbos.length, 8);
     // Recepção não mexe em dados de profissional.
     const ruiLogin = await loginAs("rui@clinica-a.com", "senha-inicial-forte");
-    const negado = await httpJson(`/api/admin/profissionais/${den.id}/dados`, { method: "PUT", headers: { "Content-Type": "application/json", Cookie: ruiLogin.cookie }, body: JSON.stringify({ cns: "" }) });
+    const negado = await httpJson(`/api/admin/profissionais/${den.id}/dados`, { method: "PUT", headers: { "Content-Type": "application/json", Cookie: ruiLogin.cookie }, body: JSON.stringify({ cpf: "" }) });
     assert.equal(negado.status, 403);
   });
 
@@ -2502,6 +2369,183 @@ try {
     }
   });
 
+  await test("Assinatura pelo WhatsApp: link, identidade, documento, assinatura + selfie, comprovante, permissões e arquivos cifrados", async () => {
+    const H = { "Content-Type": "application/json", Cookie: ownerCookie };
+    const J = { "Content-Type": "application/json" };
+    const http = await import("node:http");
+    const enviados = [];
+    const gw = http.createServer((req, res) => {
+      let b = "";
+      req.on("data", (c) => (b += c));
+      req.on("end", () => {
+        enviados.push(b);
+        res.writeHead(201, { "Content-Type": "application/json" });
+        res.end("{}");
+      });
+    });
+    gw.listen(0, "127.0.0.1");
+    await new Promise((r) => gw.once("listening", r));
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), crypto.randomBytes(400)]).toString("base64");
+    const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), crypto.randomBytes(1500)]).toString("base64");
+    const criar = (body, headers = H) => httpJson("/api/admin/assinaturas", { method: "POST", headers, body: JSON.stringify(body) });
+    const tokenDe = (r) => r.json.link.split("/assinar/")[1];
+    const pub = (token, acao = "", body = null, chave = "") =>
+      httpJson(`/api/public/assinar/${token}${acao}`, body ? { method: "POST", headers: { ...J, "X-Assinatura-Chave": chave }, body: JSON.stringify(body) } : { headers: { "X-Assinatura-Chave": chave } });
+    const pasta = path.join(tmpWaDir, "exames", "assinaturas", clinicA.id);
+    try {
+      await httpJson("/api/admin/whatsapp/config", { method: "PUT", headers: H, body: JSON.stringify({ provider: "waha", fields: { url: `http://127.0.0.1:${gw.address().port}`, apiKey: "k" } }) });
+      await httpJson("/api/admin/whatsapp/provider", { method: "POST", headers: H, body: JSON.stringify({ provider: "waha" }) });
+      const novo = async (body) => (await httpJson("/api/admin/patients", { method: "POST", headers: H, body: JSON.stringify(body) })).json.patient.id;
+      const pid = await novo({ name: "Joana Assina Teste", phone: "11955550001", cpf: "74971312064" });
+      const semDados = await novo({ name: "Sem Documento", phone: "11955550002" });
+      const texto = "Termo de teste: autorizo o procedimento ficticio XPTO.";
+
+      // Validações da equipe.
+      assert.equal((await criar({ patientId: semDados, title: "Termo", text: texto })).json.code, "IDENTITY_MISSING");
+      assert.equal((await criar({ patientId: pid, title: "Termo", text: "curto" })).json.code, "EMPTY_DOCUMENT");
+      assert.equal((await criar({ patientId: pid, title: "Termo", file: { name: "a.pdf", dataBase64: Buffer.from("<html>nao sou pdf</html>").toString("base64") } })).json.code, "INVALID_FILE");
+
+      const r = await criar({ patientId: pid, title: "Termo de consentimento", text: texto });
+      assert.equal(r.status, 201, r.text);
+      assert.equal(r.json.enviado, true, r.json.erro);
+      const token = tokenDe(r);
+      const id = r.json.assinatura.id;
+      assert.ok(enviados.some((m) => m.includes(`/assinar/${token}`)), "o link saiu pelo WhatsApp da clínica");
+      assert.ok(!enviados.some((m) => m.includes("Termo de consentimento")), "o nome do documento não vai na mensagem");
+      // O link não fica guardado: nem no banco, nem na conversa.
+      assert.ok(!JSON.stringify(db.prepare("SELECT * FROM signature_requests").all()).includes(token));
+      assert.ok(!JSON.stringify(db.prepare("SELECT body, meta_json FROM wa_messages").all()).includes(token));
+
+      // Antes de confirmar quem é: nada do paciente nem do documento.
+      const info = await pub(token);
+      assert.equal(info.json.pede, "cpf");
+      assert.ok(!/Joana|consentimento|74971312064/.test(info.text), info.text);
+      assert.equal((await pub("x".repeat(43))).status, 404);
+      assert.equal((await pub(token, "/documento")).json.code, "IDENTITY_REQUIRED");
+      assert.equal((await pub(token, "/assinar", {})).json.code, "IDENTITY_REQUIRED");
+      assert.equal((await pub(token, "/entrar", { cpf: "52998224725" })).json.code, "IDENTITY_MISMATCH");
+      const ent = await pub(token, "/entrar", { cpf: "749.713.120-64" });
+      assert.equal(ent.status, 200, ent.text);
+      assert.equal(ent.json.documento.text, texto);
+      const chave = ent.json.chave;
+
+      // Assinar exige tudo.
+      const ok = { nome: "Joana Assina Teste", cpf: "749.713.120-64", relacao: "paciente", assinatura: png, selfie: jpg, aceiteDocumento: true, aceiteSelfie: true };
+      const tentar = async (muda) => (await pub(token, "/assinar", { ...ok, ...muda }, chave)).json.code;
+      assert.equal(await tentar({ aceiteSelfie: false }), "CONSENT_REQUIRED");
+      assert.equal(await tentar({ nome: "Joana" }), "INVALID_NAME");
+      assert.equal(await tentar({ cpf: "11111111111" }), "INVALID_CPF");
+      assert.equal(await tentar({ cpf: "52998224725" }), "CPF_MISMATCH");
+      assert.equal(await tentar({ assinatura: "" }), "INVALID_SIGNATURE");
+      assert.equal(await tentar({ selfie: "" }), "INVALID_SELFIE");
+      assert.equal(await tentar({ selfie: png }), "INVALID_SELFIE", "selfie precisa ser foto");
+      assert.equal((await httpJson(`/api/admin/assinaturas/${id}/comprovante`, { headers: H })).json.code, "NOT_SIGNED");
+      const ass = await pub(token, "/assinar", ok, chave);
+      assert.equal(ass.status, 201, ass.text);
+      assert.equal((await pub(token, "/assinar", ok, chave)).json.code, "ALREADY_CLOSED", "não assina duas vezes");
+      assert.equal((await pub(token)).json.status, "assinado");
+
+      // Comprovante íntegro; arquivos cifrados no disco.
+      const comp = await httpJson(`/api/admin/assinaturas/${id}/comprovante`, { headers: H });
+      assert.equal(comp.json.integro, true, comp.text.slice(0, 300));
+      assert.equal(comp.json.signerCpf, "74971312064");
+      assert.equal(comp.json.selfieImage, `data:image/jpeg;base64,${jpg}`);
+      const discos = fs.readdirSync(pasta).filter((n) => n.startsWith(id));
+      assert.equal(discos.length, 3);
+      for (const n of discos) {
+        const cru = fs.readFileSync(path.join(pasta, n));
+        assert.ok(!cru.includes("Termo de teste") && !(cru[0] === 0xff && cru[1] === 0xd8 && cru[2] === 0xff), `${n} cifrado`);
+      }
+      // Mexeu no registro: o comprovante acusa.
+      db.prepare("UPDATE signature_requests SET signer_name = 'Outra Pessoa' WHERE id = ?").run(id);
+      assert.equal((await httpJson(`/api/admin/assinaturas/${id}/comprovante`, { headers: H })).json.integro, false);
+      db.prepare("UPDATE signature_requests SET signer_name = 'Joana Assina Teste' WHERE id = ?").run(id);
+
+      // Trilha de auditoria sem o token do link.
+      const trilha = db.prepare("SELECT action, path FROM audit_log WHERE action LIKE 'signature.%'").all();
+      for (const a of ["signature.sent", "signature.identity_failed", "signature.opened", "signature.signed", "signature.evidence_viewed"]) assert.ok(trilha.some((t) => t.action === a), a);
+      assert.ok(!db.prepare("SELECT 1 FROM audit_log WHERE path LIKE ? OR meta_json LIKE ?").get(`%${token}%`, `%${token}%`));
+
+      // Recepção: vê a situação, não abre a selfie nem documento que não foi ela que mandou. Outra clínica: nada.
+      const rita = { ...J, Cookie: (await loginAs("rita@clinica-a.com", "senha-inicial-forte")).cookie };
+      const lista = await httpJson(`/api/admin/assinaturas?patientId=${pid}`, { headers: rita });
+      assert.equal(lista.json.assinaturas[0].status, "assinado");
+      assert.equal(lista.json.assinaturas[0].canOpen, false);
+      assert.equal((await httpJson(`/api/admin/assinaturas/${id}/comprovante`, { headers: rita })).status, 403);
+      assert.equal((await httpJson(`/api/admin/assinaturas/${id}/documento`, { headers: rita })).status, 403);
+      assert.equal((await httpJson(`/api/admin/assinaturas/${id}/comprovante`)).status, 401);
+      const naB = await httpJson(`/api/admin/assinaturas/${id}/comprovante`, { headers: { ...H, "X-Clinic-Id": clinicB.id } });
+      assert.ok([403, 404].includes(naB.status), String(naB.status));
+
+      // PDF, novo link (o antigo para de valer), bloqueio por tentativas, recusa, vencimento e cancelamento.
+      const pdf = Buffer.from("%PDF-1.4\n%teste\n%%EOF");
+      const p1 = await criar({ patientId: pid, title: "Contrato", file: { name: "contrato.pdf", dataBase64: pdf.toString("base64") } }, rita);
+      assert.equal(p1.status, 201, p1.text);
+      const pid1 = p1.json.assinatura.id;
+      const t1 = tokenDe(p1);
+      for (let i = 0; i < 4; i++) assert.equal((await pub(t1, "/entrar", { cpf: "1" })).status, 403);
+      assert.equal((await pub(t1, "/entrar", { cpf: "1" })).status, 429);
+      assert.equal((await pub(t1, "/entrar", { cpf: "74971312064" })).json.code, "TOO_MANY_ATTEMPTS", "bloqueado mesmo com o CPF certo");
+      const t2 = tokenDe(await httpJson(`/api/admin/assinaturas/${pid1}/reenviar`, { method: "POST", headers: rita, body: "{}" }));
+      assert.equal((await pub(t1)).status, 404, "link antigo não vale mais");
+      const e2 = await pub(t2, "/entrar", { cpf: "74971312064" });
+      const baixado = await fetch(`${BASE}/api/public/assinar/${t2}/documento`, { headers: { "X-Assinatura-Chave": e2.json.chave } });
+      assert.equal(baixado.headers.get("content-type"), "application/pdf");
+      assert.ok(Buffer.from(await baixado.arrayBuffer()).equals(pdf));
+      assert.equal((await pub(t2, "/recusar", { motivo: "Prefiro conversar antes" }, e2.json.chave)).status, 200);
+      assert.equal((await httpJson(`/api/admin/assinaturas/${pid1}/reenviar`, { method: "POST", headers: H, body: "{}" })).json.code, "ALREADY_CLOSED");
+      const p3 = await criar({ patientId: pid, title: "Outro termo", text: texto });
+      db.prepare("UPDATE signature_requests SET expires_at = '2020-01-01T00:00:00.000Z' WHERE id = ?").run(p3.json.assinatura.id);
+      assert.equal((await pub(tokenDe(p3), "/entrar", { cpf: "74971312064" })).json.code, "LINK_EXPIRED");
+      const t4 = tokenDe(await httpJson(`/api/admin/assinaturas/${p3.json.assinatura.id}/reenviar`, { method: "POST", headers: H, body: "{}" }));
+      assert.equal((await httpJson(`/api/admin/assinaturas/${p3.json.assinatura.id}/cancelar`, { method: "POST", headers: H, body: "{}" })).status, 200);
+      assert.equal((await pub(t4, "/entrar", { cpf: "74971312064" })).json.code, "ALREADY_CLOSED");
+
+      // Quem só vê a própria carteira não alcança paciente de outro profissional.
+      const caio = { ...J, Cookie: (await loginAs("caio@clinica-a.com", "senha-inicial-forte")).cookie };
+      const escopo = db.prepare("SELECT professional_scope AS s FROM clinics WHERE id = ?").get(clinicA.id).s;
+      const membro = db.prepare("SELECT m.user_id, m.professional_id FROM clinic_members m JOIN users u ON u.id = m.user_id WHERE u.email = 'caio@clinica-a.com' AND m.clinic_id = ?").get(clinicA.id);
+      const algumProf = db.prepare("SELECT id FROM professionals WHERE clinic_id = ? LIMIT 1").get(clinicA.id).id;
+      db.prepare("UPDATE clinic_members SET professional_id = COALESCE(professional_id, ?) WHERE user_id = ?").run(algumProf, membro.user_id);
+      db.prepare("UPDATE clinics SET professional_scope = 'own' WHERE id = ?").run(clinicA.id);
+      try {
+        assert.equal((await httpJson(`/api/admin/assinaturas/${id}/comprovante`, { headers: caio })).json.code, "PATIENT_FORBIDDEN");
+      } finally {
+        db.prepare("UPDATE clinics SET professional_scope = ? WHERE id = ?").run(escopo, clinicA.id);
+        db.prepare("UPDATE clinic_members SET professional_id = ? WHERE user_id = ?").run(membro.professional_id, membro.user_id);
+      }
+
+      // LGPD: sai na cópia dos dados; paciente com documento assinado é arquivado; sem, os arquivos somem junto.
+      const copia = await httpJson(`/api/admin/patients/${pid}/export`, { headers: H });
+      assert.equal(copia.json.documentos_para_assinar.length, 3);
+      assert.ok(!("token_hash" in copia.json.documentos_para_assinar[0]));
+      const apagavel = await novo({ name: "Paciente Apagavel", phone: "11955550003", birthDate: "1990-02-03" });
+      const pa = await criar({ patientId: apagavel, title: "Termo solto", text: texto });
+      assert.equal((await pub(tokenDe(pa))).json.pede, "nascimento");
+      assert.equal((await pub(tokenDe(pa), "/entrar", { nascimento: "1990-02-03" })).status, 200);
+      const soltos = () => fs.readdirSync(pasta).filter((n) => n.startsWith(pa.json.assinatura.id)).length;
+      assert.equal(soltos(), 1);
+      assert.equal((await httpJson(`/api/admin/patients/${apagavel}`, { method: "DELETE", headers: H })).json.archived, false);
+      assert.equal(soltos(), 0);
+      assert.equal((await httpJson(`/api/admin/patients/${pid}`, { method: "DELETE", headers: H })).json.archived, true);
+
+      // Câmera liberada só na página de assinar.
+      assert.match((await fetch(`${BASE}/assinar/abc`)).headers.get("permissions-policy"), /camera=\(self\)/);
+      assert.match((await fetch(`${BASE}/admin`)).headers.get("permissions-policy"), /camera=\(\)/);
+
+      // WhatsApp fora do ar: o documento fica pronto e o link volta para mandar à mão.
+      gw.close();
+      gw.closeAllConnections?.();
+      const outro = await novo({ name: "Paciente Sem Zap", phone: "11955550004", birthDate: "1980-01-01" });
+      const off = await criar({ patientId: outro, title: "Termo", text: texto });
+      assert.equal(off.status, 201, off.text);
+      assert.equal(off.json.enviado, false);
+      assert.ok(off.json.erro && off.json.link && off.json.whatsappUrl.startsWith("https://wa.me/55"));
+    } finally {
+      gw.close();
+    }
+  });
+
   await test("Relatórios e contratos: números do mês, pacote com parcelas e sessões, convênio com teto e cobrança, só a gestão", async () => {
     const H = { "Content-Type": "application/json", Cookie: ownerCookie };
     const now = new Date().toISOString();
@@ -2616,7 +2660,7 @@ try {
     const cv = await httpJson("/api/admin/contracts", {
       method: "POST",
       headers: H,
-      body: JSON.stringify({ kind: "convenio", clientType: "prefeitura", clientName: "Prefeitura Teste", title: "Consultas", items: [{ serviceId: svc.id, unitCents: 15000 }], monthlyCapCents: 20000, billingDay: 10, startsOn: "2030-03-01", endsOn: "2030-12-31" }),
+      body: JSON.stringify({ kind: "convenio", clientType: "convenio", clientName: "Convênio Teste", title: "Consultas", items: [{ serviceId: svc.id, unitCents: 15000 }], monthlyCapCents: 20000, billingDay: 10, startsOn: "2030-03-01", endsOn: "2030-12-31" }),
     });
     assert.equal(cv.status, 201, JSON.stringify(cv.json));
     const cid = cv.json.contract.id;
@@ -2637,10 +2681,15 @@ try {
     assert.equal((await httpJson(`/api/admin/contracts/${cid}/bill`, { method: "POST", headers: H, body: JSON.stringify({ month: "2030-03" }) })).json.code, "ALREADY_BILLED");
     const rep2 = await httpJson("/api/admin/reports/month?month=2030-03", { headers: H });
     const pref = rep2.json.byPayer.find((x) => x.contractId === cid);
-    assert.equal(pref.name, "Prefeitura Teste");
+    assert.equal(pref.name, "Convênio Teste");
     assert.equal(pref.completed, 2);
     assert.equal(rep2.json.summary.producedCents, 30000, "Produção usa o preço do convênio");
     assert.equal((await httpJson(`/api/admin/appointments/apt_rel_2/payer`, { method: "PUT", headers: H, body: JSON.stringify({ contractId: null }) })).json.payerName, "Particular");
+
+    // Tipo antigo, que saiu da lista: não entra em contrato novo e, no banco de quem já usava, aparece como empresa.
+    assert.equal((await httpJson("/api/admin/contracts", { method: "POST", headers: H, body: JSON.stringify({ kind: "convenio", clientType: "prefeitura", clientName: "Cliente antigo", title: "Consultas", items: [{ serviceId: svc.id, unitCents: 1 }] }) })).json.code, "INVALID_CLIENT_TYPE");
+    db.prepare("UPDATE contracts SET client_type = 'prefeitura' WHERE id = ?").run(cid);
+    assert.equal((await httpJson(`/api/admin/contracts/${cid}`, { headers: H })).json.contract.clientType, "empresa");
 
     // Outra clínica não enxerga: dona só da clínica B.
     const donoB = `usr_${crypto.randomBytes(6).toString("hex")}`;
@@ -2652,67 +2701,6 @@ try {
     assert.equal((await httpJson(`/api/admin/appointments/apt_rel_1/payer`, { method: "PUT", headers: BH, body: JSON.stringify({ contractId: null }) })).status, 404);
     assert.equal((await httpJson("/api/admin/contracts", { headers: BH })).json.contracts.length, 0);
     assert.equal((await httpJson("/api/admin/reports/month?month=2030-03", { headers: BH })).json.summary.completed, 0);
-  });
-
-  await test("Radar SUS da clínica: preço SUS de cada serviço, código que saiu da tabela, preço que caiu, contrato × tabela, selo do menu, só a gestão", async () => {
-    const H = { "Content-Type": "application/json", Cookie: ownerCookie };
-    const comps = getSusStatus(susDb).competencias.map((c) => (typeof c === "string" ? c : c.code));
-    const [latest, previous] = comps;
-    // Um código igual nas duas tabelas, um que saiu da última e um que ficou mais barato.
-    const same = susDb.prepare(`SELECT a.codigo, a.valor_amb_cents AS v FROM sus_procedimentos a JOIN sus_procedimentos b ON b.codigo = a.codigo AND b.competencia = ?
-      WHERE a.competencia = ? AND a.valor_amb_cents > 0 AND a.valor_amb_cents = b.valor_amb_cents LIMIT 1`).get(previous, latest);
-    const gone = susDb.prepare(`SELECT codigo FROM sus_procedimentos p WHERE competencia = ? AND NOT EXISTS (SELECT 1 FROM sus_procedimentos q WHERE q.competencia = ? AND q.codigo = p.codigo) LIMIT 1`).get(previous, latest);
-    const down = susDb.prepare(`SELECT a.codigo, a.valor_amb_cents AS v, b.valor_amb_cents AS old FROM sus_procedimentos a JOIN sus_procedimentos b ON b.codigo = a.codigo AND b.competencia = ?
-      WHERE a.competencia = ? AND a.valor_amb_cents < b.valor_amb_cents LIMIT 1`).get(previous, latest);
-    assert.ok(same && gone && down, "A base de teste tem os três casos");
-
-    const svcs = db.prepare("SELECT id FROM services WHERE clinic_id = ? AND active = 1 ORDER BY sort_order LIMIT 4").all(clinicA.id);
-    const link = async (id, code) =>
-      assert.equal((await httpJson(`/api/admin/studio/services/${id}`, { method: "PUT", headers: H, body: JSON.stringify({ sigtapCode: code, sigtapName: "Teste" }) })).status, 200);
-    await link(svcs[0].id, same.codigo);
-    await link(svcs[1].id, gone.codigo);
-    await link(svcs[2].id, down.codigo);
-    await link(svcs[3].id, "");
-
-    const r = await httpJson("/api/admin/sus/clinica", { headers: H });
-    assert.equal(r.status, 200, JSON.stringify(r.json));
-    assert.equal(r.json.indexed, true);
-    assert.equal(r.json.competencia, latest);
-    const by = (id) => r.json.services.find((x) => x.serviceId === id);
-    assert.equal(by(svcs[0].id).susCents, same.v, "Preço SUS do serviço");
-    assert.ok(["ok", "regra"].includes(by(svcs[0].id).status));
-    assert.equal(by(svcs[1].id).status, "revogado", "Código que saiu da tabela");
-    assert.equal(by(svcs[2].id).status, "caiu");
-    assert.equal(by(svcs[2].id).prevCents, down.old);
-    assert.ok(by(svcs[2].id).pct < 0);
-    assert.equal(by(svcs[3].id).status, "sem_codigo");
-    assert.ok(r.json.summary.alerts >= 2);
-    assert.equal(r.json.summary.unlinked, r.json.services.filter((x) => !x.sigtapCode).length);
-
-    // Contrato com prefeitura: quantas vezes a tabela do SUS ele paga.
-    const cv = await httpJson("/api/admin/contracts", {
-      method: "POST",
-      headers: H,
-      body: JSON.stringify({ kind: "convenio", clientType: "prefeitura", clientName: "Prefeitura Radar", title: "Consultas", items: [{ serviceId: svcs[0].id, unitCents: same.v * 3 }] }),
-    });
-    assert.equal(cv.status, 201, JSON.stringify(cv.json));
-    const r2 = await httpJson("/api/admin/sus/clinica", { headers: H });
-    const ct = r2.json.contracts.find((c) => c.id === cv.json.contract.id);
-    assert.equal(ct.items[0].susCents, same.v);
-    assert.equal(ct.items[0].multiplier, 3);
-
-    // Selo do menu = alertas desta clínica.
-    const ov = await httpJson("/api/admin/overview", { headers: H });
-    assert.equal(ov.json.susClinicAlerts, r2.json.summary.alerts);
-
-    // Recepção não vê o Radar; outra clínica não vê os serviços desta.
-    const rita = await loginAs("rita@clinica-a.com", "senha-inicial-forte");
-    assert.equal((await httpJson("/api/admin/sus/clinica", { headers: { Cookie: rita.cookie } })).status, 403);
-    const BH = { Cookie: (await loginAs("dono@clinica-b.com", "senha-do-dono-b-1")).cookie };
-    const rb = await httpJson("/api/admin/sus/clinica", { headers: BH });
-    assert.equal(rb.status, 200);
-    assert.ok(!rb.json.services.some((x) => svcs.some((s) => s.id === x.serviceId)));
-    assert.ok(!rb.json.contracts.some((c) => c.id === cv.json.contract.id));
   });
 
   await test("Testar atendimento: IA responde sozinha, manda para o setor certo e passa para a equipe em assunto de saúde", async () => {
@@ -2870,38 +2858,18 @@ try {
       const st4 = await httpJson("/api/admin/primeiro-acesso", { headers: { ...J, "X-Clinic-Id": clinicA.id } });
       assert.equal(st4.json.mostrar, false);
 
-      // Caminho do SUS que a tela nova faz: CNES, dados do profissional para o BPA,
-      // serviço com SIGTAP e a prefeitura virando contrato ativo com o valor SUS.
-      const cnes = await httpJson("/api/admin/sus/bpa/cnes", { method: "PUT", headers: JC, body: JSON.stringify({ cnes: "2155555" }) });
-      assert.equal(cnes.status, 200, cnes.text);
-      const st5 = await httpJson("/api/admin/primeiro-acesso", { headers: JC });
-      assert.equal(st5.json.mostrar, false);
-      assert.equal(db.prepare("SELECT cnes FROM clinics WHERE id = ?").get(cid).cnes, "2155555");
-      const dados = await httpJson(`/api/admin/profissionais/${m.professional_id}/dados`, { method: "PUT", headers: JC, body: JSON.stringify({ cpf: "52998224725", cns: "700000000000005", council: "CRM", councilUf: "SP", councilNumber: "1234" }) });
+      // Dados do profissional (sem CNS nem equipe do SUS).
+      const dados = await httpJson(`/api/admin/profissionais/${m.professional_id}/dados`, { method: "PUT", headers: JC, body: JSON.stringify({ cpf: "52998224725", council: "CRM", councilUf: "SP", councilNumber: "1234" }) });
       assert.equal(dados.status, 200, dados.text);
-      assert.equal(dados.json.professional.cns, "700000000000005");
-      const srv = await httpJson("/api/admin/studio/services", { method: "POST", headers: JC, body: JSON.stringify({ name: "Consulta", durationMin: 30, priceCents: 18000, sigtapCode: "0301010072", sigtapName: "CONSULTA MEDICA" }) });
-      assert.equal(srv.status, 201, srv.text);
-      const ct = await httpJson("/api/admin/contracts", { method: "POST", headers: JC, body: JSON.stringify({ kind: "convenio", clientType: "prefeitura", clientName: "Prefeitura de Campinas", title: "SUS · Prefeitura de Campinas", items: [{ serviceId: srv.json.service.id, unitCents: 1000 }] }) });
-      assert.equal(ct.status, 201, ct.text);
-      const ativo = await httpJson(`/api/admin/contracts/${ct.json.contract.id}/status`, { method: "POST", headers: JC, body: JSON.stringify({ status: "ativo" }) });
-      assert.equal(ativo.status, 200, ativo.text);
-      const itens = JSON.parse(db.prepare("SELECT items_json FROM contracts WHERE id = ?").get(ct.json.contract.id).items_json);
-      assert.equal(itens[0].sigtapCode, "0301010072");
-      assert.equal(itens[0].unitCents, 1000, "a prefeitura paga o valor SUS, não o preço particular");
-      const payers = await httpJson("/api/admin/contracts/payers", { headers: JC });
-      assert.equal(payers.status, 200, payers.text);
-      assert.ok(JSON.stringify(payers.json).includes("Prefeitura de Campinas"), "prefeitura aparece em Pago por");
 
       // Quem acabou de atualizar: clínica de verdade que já tinha terminado não vê o assistente de novo.
       db.prepare("UPDATE clinics SET onboarding_done_at = '2025-01-10T12:00:00.000Z' WHERE id = ?").run(cid);
       const st6 = await httpJson("/api/admin/primeiro-acesso", { headers: JC });
       assert.equal(st6.json.mostrar, false, "atualizou: não repete o primeiro acesso");
-      // E clínica de verdade que nunca terminou ainda vê, no modo completar, com o CNES já carregado.
+      // E clínica de verdade que nunca terminou ainda vê, no modo completar.
       db.prepare("UPDATE clinics SET onboarding_done_at = NULL WHERE id = ?").run(cid);
       const st7 = await httpJson("/api/admin/primeiro-acesso", { headers: JC });
       assert.equal(st7.json.modo, "completar");
-      assert.equal(st7.json.clinica.cnes, "2155555");
     } finally {
       db.prepare("UPDATE clinics SET exemplo = 0 WHERE id = ?").run(clinicA.id);
     }
@@ -3185,7 +3153,7 @@ try {
     }
   });
 
-  await test("Fase 3 (SUS): CIAP-2 na evolução e exportação BPA-I com pendências/prontos, auditada", async () => {
+  await test("Fase 3: CIAP-2 e CID na evolução, telemedicina, CPF único e retificação do CID por adendo", async () => {
     const G = { "Content-Type": "application/json", Cookie: adminCookie, "X-Clinic-Id": clinicA.id };
     const rec = { Cookie: adminCookie, "X-Pulso-Ver-Como": "recepcao", "X-Clinic-Id": clinicA.id };
 
@@ -3209,11 +3177,11 @@ try {
     const C = { "Content-Type": "application/json", Cookie: clinicalCookie, "X-Clinic-Id": clinicA.id };
 
     // 1. Busca CIAP-2
-    const ciap = await httpJson("/api/admin/sus/ciap2?q=hipertens", { headers: G });
+    const ciap = await httpJson("/api/admin/cid10/ciap2?q=hipertens", { headers: G });
     assert.equal(ciap.status, 200, ciap.text);
     assert.ok((ciap.json?.items || []).some((i) => i.code === "K86"), "K86 encontrado na tabela CIAP-2");
 
-    // 2. Cria paciente completo (CNS + sexo + nascimento) + configura CNES e CBO
+    // 2. Cria paciente completo (sexo + nascimento) + configura CNES e CBO
     const patRes = await httpJson("/api/admin/patients", {
       method: "POST",
       headers: G,
@@ -3221,19 +3189,12 @@ try {
         name: "Paciente RNDS Fase 3",
         phone: "11912340099",
         cpf: "11144477735",
-        cns: "700001234567894",
         sex: "F",
         birthDate: "1985-04-12",
       }),
     });
     assert.equal(patRes.status, 201, patRes.text);
     const patId = patRes.json.patient.id;
-    const invalidCnsPatient = await httpJson("/api/admin/patients", {
-      method: "POST", headers: G,
-      body: JSON.stringify({ name: "CNS inválido", phone: "11912340105", cns: "700001234567892999" }),
-    });
-    assert.equal(invalidCnsPatient.status, 400, invalidCnsPatient.text);
-    assert.equal(invalidCnsPatient.json.code, "INVALID_CNS");
     const profRow = db.prepare("SELECT id FROM professionals WHERE id = ? AND clinic_id = ? LIMIT 1").get(clinicalProfessionalId, clinicA.id);
     assert.ok(profRow, "profissional existente na clínica");
     db.prepare("UPDATE clinics SET cnes = '2077485', cnpj = '12345678000199' WHERE id = ?").run(clinicA.id);
@@ -3246,19 +3207,12 @@ try {
     assert.equal(duplicatedCpf.status, 409, duplicatedCpf.text);
     assert.equal(duplicatedCpf.json.code, "DUPLICATE_PATIENT_IDENTIFIER");
     assert.ok(!duplicatedCpf.text.includes("Paciente RNDS Fase 3"));
-    const duplicatedCns = await createPatient({ name: "CNS repetido", phone: "11912340102", cns: "700 0012 3456 7894" });
-    assert.equal(duplicatedCns.status, 409, duplicatedCns.text);
     const otherPatient = await createPatient({ name: "Outro paciente", phone: "11912340103" });
     assert.equal(otherPatient.status, 201, otherPatient.text);
     const duplicateUpdate = await httpJson("/api/admin/patients/" + otherPatient.json.patient.id, {
-      method: "PATCH", headers: G, body: JSON.stringify({ cns: "700001234567894" }),
+      method: "PATCH", headers: G, body: JSON.stringify({ cpf: "11144477735" }),
     });
     assert.equal(duplicateUpdate.status, 409, duplicateUpdate.text);
-    const testTime = new Date().toISOString();
-    assert.equal(db.prepare(`
-      INSERT INTO patients (id, clinic_id, name, phone, cns, created_at, updated_at)
-      VALUES ('pat_cns_other_clinic', ?, 'Paciente em outra clínica', '11912340104', '700001234567894', ?, ?)
-    `).run(clinicB.id, testTime, testTime).changes, 1);
 
     const notesPath = `/api/admin/patients/${patId}/notes`;
     const saveNote = (payload, method = "POST", path = notesPath, headers = C) => httpJson(path, {
@@ -3286,7 +3240,7 @@ try {
     assert.equal(amendment.status, 201, amendment.text);
     assert.equal(amendment.json.note.encounterAt, normalizedEncounterAt);
 
-    // 3. Cria evolução assinada com CID-10 + CIAP-2 + SIGTAP + prescrição
+    // 3. Cria evolução assinada com CID-10 + CIAP-2 + prescrição
     const noteRes = await httpJson(`/api/admin/patients/${patId}/notes`, {
       method: "POST",
       headers: C,
@@ -3299,8 +3253,6 @@ try {
         cidLabel: "Hipertensão essencial",
         ciap2Code: "K86",
         ciap2Label: "Hipertensão sem complicações",
-        sigtapCode: "0301010072",
-        sigtapLabel: "Consulta médica em atenção especializada",
         encounterAt,
         encounterModality: "presencial",
         prescription: [{ drug: "Losartana 50mg", dosage: "1 cp VO 12/12h", instructions: "Uso contínuo" }],
@@ -3309,301 +3261,20 @@ try {
     assert.equal(noteRes.status, 201, `${noteRes.text} (profRow=${profRow?.id || "null"}; sessionProfessional=${adminProfessionalId || "null"}; clinic=${clinicA.id})`);
     assert.equal(noteRes.json.note.ciap2Code, "K86");
 
-    // 4. Exportação BPA-I (gestão ok, recepção 403)
-    const legacy = await saveNote({ professionalId: profRow.id, content: "Registro sem data do atendimento", sigtapCode: "0301010072" });
-    assert.equal(legacy.status, 201, legacy.text);
-    const comp = "202606";
-    assert.equal((await httpJson(`/api/admin/sus/export/bpa-i?competencia=${comp}`, { headers: rec })).status, 403);
-    const unconfiguredBpa = await httpJson(`/api/admin/sus/export/bpa-i?competencia=${comp}`, { headers: G });
-    assert.equal(unconfiguredBpa.status, 400, "não gera cabeçalho institucional presumido");
-    const bpaSettingsPath = "/api/admin/sus/bpa-settings";
-    assert.equal((await httpJson(bpaSettingsPath, { headers: rec })).status, 403);
-    assert.equal((await httpJson(bpaSettingsPath, { method: "PUT", headers: G, body: JSON.stringify({}) })).status, 400);
-    const bpaSettings = {
-      responsibleName: "SECRETARIA MUNICIPAL DE SAUDE",
-      responsibleAcronym: "SMS",
-      responsibleDocument: "12345678000199",
-      destinationName: "SECRETARIA MUNICIPAL DE SAUDE",
-      destinationIndicator: "M",
-      systemVersion: "PULSO10",
-    };
-    assert.equal((await httpJson(bpaSettingsPath, { method: "PUT", headers: G, body: JSON.stringify(bpaSettings) })).status, 200);
-    const readSettings = await httpJson(bpaSettingsPath, { headers: G });
-    assert.equal(readSettings.json.settings.destinationName, bpaSettings.destinationName);
-    const professionalsPath = "/api/admin/sus/bpa-professionals";
-    const professionalPath = `${professionalsPath}/${profRow.id}`;
-    const setCns = (path, cns, headers = G) => httpJson(path, {
-      method: "PATCH", headers, body: JSON.stringify({ cns }),
-    });
-    assert.equal((await httpJson(professionalsPath, { headers: rec })).status, 403);
-    assert.equal((await setCns(professionalPath, "700001234567819", rec)).status, 403);
-    assert.equal((await setCns(professionalPath, "000000000000000")).status, 400);
-    assert.equal((await setCns(professionalPath, "7000012345678190")).status, 400);
-    const otherClinicProfessional = db.prepare("SELECT id FROM professionals WHERE clinic_id = ? LIMIT 1").get(clinicB.id);
-    assert.ok(otherClinicProfessional);
-    assert.equal((await setCns(`${professionalsPath}/${otherClinicProfessional.id}`, "700001234567819")).status, 404);
-    const beforeCns = await httpJson(`/api/admin/sus/export/bpa-i?competencia=${comp}`, { headers: G });
-    assert.equal(beforeCns.status, 200, beforeCns.text);
-    assert.ok(beforeCns.json.pending.find((entry) => entry.noteId === noteRes.json.note.id)?.missing.some((m) => m.startsWith("CNS do profissional (15 dígitos)")));
-    assert.ok(!beforeCns.json.txt.toUpperCase().includes("PACIENTE RNDS FASE 3"));
-    const storedCns = await setCns(professionalPath, "700 0012 3456 7819");
-    assert.equal(storedCns.status, 200, storedCns.text);
-    assert.equal(storedCns.json.cns, "700001234567819");
-    const professionals = await httpJson(professionalsPath, { headers: G });
-    assert.equal(professionals.json.professionals.find((entry) => entry.id === profRow.id)?.cns, storedCns.json.cns);
-    assert.ok(!professionals.json.professionals.some((entry) => entry.id === otherClinicProfessional.id));
-
-    const secondProf = db.prepare("SELECT id FROM professionals WHERE clinic_id = ? AND id <> ? LIMIT 1").get(clinicA.id, profRow.id);
-    assert.ok(secondProf);
-    db.prepare("UPDATE professionals SET cbo_code = '225125' WHERE id = ?").run(secondProf.id);
-    assert.equal((await setCns(`${professionalsPath}/${secondProf.id}`, "700001234567827")).status, 200);
-    const secondClinicalUserId = `usr_test_clinical_${crypto.randomUUID()}`;
-    const secondClinicalEmail = `${secondClinicalUserId}@example.test`;
-    const secondClinicalCreatedAt = new Date().toISOString();
-    db.prepare(`INSERT INTO users (id, name, email, password_hash, role, default_clinic_id, active, created_at)
-      VALUES (?, ?, ?, ?, 'atendente', ?, 1, ?)`)
-      .run(secondClinicalUserId, "Segundo Profissional de Teste", secondClinicalEmail, hashPassword("Teste-clinico-2026!"), clinicA.id, secondClinicalCreatedAt);
-    db.prepare(`INSERT INTO clinic_members (user_id, clinic_id, role, accesses, professional_id, created_at)
-      VALUES (?, ?, 'atendente', 'profissional', ?, ?)`)
-      .run(secondClinicalUserId, clinicA.id, secondProf.id, secondClinicalCreatedAt);
-    const secondClinicianLogin = await httpJson("/api/auth/login", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: secondClinicalEmail, password: "Teste-clinico-2026!" }),
-    });
-    assert.equal(secondClinicianLogin.status, 200, secondClinicianLogin.text);
-    const secondClinicalCookie = (secondClinicianLogin.headers.get("set-cookie") || "").split(";")[0];
-    const secondClinicalHeaders = { "Content-Type": "application/json", Cookie: secondClinicalCookie, "X-Clinic-Id": clinicA.id };
-    const secondProcedure = await saveNote({
-      professionalId: secondProf.id, content: "Segundo profissional", sigtapCode: "0301010072", encounterAt,
-      encounterModality: "presencial",
-    }, "POST", notesPath, secondClinicalHeaders);
-    assert.equal(secondProcedure.status, 201, secondProcedure.text);
-    const bpa = await httpJson(`/api/admin/sus/export/bpa-i?competencia=${comp}`, { headers: G });
-    assert.equal(bpa.status, 200, bpa.text);
-    assert.ok(bpa.json.summary.readyCount >= 1, "ao menos 1 atendimento pronto no BPA-I");
-    assert.ok(bpa.json.txt.includes("01#BPA#" + comp), "cabeçalho BPA-I presente");
-    assert.equal(bpa.json.txt.slice(29, 59), bpaSettings.responsibleName.padEnd(30, " "));
-    assert.equal(bpa.json.txt.slice(59, 65), bpaSettings.responsibleAcronym.padEnd(6, " "));
-    assert.equal(bpa.json.txt.slice(79, 119), bpaSettings.destinationName.padEnd(40, " "));
-    const patientLine = (result) => result.json.txt.split("\r\n").find((line) => line.toUpperCase().includes("PACIENTE RNDS FASE 3"));
-    const detailLines = bpa.json.txt.split("\r\n").filter((item) => item.toUpperCase().includes("PACIENTE RNDS FASE 3"));
-    assert.equal(detailLines.length, 2, bpa.json.txt.split("\r\n").map((item) => item.slice(0, 180)).join(" | "));
-    const line = detailLines.find((item) => item.slice(15, 30) === "700001234567819");
-    const otherLine = detailLines.find((item) => item.slice(15, 30) === "700001234567827");
-    assert.ok(otherLine);
-    assert.ok(line?.startsWith("032077485" + comp), "linha 03 com CNES e competência de junho");
-    assert.equal(Buffer.byteLength(bpa.json.txt.split("\r\n")[0]), 130);
-    assert.equal(Buffer.byteLength(line), 350);
-    assert.equal(line.slice(94, 96), "  ", "caráter não informado fica em branco");
-    assert.equal(line.slice(109, 112), "BPA", "origem usa o indicador do serializador importável");
-    const controlRemainder = bpa.json.txt.split("\r\n").filter((row) => row.startsWith("03"))
-      .reduce((remainder, row) => (remainder + (Number(row.slice(49, 59)) % 1111) + (Number(row.slice(88, 94)) % 1111)) % 1111, 0);
-    assert.equal(bpa.json.txt.slice(25, 29), String(1111 + controlRemainder).padStart(4, "0"));
-    assert.equal(line.slice(36, 44), "20260630", "atendimento antes da meia-noite local pertence a junho");
-    assert.equal(line.slice(47, 49), "01");
-    assert.equal(otherLine.slice(47, 49), "01");
-    assert.equal(line.slice(44, 47), "001", "cada profissional começa na folha 001 (regra do bpa_automatico)");
-    assert.equal(otherLine.slice(44, 47), "001", "cada profissional começa na folha 001 (regra do bpa_automatico)");
-    const professionalOrder = bpa.json.txt.split("\r\n").filter((row) => row.startsWith("03")).map((row) => row.slice(15, 30));
-    assert.deepEqual(professionalOrder, [...professionalOrder].sort(), "linhas ordenadas pelo CNS do profissional");
-    const july = await httpJson("/api/admin/sus/export/bpa-i?competencia=202607", { headers: G });
-    assert.equal(july.status, 200, july.text);
-    assert.equal(patientLine(july), undefined);
-    const julyProcedure = await saveNote({
-      professionalId: profRow.id, content: "Atendimento em julho", sigtapCode: "0301010072",
-      encounterAt: "2026-07-01T09:00:00-03:00", encounterModality: "presencial",
-    });
-    assert.equal(julyProcedure.status, 201, julyProcedure.text);
-    const julyPreview = await httpJson("/api/admin/sus/export/bpa-i?competencia=202607", { headers: G });
-    const julyLine = patientLine(julyPreview);
-    assert.equal(Buffer.byteLength(julyLine), 350);
-    assert.equal(julyLine.slice(338), " ".repeat(12), "CPF e situação de rua ficam em branco quando ausentes");
-    const julyDownload = await httpJson("/api/admin/sus/export/bpa-i?competencia=202607&format=txt", { headers: G });
-    assert.equal(julyDownload.status, 200, julyDownload.text);
-    assert.equal(julyDownload.text, julyPreview.json.txt);
-
-    const cpfPatient = await httpJson("/api/admin/patients", {
-      method: "POST", headers: G,
-      body: JSON.stringify({ name: "Paciente CPF Somente", phone: "11912345676", cpf: "52998224725", sex: "M", birthDate: "1985-04-12" }),
-    });
-    assert.equal(cpfPatient.status, 201, cpfPatient.text);
-    const cpfNote = await httpJson(`/api/admin/patients/${cpfPatient.json.patient.id}/notes`, {
-      method: "POST", headers: C,
-      body: JSON.stringify({ professionalId: profRow.id, content: "Atendimento com identificação por CPF", sigtapCode: "0301010072", encounterAt, encounterModality: "presencial" }),
-    });
-    assert.equal(cpfNote.status, 201, cpfNote.text);
-    const cpfPreview = await httpJson(`/api/admin/sus/export/bpa-i?competencia=${comp}`, { headers: G });
-    const cpfLine = cpfPreview.json.txt.split("\r\n").find((row) => row.toUpperCase().includes("PACIENTE CPF SOMENTE"));
-    assert.ok(cpfLine);
-    assert.equal(cpfLine.slice(59, 74), " ".repeat(15));
-    assert.equal(cpfLine.slice(338, 349), "52998224725");
-
-    const changeBirthDate = (birthDate) => httpJson(`/api/admin/patients/${patId}`, {
-      method: "PATCH", headers: G, body: JSON.stringify({ birthDate }),
-    });
-    for (const [birthDate, reason] of [
-      ["1985-02-30", "Data de nascimento inválida"],
-      ["2026-07-02", "Idade inválida na data do atendimento"],
-    ]) {
-      assert.equal((await changeBirthDate(birthDate)).status, 200);
-      const preview = await httpJson("/api/admin/sus/export/bpa-i?competencia=202607", { headers: G });
-      assert.equal(patientLine(preview), undefined);
-      assert.ok(preview.json.pending.find((entry) => entry.noteId === julyProcedure.json.note.id)?.missing.some((m) => m.startsWith(reason)));
-    }
-    assert.equal((await changeBirthDate("1985-04-12")).status, 200);
-
-    const legacyComp = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" })
-      .format(new Date(legacy.json.note.createdAt)).replaceAll("-", "").slice(0, 6);
-    const legacyBpa = await httpJson(`/api/admin/sus/export/bpa-i?competencia=${legacyComp}`, { headers: G });
-    assert.equal(legacyBpa.status, 200, legacyBpa.text);
-    assert.ok(!legacyBpa.json.pending.some((item) => item.noteId === legacy.json.note.id), "sem data marcada, usa o dia do registro da evolução");
-    // Com contrato de prefeitura, o BPA automático sai por prefeitura: o paciente
-    // encaminhado por ela (prefeitura padrão) leva os atendimentos para o arquivo dela.
-    const prefSvc = db.prepare("SELECT id FROM services WHERE clinic_id = ? AND active = 1 LIMIT 1").get(clinicA.id);
-    const prefC = await httpJson("/api/admin/contracts", {
-      method: "POST", headers: G,
-      body: JSON.stringify({ kind: "convenio", clientType: "prefeitura", clientName: "Prefeitura de Montes Claros", title: "Consultas SUS", items: [{ serviceId: prefSvc.id, unitCents: 1000 }], billingDay: 10, startsOn: "2026-01-01", endsOn: "2026-12-31" }),
-    });
-    assert.equal(prefC.status, 201, prefC.text);
-    const prefId = prefC.json.contract.id;
-    await httpJson(`/api/admin/contracts/${prefId}/status`, { method: "POST", headers: G, body: JSON.stringify({ status: "ativo" }) });
-    assert.equal((await httpJson(`/api/admin/patients/${patId}`, { method: "PATCH", headers: G, body: JSON.stringify({ contractId: "nao-existe" }) })).json.code, "INVALID_PAYER");
-    const linked = await httpJson(`/api/admin/patients/${patId}`, { method: "PATCH", headers: G, body: JSON.stringify({ contractId: prefId }) });
-    assert.equal(linked.json.patient.contractId, prefId, "prefeitura padrão na ficha");
-    db.prepare("UPDATE patients SET contract_id = ? WHERE clinic_id = ? AND id IN (SELECT patient_id FROM clinical_notes WHERE TRIM(COALESCE(sigtap_code, '')) <> '')").run(prefId, clinicA.id);
-    const legacyView = await httpJson(`/api/admin/sus/bpa?competencia=${legacyComp}&contrato=${prefId}`, { headers: G });
-    assert.equal(legacyView.status, 200, legacyView.text);
-    assert.equal(legacyView.json.rows.find((row) => row.noteId === legacy.json.note.id)?.dateFromRecord, true);
-
-    // 4b. BPA automático (módulo da gestão)
-    assert.equal((await httpJson(`/api/admin/sus/bpa?competencia=${comp}`, { headers: rec })).status, 403, "recepção não vê o BPA");
-    assert.equal((await httpJson("/api/admin/sus/bpa/remessas", { method: "POST", headers: rec, body: JSON.stringify({ competencia: comp }) })).status, 403);
-    // Auditoria: procedimento fora do contrato não entra no arquivo (a prefeitura não paga).
-    const foraDoContrato = await httpJson(`/api/admin/sus/bpa?competencia=${comp}&contrato=${prefId}`, { headers: G });
-    const itensPref = JSON.parse(db.prepare("SELECT items_json FROM contracts WHERE id = ?").get(prefId).items_json);
-    if (itensPref.some((i) => String(i.sigtapCode || "").replace(/\D/g, "").length === 10)) {
-      assert.ok(foraDoContrato.json.rows.some((r) => r.status === "pendente" && r.issues.some((i) => i.field === "sus_FORA_DO_CONTRATO" && i.glosa)), "fora do contrato fica segurado");
-      assert.ok(foraDoContrato.json.summary.glosaAlerts >= 1, "conta como glosa segurada");
-    }
-    // O contrato passa a cobrir a consulta: aí entra.
-    db.prepare("UPDATE contracts SET items_json = ? WHERE id = ?").run(JSON.stringify([{ ...itensPref[0], sigtapCode: "0301010072" }]), prefId);
-    const view = await httpJson(`/api/admin/sus/bpa?competencia=${comp}`, { headers: G });
-    assert.equal(view.status, 200, view.text);
-    assert.ok(view.json.summary.ready >= 2, "atendimentos prontos no mês");
-    assert.ok(view.json.rows.every((row) => !("_values" in row) && !("_prof" in row)), "não vaza dado interno");
-    assert.ok(view.json.procedures.some((p) => p.sigtap === "0301010072"));
-
-    // Atendimento repetido (mesmo paciente, procedimento, profissional e dia) vira pendência.
-    const base = view.json.rows.find((r) => r.status === "pronto");
-    const copia = `note_dup_${Date.now()}`;
-    db.prepare(`INSERT INTO clinical_notes (id, clinic_id, patient_id, appointment_id, professional_id, author_name, note_type, title, subjective, objective, assessment, plan, content,
-      cid_code, cid_label, sigtap_code, sigtap_label, status, created_at, encounter_at, finalized_at)
-      SELECT ?, clinic_id, patient_id, appointment_id, professional_id, author_name, note_type, title, subjective, objective, assessment, plan, content,
-      cid_code, cid_label, sigtap_code, sigtap_label, status, created_at, encounter_at, finalized_at FROM clinical_notes WHERE id = ?`).run(copia, base.noteId);
-    const comDup = await httpJson(`/api/admin/sus/bpa?competencia=${comp}`, { headers: G });
-    const repetidos = comDup.json.rows.filter((r) => r.issues.some((i) => i.field === "repetido"));
-    assert.equal(repetidos.length, 1, "só a segunda evolução fica segurada");
-    assert.equal(repetidos[0].status, "pendente");
-    db.prepare("DELETE FROM clinical_notes WHERE id = ?").run(copia);
-
-    // Retificação por adendo: original intocado, BPA usa o procedimento/CID corrigido.
-    const ruim = await httpJson(`/api/admin/patients/${base.patientId}/notes/${base.noteId}/amendments`, { method: "POST", headers: G, body: JSON.stringify({ reason: "Código errado", content: "Corrige o procedimento", sigtapCode: "123" }) });
-    assert.equal(ruim.json.code, "INVALID_SIGTAP");
-    assert.equal((await httpJson(`/api/admin/patients/${base.patientId}/notes/${base.noteId}/amendments`, { method: "POST", headers: G, body: JSON.stringify({ reason: "CID errado", content: "Corrige o CID", cidCode: "XX" }) })).json.code, "INVALID_CID");
-    const ret = await httpJson(`/api/admin/patients/${base.patientId}/notes/${base.noteId}/amendments`, {
-      method: "POST", headers: G,
-      body: JSON.stringify({ reason: "Procedimento lançado errado", content: "Era consulta em atenção especializada", sigtapCode: "03.01.01.007-2", sigtapLabel: "Consulta médica em atenção especializada" }),
-    });
-    const cidPelaGestao = await httpJson(`/api/admin/patients/${base.patientId}/notes/${base.noteId}/amendments`, { method: "POST", headers: G, body: JSON.stringify({ reason: "CID", content: "Troca o CID", cidCode: "I10" }) });
-    assert.equal(cidPelaGestao.status, 403, "CID é diagnóstico: só o profissional retifica");
-    assert.equal(cidPelaGestao.json.code, "CID_SO_PROFISSIONAL");
+    // 4. Retificação por adendo: o original fica intocado e a correção vai para a trilha.
+    const noteId = noteRes.json.note.id;
+    const antes = db.prepare("SELECT cid_code FROM clinical_notes WHERE id = ?").get(noteId).cid_code;
+    const amend = (body) => httpJson(`${notesPath}/${noteId}/amendments`, { method: "POST", headers: C, body: JSON.stringify(body) });
+    const ret = await amend({ reason: "CID lançado errado", content: "O correto é hipertensão essencial", cidCode: "I10", cidLabel: "Hipertensão essencial (primária)" });
     assert.equal(ret.status, 201, ret.text);
-    const original = db.prepare("SELECT sigtap_code, cid_code FROM clinical_notes WHERE id = ?").get(base.noteId);
-    const retView = await httpJson(`/api/admin/sus/bpa?competencia=${comp}`, { headers: G });
-    const linhaRet = retView.json.rows.find((r) => r.noteId === base.noteId);
-    assert.equal(linhaRet.sigtap, "0301010072", "BPA usa o procedimento retificado");
-    assert.equal(linhaRet.retificado, original.sigtap_code !== "0301010072");
-    assert.equal(db.prepare("SELECT sigtap_code FROM clinical_notes WHERE id = ?").get(base.noteId).sigtap_code, original.sigtap_code, "original não muda");
-    assert.ok(!retView.json.rows.some((r) => r.noteId === ret.json.note?.id || r.noteId === ret.json.id), "o adendo não vira linha própria");
-    const trilha = db.prepare("SELECT meta_json FROM audit_log WHERE action = 'clinical_note.amendment_created' ORDER BY rowid DESC LIMIT 1").get();
-    assert.match(trilha?.meta_json || "", /"sigtapPara":"0301010072"/, "retificação fica na trilha de auditoria");
-    // Regra fixa do procedimento entra em toda linha
-    assert.equal((await httpJson("/api/admin/sus/bpa/regras/0301010072", { method: "PUT", headers: G, body: JSON.stringify({ carater: "9" }) })).status, 400);
-    assert.equal((await httpJson("/api/admin/sus/bpa/regras/0301010072", { method: "PUT", headers: G, body: JSON.stringify({ servico: "135" }) })).status, 400, "serviço sem classificação");
-    const ruleSaved = await httpJson("/api/admin/sus/bpa/regras/0301010072", { method: "PUT", headers: G, body: JSON.stringify({ carater: "1", servico: "135", classificacao: "001" }) });
-    assert.equal(ruleSaved.status, 200, ruleSaved.text);
-    const withRule = await httpJson(`/api/admin/sus/export/bpa-i?competencia=${comp}`, { headers: G });
-    const ruleLine = withRule.json.txt.split("\r\n").find((row) => row.startsWith("03") && row.slice(49, 59) === "0301010072");
-    assert.equal(ruleLine.slice(94, 96), "01", "caráter vem da regra");
-    assert.equal(ruleLine.slice(159, 165), "135001", "serviço e classificação vêm da regra");
-    // Tirar do lote e voltar
-    const someReady = view.json.rows.find((row) => row.status === "pronto");
-    assert.equal((await httpJson(`/api/admin/sus/bpa/fora/${someReady.noteId}`, { method: "POST", headers: G, body: JSON.stringify({ reason: "Paciente particular" }) })).status, 200);
-    const afterOut = await httpJson(`/api/admin/sus/bpa?competencia=${comp}`, { headers: G });
-    assert.equal(afterOut.json.rows.find((row) => row.noteId === someReady.noteId).status, "fora");
-    assert.equal(afterOut.json.summary.ready, view.json.summary.ready - 1);
-    assert.equal((await httpJson(`/api/admin/sus/bpa/fora/${someReady.noteId}`, { method: "DELETE", headers: G })).status, 200);
-    // Gera, guarda e baixa o arquivo exatamente igual (bytes Latin-1)
-    const gen = await httpJson("/api/admin/sus/bpa/remessas", { method: "POST", headers: G, body: JSON.stringify({ competencia: comp }) });
-    assert.equal(gen.status, 201, gen.text);
-    assert.equal(gen.json.remessa.versao, 1);
-    assert.equal(gen.json.remessa.recordCount, view.json.summary.ready);
-    const fileRes = await fetch(`${BASE}/api/admin/sus/bpa/remessas/${gen.json.remessa.id}/arquivo`, { headers: G });
-    assert.equal(fileRes.status, 200);
-    assert.match(fileRes.headers.get("content-type") || "", /iso-8859-1/);
-    const fileBytes = Buffer.from(await fileRes.arrayBuffer());
-    assert.equal(crypto.createHash("sha256").update(fileBytes).digest("hex"), gen.json.remessa.sha256);
-    const fileLines = fileBytes.toString("latin1").split("\r\n");
-    assert.equal(fileLines[0].length, 130);
-    assert.ok(fileLines.slice(1, -1).every((row) => row.length === 350));
-    assert.equal(fileLines.at(-1), "", "termina com CRLF");
-    const otherClinicFile = await httpJson(`/api/admin/sus/bpa/remessas/${gen.json.remessa.id}/arquivo`, { headers: { ...G, "X-Clinic-Id": clinicB.id } });
-    assert.ok([403, 404].includes(otherClinicFile.status), "remessa de outra clínica não abre");
-    assert.equal((await httpJson(`/api/admin/sus/bpa/remessas/${gen.json.remessa.id}/enviada`, { method: "POST", headers: G })).status, 200);
-    assert.equal((await httpJson(`/api/admin/sus/bpa/remessas/${gen.json.remessa.id}/enviada`, { method: "POST", headers: G })).status, 404, "não marca duas vezes");
-    const sentView = await httpJson(`/api/admin/sus/bpa?competencia=${comp}`, { headers: G });
-    assert.equal(sentView.json.status.sent, true);
-    assert.equal(sentView.json.status.newSinceLatest, 0);
-    assert.equal(sentView.json.remessas[0].versao, 1);
-    // Por prefeitura: qual está aberta, nome do arquivo e mapeamento dos campos (como no bpa_automatico).
-    assert.equal(view.json.prefeitura.id, prefId);
-    assert.equal(view.json.prefeitura.destinoNome, "SECRETARIA MUNICIPAL DE SAUDE", "destino já vem pré-configurado");
-    assert.ok(view.json.prefeituras.some((p) => p.id === prefId && p.atendimentos >= 2));
-    assert.match(gen.json.remessa.fileName, /MONTES-CLAROS\.txt$/);
-    assert.ok(view.json.campos.some((c) => c.key === "carater_atendimento"));
-    const prefPath = `/api/admin/sus/bpa/prefeituras/${prefId}`;
-    assert.equal((await httpJson(prefPath, { method: "PUT", headers: rec, body: JSON.stringify({}) })).status, 403, "recepção não mexe no mapeamento");
-    assert.equal((await httpJson(prefPath, { method: "PUT", headers: G, body: JSON.stringify({ mapeamento: { cns: { origem: "fixo", valor: "1" } } }) })).status, 400, "CNS não aceita valor fixo");
-    assert.equal((await httpJson(prefPath, { method: "PUT", headers: G, body: JSON.stringify({ mapeamento: { nome: { origem: "vazio" } } }) })).status, 400, "nome não fica vazio");
-    assert.equal((await httpJson(prefPath, { method: "PUT", headers: G, body: JSON.stringify({ destinoNome: "Secretaria Municipal de Saúde de Montes Claros" }) })).status, 400, "destino com mais de 40 letras");
-    const mapSaved = await httpJson(prefPath, { method: "PUT", headers: G, body: JSON.stringify({ destinoNome: "Secretaria de Saúde de Montes Claros", mapeamento: { carater_atendimento: { origem: "fixo", valor: "02" } } }) });
-    assert.equal(mapSaved.status, 200, mapSaved.text);
-    assert.equal(mapSaved.json.prefeitura.destinoNome, "SECRETARIA DE SAUDE DE MONTES CLAROS", "sem acento, como no BPA Magnético");
-    const gen2 = await httpJson("/api/admin/sus/bpa/remessas", { method: "POST", headers: G, body: JSON.stringify({ competencia: comp, contrato: prefId }) });
-    assert.equal(gen2.status, 201, gen2.text);
-    assert.equal(gen2.json.remessa.versao, 2);
-    const file2 = Buffer.from(await (await fetch(`${BASE}/api/admin/sus/bpa/remessas/${gen2.json.remessa.id}/arquivo`, { headers: G })).arrayBuffer()).toString("latin1").split("\r\n");
-    assert.ok(file2[0].includes("SECRETARIA DE SAUDE DE MONTES CLAROS"), "destino da prefeitura no cabeçalho");
-    const mapLine = file2.find((row) => row.startsWith("03") && row.slice(49, 59) === "0301010072");
-    assert.equal(mapLine.slice(94, 96), "02", "valor fixo do mapeamento vale sobre a regra do procedimento");
-    // Atendimento particular (paciente sem prefeitura) não entra no arquivo da prefeitura.
-    const outroPac = await httpJson("/api/admin/patients", { method: "POST", headers: G, body: JSON.stringify({ name: "Paciente Particular BPA", phone: "11912340999", cns: "700001234560008", sex: "F", birthDate: "1990-01-01" }) });
-    assert.equal(outroPac.status, 201, outroPac.text);
-    await httpJson(`/api/admin/patients/${outroPac.json.patient.id}/notes`, { method: "POST", headers: C, body: JSON.stringify({ professionalId: profRow.id, content: "Particular", sigtapCode: "0301010072", encounterAt, encounterModality: "presencial" }) });
-    const viewPart = await httpJson(`/api/admin/sus/bpa?competencia=${comp}&contrato=${prefId}`, { headers: G });
-    assert.ok(!viewPart.json.rows.some((r) => r.patientName === "Paciente Particular BPA"));
-    assert.ok(viewPart.json.semPrefeitura >= 1, "mostra quantos ficaram sem prefeitura");
+    assert.equal(db.prepare("SELECT cid_code FROM clinical_notes WHERE id = ?").get(noteId).cid_code, antes, "original não muda");
 
-    // 5. FHIR/RNDS saiu do Pulso: a rota não existe mais.
-    assert.equal((await httpJson(`/api/admin/sus/export/fhir/${patId}`, { headers: G })).status, 404);
-
-    // 6. Auditoria das exportações
-    const acoesSus = db
-      .prepare("SELECT action FROM audit_log WHERE action IN ('sus.export.bpa_i', 'sus.professional.cns_updated')")
-      .all()
-      .map((r) => r.action);
-    assert.ok(acoesSus.includes("sus.export.bpa_i"), "auditoria sem sus.export.bpa_i");
-    assert.ok(acoesSus.includes("sus.professional.cns_updated"), "auditoria sem atualização do CNS profissional");
+    // 5. Nada do SUS responde mais.
+    for (const p of ["/api/admin/sus/status", "/api/admin/sus/bpa", "/api/admin/sus/search?q=consulta", `/api/admin/sus/export/fhir/${patId}`]) {
+      assert.equal((await httpJson(p, { headers: G })).status, 404, p);
+    }
+    const tabelas = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND (name LIKE 'sus%' OR name LIKE 'bpa%' OR name LIKE 'sigtap%')").all();
+    assert.deepEqual(tabelas, [], "banco novo nasce sem tabela do SUS");
   });
 
   await test("Fase 3 — Escopo de visibilidade profissional (own) + break-glass auditado", async () => {
@@ -4475,17 +4146,16 @@ try {
     assert.ok(sealC1.json.document.verifyCode.startsWith("PLS-"));
   });
 
-  await test("Bloco 6 (P2 Demográfico APS/SUS): endereço estruturado, raça/cor, nacionalidade, responsável legal integrados a Receita Controlada e BPA-I", async () => {
+  await test("Bloco 6 (P2 Demográfico): endereço estruturado, raça/cor, nacionalidade, responsável legal integrados à Receita Controlada", async () => {
     const H = { "Content-Type": "application/json", Cookie: adminCookie };
     const created = await httpJson("/api/admin/patients", {
       method: "POST",
       headers: H,
       body: JSON.stringify({
-        name: "Paciente Demografico SUS",
+        name: "Paciente Demografico",
         phone: "11966554433",
         email: "Paciente.Exemplo@example.test",
         cpf: "39053344705",
-        cns: "898001160660761",
         sex: "F",
         birthDate: "1992-05-14",
         motherName: "Ana Demografica",
@@ -4499,7 +4169,6 @@ try {
           complement: "Cj 42",
           neighborhood: "Bela Vista",
           city: "São Paulo",
-          cityIbge: "3550308",
           state: "sp",
         },
         emergencyContact: {
@@ -4516,7 +4185,6 @@ try {
     assert.equal(created.json.patient.nationality, "010");
     assert.equal(created.json.patient.address.cep, "01310100");
     assert.equal(created.json.patient.address.state, "SP");
-    assert.equal(created.json.patient.address.cityIbge, "3550308");
     assert.ok(created.json.patient.addressLine.includes("Av. Paulista, 1578"), "addressLine formatado");
     assert.equal(created.json.patient.emergencyContact.isLegalGuardian, true);
 
@@ -4532,7 +4200,6 @@ try {
           number: "1578",
           neighborhood: "Bela Vista",
           city: "São Paulo",
-          cityIbge: "3550308",
           state: "SP",
         },
       }),
@@ -4546,8 +4213,8 @@ try {
     assert.equal(detail.json.patient.raceColor, "03");
     assert.equal(detail.json.patient.emergencyContact.name, "Ana Demografica");
 
-    // Busca profissional com CBO válido para garantir elegibilidade no BPA-I
-    const profRow = db.prepare("SELECT id FROM professionals WHERE id = ? AND clinic_id = ? AND cbo_code != '' AND cns != '' LIMIT 1").get(clinicalProfessionalId, clinicA.id);
+    // Busca profissional com CBO válido 
+    const profRow = db.prepare("SELECT id FROM professionals WHERE id = ? AND clinic_id = ? AND cbo_code != '' LIMIT 1").get(clinicalProfessionalId, clinicA.id);
     const profWithCbo = profRow;
 
     // Receita Controlada C1 sem body.patientAddress deve herdar endereço do cadastro do paciente
@@ -4559,7 +4226,6 @@ try {
         type: "prescription",
         professionalId: profWithCbo?.id || undefined,
         status: "signed",
-        sigtapCode: "0301010072",
         cidCode: "F32",
         encounterAt: "2026-06-10T09:15:00-03:00",
         encounterModality: "presencial",
@@ -4585,20 +4251,6 @@ try {
     assert.equal(rxNote.json.regulatory.primaryType, "controle_especial_c1");
     assert.ok(!rxNote.json.regulatory.missingFields.includes("patientAddress"), "endereço do cadastro deve suprir obrigatoriedade C1");
 
-    // BPA-I deve levar município IBGE 6 dígitos (355030) e raça/cor (03)
-    const bpa = await httpJson("/api/admin/sus/export/bpa-i?competencia=202606", { headers: H });
-    assert.equal(bpa.status, 200, bpa.text);
-    const patLine = bpa.json.txt.split(/\r?\n/).find((l) => l.toUpperCase().includes("PACIENTE DEMOGRAFICO SUS"));
-    assert.ok(patLine, `linha BPA-I do paciente encontrada. Registros: ${bpa.json.txt.split(/\r?\n/).map((line) => line.slice(0, 180)).join(" | ")}`);
-    assert.equal(patLine.slice(74, 81), "F355030", "IBGE de residência com 6 dígitos");
-    assert.equal(patLine.slice(85, 88), "034", "idade calculada na data do atendimento");
-    assert.equal(patLine.slice(142, 159), "1992051403    010", "nascimento, raça/cor e nacionalidade");
-    assert.equal(patLine.slice(177, 202), " ".repeat(14) + "01310100   ", "CEP na posição 192, CNPJ da OPM e tipo de logradouro em branco");
-    assert.equal(patLine.slice(202, 232).trimEnd(), "Av. Paulista");
-    assert.equal(patLine.slice(242, 247).trimEnd(), "1578");
-    assert.equal(patLine.slice(247, 277).trimEnd(), "Bela Vista");
-    assert.equal(patLine.slice(277, 288), "11966554433");
-    assert.equal(patLine.slice(288, 328).trimEnd(), "paciente.exemplo@example.test");
   });
 
   await test("Segurança/token da API: só pelo cabeçalho, não entra no painel e tentativas erradas em sequência são limitadas (429)", async () => {
@@ -4622,7 +4274,6 @@ try {
 } finally {
   server.close();
   try { db.close(); } catch {}
-  try { closeSusDatabase(); } catch {}
   for (const suffix of ["", "-wal", "-shm"]) {
     try { fs.unlinkSync(tmpDb + suffix); } catch {}
   }

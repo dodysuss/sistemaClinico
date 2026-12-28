@@ -1,7 +1,7 @@
 /* ==========================================================================
    Primeiro acesso, no visual das novidades: caixa centralizada com um palco
    azul em cima que mostra ao vivo o que a pessoa preenche (página da clínica,
-   semana, equipe, serviços, arquivos do BPA, Pix). Tudo no eixo, sem card
+   semana, equipe, serviços, Pix). Tudo no eixo, sem card
    genérico nem borda colorida.
    ========================================================================== */
 .pa {
@@ -130,7 +130,6 @@
 .pa-agendar li em { font-style: normal; font-size: 10.5px; font-weight: 800; padding: 2px 7px; border-radius: 999px; background: #e3f7ee; color: #0f9d63; }
 .pa-agendar li small { font-size: 11.5px; color: #5b6578; font-variant-numeric: tabular-nums; }
 
-/* Arte: arquivos do BPA por prefeitura */
 .pa-arte:has(.pa-arquivos) { grid-auto-flow: row; }
 .pa-arquivos { display: grid; gap: 8px; width: min(380px, 92%); }
 .pa-arquivo { display: flex; align-items: center; gap: 12px; padding: 11px 14px; border-radius: 14px; background: #fff; color: #0f172a; box-shadow: 0 18px 30px -20px rgba(5, 20, 80, 0.8); animation: nv-sobe 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
@@ -161,11 +160,8 @@
 .pa-pessoa-topo .input { text-align: center; font-weight: 600; }
 .pa-pessoa .dp { margin-top: 0; }
 
-/* Serviços com SIGTAP */
+/* Serviços */
 .pa-servico { width: 100%; display: grid; gap: 8px; }
-.pa-servico.is-sus { padding: 12px; border-radius: 18px; background: var(--rebaixo); }
-.pa-sigtap { display: grid; gap: 6px; text-align: center; }
-.pa-sigtap > span { font-size: 12px; font-weight: 600; color: var(--tinta-2); }
 .pa-linha.is-pref { grid-template-columns: 1fr 36px; }
 
 /* Pronto: o que ainda falta */
@@ -304,7 +300,6 @@
 .pa-pessoa .field > .input, .pa-pessoa .field > .select, .pa-pessoa .field > .cbo-pick { width: 100%; }
 .pa-pessoa .input, .pa-pessoa .select { text-align: center; text-align-last: center; }
 .pa-pessoa .cbo-pick-btn { justify-content: center; gap: 8px; }
-.pa-pessoa .dp-bpa { justify-content: center; text-align: center; }
 @media (max-width: 640px) {
   .pa-caixa.is-oi .nv-capa-fotos { transform: scale(0.8); }
 }

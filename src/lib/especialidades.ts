@@ -21,7 +21,7 @@ export const SPECIALTIES: Record<SpecialtyKey, SpecialtyMeta> = {
     cboDefault: "2251-25",
     council: "CRM",
     usesBodyMap: true,
-    description: "Prontuário SOAP com mapa corporal 3D, CID-10 e SIGTAP.",
+    description: "Prontuário SOAP com mapa corporal 3D, e CID-10.",
     soapLabels: {
       s: "S · Subjetivo (queixa e história)",
       o: "O · Objetivo (exame físico)",
@@ -103,6 +103,7 @@ export function detectSpecialtyKey(
   if (cbo.startsWith("2232")) return "odontologia";
   if (cbo.startsWith("2236")) return "fisioterapia";
   if (cbo === "225120") return "cardiologia";
+  if (cbo.startsWith("2234")) return "geral";
   const haystack = `${professionalRole || ""} ${clinicSpecialty || ""}`
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")

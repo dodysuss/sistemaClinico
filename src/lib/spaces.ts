@@ -1,7 +1,7 @@
 import { readVerComo } from "./ver-como";
 import type { AdminSection } from "./router";
 
-/** Acessos por equipe (lotacoes no espirito do PEC). O espaco escolhido so muda o menu. */
+/** Acessos por equipe. O espaco escolhido so muda o menu. */
 export type Access = "recepcao" | "enfermagem" | "profissional" | "gestao";
 
 export interface SpaceDef {
@@ -51,8 +51,6 @@ export const SPACES: Record<Access, SpaceDef> = {
       "pacientes",
       "conversas",
       "radar",
-      "sus",
-      "bpa",
       "financeiro",
       "servicos",
       "contratos",
