@@ -2470,7 +2470,7 @@ export const api = {
     listar: (patientId: string) => request<{ mapas: MapaInjetaveis[] }>("/api/admin/injetaveis", { query: { patientId } }),
     criar: (body: MapaInput & { patientId: string; appointmentId?: string }) => request<{ mapa: MapaInjetaveis }>("/api/admin/injetaveis", { method: "POST", body }),
     salvar: (id: string, body: MapaInput & { appointmentId?: string }) => request<{ mapa: MapaInjetaveis }>(`/api/admin/injetaveis/${encodeURIComponent(id)}`, { method: "PUT", body }),
-    aplicar: (id: string) => request<{ mapa: MapaInjetaveis }>(`/api/admin/injetaveis/${encodeURIComponent(id)}/aplicar`, { method: "POST", body: {} }),
+    aplicar: (id: string, confirmarEstoque = false) => request<{ mapa: MapaInjetaveis }>(`/api/admin/injetaveis/${encodeURIComponent(id)}/aplicar`, { method: "POST", body: { confirmarEstoque } }),
     apagar: (id: string) => request<{ ok: boolean }>(`/api/admin/injetaveis/${encodeURIComponent(id)}`, { method: "DELETE" }),
   },
 
@@ -2494,6 +2494,20 @@ export const api = {
       request<{ payload: string; qrDataUrl: string; amountCents: number }>(`/api/admin/planos/vendas/${encodeURIComponent(vendaId)}/parcelas/${encodeURIComponent(txId)}/pix`, { method: "POST", body: {} }),
     recebido: (vendaId: string, txId: string, method: string) =>
       request<{ venda: PlanoVendido }>(`/api/admin/planos/vendas/${encodeURIComponent(vendaId)}/parcelas/${encodeURIComponent(txId)}/recebido`, { method: "POST", body: { method } }),
+  },
+
+  /* ---------- ESTOQUE ---------- */
+  estoque: {
+    ver: () => request<EstoqueEstado>("/api/admin/estoque"),
+    movimentos: (query: { produtoId?: string; loteId?: string }) => request<{ movimentos: EstoqueMovimento[] }>("/api/admin/estoque/movimentos", { query }),
+    criarProduto: (body: EstoqueProdutoInput) => request<EstoqueEstado>("/api/admin/estoque/produtos", { method: "POST", body }),
+    salvarProduto: (id: string, body: EstoqueProdutoInput) => request<EstoqueEstado>(`/api/admin/estoque/produtos/${encodeURIComponent(id)}`, { method: "PUT", body }),
+    criarFornecedor: (body: Omit<EstoqueFornecedor, "id">) => request<EstoqueEstado>("/api/admin/estoque/fornecedores", { method: "POST", body }),
+    salvarFornecedor: (id: string, body: Omit<EstoqueFornecedor, "id">) => request<EstoqueEstado>(`/api/admin/estoque/fornecedores/${encodeURIComponent(id)}`, { method: "PUT", body }),
+    entrada: (body: { produtoId: string; embalagens: string; lote: string; validade: string; fornecedorId?: string; totalCents?: number; pagamento?: { pago: boolean; method: string; vence: string } }) => request<EstoqueEstado>("/api/admin/estoque/entradas", { method: "POST", body }),
+    saida: (body: { loteId: string; kind: "uso" | "perda"; qty: string; note: string }) => request<EstoqueEstado>("/api/admin/estoque/saidas", { method: "POST", body }),
+    contar: (body: { loteId: string; contado: string; note: string }) => request<EstoqueEstado>("/api/admin/estoque/contagens", { method: "POST", body }),
+    desfazer: (id: string) => request<EstoqueEstado>(`/api/admin/estoque/movimentos/${encodeURIComponent(id)}/desfazer`, { method: "POST", body: {} }),
   },
 
   /* ---------- CAIXA ---------- */
@@ -2597,6 +2611,62 @@ export interface PontoInjetavel {
   lote: string;
   validade: string;
   nota: string;
+  /** Lote do estoque: aplicar o mapa dá baixa nele. */
+  loteId?: string;
+}
+export interface EstoqueLote {
+  id: string;
+  lote: string;
+  validade: string;
+  situacao: "ok" | "vencendo" | "vencido";
+  saldo: number;
+  fornecedor: string;
+  valorCents?: number;
+}
+export interface EstoqueProduto {
+  id: string;
+  name: string;
+  brand: string;
+  tipo: PontoTipo | "";
+  unit: PontoUnidade;
+  packName: string;
+  packSize: number;
+  minimo: number;
+  active: boolean;
+  saldo: number;
+  baixo: boolean;
+  lotes: EstoqueLote[];
+  valorCents?: number;
+}
+export type EstoqueProdutoInput = Pick<EstoqueProduto, "name" | "brand" | "tipo" | "unit" | "packName" | "active"> & { packSize: string; minimo: string };
+export interface EstoqueFornecedor {
+  id: string;
+  name: string;
+  active: boolean;
+  doc?: string;
+  phone?: string;
+  email?: string;
+  note?: string;
+}
+export interface EstoqueEstado {
+  produtos: EstoqueProduto[];
+  fornecedores: EstoqueFornecedor[];
+  valorCents?: number;
+}
+export interface EstoqueMovimento {
+  id: string;
+  kind: "entrada" | "uso" | "perda" | "contagem" | "aplicacao";
+  qty: number;
+  unit: string;
+  produto: string;
+  lote: string;
+  note: string;
+  por: string;
+  em: string;
+  desfeito: boolean;
+  paciente?: string;
+  podeDesfazer?: boolean;
+  custoCents?: number;
 }
 export interface MapaInput {
   area: "facial" | "corporal";

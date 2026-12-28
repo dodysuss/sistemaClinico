@@ -57,6 +57,7 @@ const AdminAgency = lazy(() =>
 const AdminModelos = lazy(() => import("./pages/AdminModelos").then((m) => ({ default: m.AdminModelos })));
 const AdminPlanos = lazy(() => import("./pages/AdminPlanos").then((m) => ({ default: m.AdminPlanos })));
 const AdminCaixa = lazy(() => import("./pages/AdminCaixa").then((m) => ({ default: m.AdminCaixa })));
+const AdminEstoque = lazy(() => import("./pages/AdminEstoque").then((m) => ({ default: m.AdminEstoque })));
 const AdminVouchers = lazy(() => import("./pages/AdminVouchers").then((m) => ({ default: m.AdminVouchers })));
 const AdminAutomacoes = lazy(() => import("./pages/AdminAutomacoes").then((m) => ({ default: m.AdminAutomacoes })));
 const MeuPerfil = lazy(() => import("./pages/MeuPerfil").then((m) => ({ default: m.MeuPerfil })));
@@ -550,6 +551,7 @@ export const App: React.FC = () => {
           {route.section === "modelos" && <AdminModelos />}
           {route.section === "planos" && <AdminPlanos context={adminCtx} accesses={accesses} />}
           {route.section === "vouchers" && <AdminVouchers context={adminCtx} accesses={accesses} />}
+          {route.section === "estoque" && <AdminEstoque key={adminCtx.clinic?.id} accesses={accesses} />}
           {route.section === "caixa" && <AdminCaixa clinicId={adminCtx.clinic?.id} abrir={route.id} />}
           {route.section === "automacoes" && <AdminAutomacoes />}
           {route.section === "perfil" && <MeuPerfil theme={theme} onToggleTheme={toggleTheme} onSaved={refreshActive} />}

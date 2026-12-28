@@ -5,7 +5,8 @@
 import express from "express";
 import { createActiveClinicMiddleware, createRequireAuth } from "./auth.mjs";
 import { makeId, safeJsonParse } from "./db.mjs";
-import { agoraIso, atendimentoDe, autorDe, comErro, falha, limpo, pacienteDe } from "./rotas-util.mjs";
+import { baixarMapa, completarComEstoque } from "./estoque.mjs";
+import { agoraIso, atendimentoDe, autorDe, comErro, falha, limpo, pacienteDe, transacao } from "./rotas-util.mjs";
 import { audit } from "./security.mjs";
 
 const AREAS = new Set(["facial", "corporal"]);
@@ -65,6 +66,7 @@ function limparPontos(raw) {
       lote: limpo(p.lote, 60),
       validade: /^\d{4}-(0[1-9]|1[0-2])$/.test(String(p.validade || "")) ? p.validade : "",
       nota: limpo(p.nota, 300),
+      ...(p.loteId ? { loteId: limpo(p.loteId, 80) } : {}),
     };
   });
 }
@@ -131,7 +133,7 @@ export function createInjetaveisRouter(db) {
     const p = pacienteDe(db, req, b.patientId);
     const a = atendimentoDe(db, req, b.appointmentId, p.id);
     if (!AREAS.has(b.area)) throw falha(400, "Escolha rosto ou corpo.", "INVALID_AREA");
-    const pontos = limparPontos(b.pontos);
+    const pontos = completarComEstoque(db, req.clinic.id, limparPontos(b.pontos));
     if (!pontos.length) throw falha(400, "Marque ao menos um ponto.", "EMPTY_MAP");
     const id = makeId("inj");
     const agora = agoraIso();
@@ -147,7 +149,7 @@ export function createInjetaveisRouter(db) {
     const r = mapaDe(req);
     exigePlanejado(r);
     const b = req.body || {};
-    const pontos = limparPontos(b.pontos);
+    const pontos = completarComEstoque(db, req.clinic.id, limparPontos(b.pontos));
     if (!pontos.length) throw falha(400, "Marque ao menos um ponto.", "EMPTY_MAP");
     const a = b.appointmentId === undefined ? { id: r.appointment_id } : atendimentoDe(db, req, b.appointmentId, r.patient_id);
     db.prepare("UPDATE injectable_maps SET title = ?, notes = ?, points_json = ?, appointment_id = ?, updated_at = ? WHERE id = ?")
@@ -164,11 +166,15 @@ export function createInjetaveisRouter(db) {
     if (falta >= 0) throw falha(400, `Falta o produto ou a dose no ponto ${falta + 1} (${pontos[falta].label}).`, "INCOMPLETE_POINT");
     const prof = req.professionalId ? db.prepare("SELECT name, registry FROM professionals WHERE id = ? AND clinic_id = ?").get(req.professionalId, req.clinic.id) : null;
     const agora = agoraIso();
-    const { changes } = db
-      .prepare("UPDATE injectable_maps SET status = 'aplicado', applied_at = ?, applied_by = ?, applied_registry = ?, updated_at = ? WHERE id = ? AND status = 'planejado'")
-      .run(agora, prof?.name || autorDe(req), prof?.registry || "", agora, r.id);
-    if (!changes) exigePlanejado({ status: "aplicado" });
-    audit(db, req, "injectable.applied", { meta: { mapaId: r.id, patientId: r.patient_id, pontos: pontos.length } });
+    let baixas = 0;
+    transacao(db, () => {
+      const { changes } = db
+        .prepare("UPDATE injectable_maps SET status = 'aplicado', applied_at = ?, applied_by = ?, applied_registry = ?, updated_at = ? WHERE id = ? AND status = 'planejado'")
+        .run(agora, prof?.name || autorDe(req), prof?.registry || "", agora, r.id);
+      if (!changes) exigePlanejado({ status: "aplicado" });
+      baixas = baixarMapa(db, req, r, pontos, req.body?.confirmarEstoque === true);
+    });
+    audit(db, req, "injectable.applied", { meta: { mapaId: r.id, patientId: r.patient_id, pontos: pontos.length, baixas } });
     res.json({ mapa: formatar(mapaDe(req)) });
   }));
 

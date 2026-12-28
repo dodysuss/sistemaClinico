@@ -1,12 +1,13 @@
 import React, { Suspense, lazy, useCallback, useEffect, useState } from "react";
 import { Check, Copy, Loader2, Pencil, Plus, Save, Trash2 } from "lucide-react";
-import { api, type MapaInjetaveis, type PontoInjetavel } from "../../lib/api";
+import { ApiError, api, type EstoqueProduto, type MapaInjetaveis, type PontoInjetavel } from "../../lib/api";
 import { PLANOS_APLICACAO, PONTO_TIPOS, REGIOES, dataHora, doseTexto, erroTexto, numeroBr, pontoTipo } from "../../lib/estetica";
+import "../../styles/estoque.css";
 import type { NovoPonto } from "../Mapa3D";
 
 const Mapa3D = lazy(() => import("../Mapa3D"));
 
-type Padrao = Pick<PontoInjetavel, "tipo" | "produto" | "dose" | "unidade" | "plano" | "lote" | "validade">;
+type Padrao = Pick<PontoInjetavel, "tipo" | "produto" | "dose" | "unidade" | "plano" | "lote" | "validade" | "loteId">;
 const PADRAO: Padrao = { tipo: "toxina", produto: "", dose: null, unidade: "U", plano: "", lote: "", validade: "" };
 interface Rascunho {
   id: string | null;
@@ -70,23 +71,46 @@ const Dose: React.FC<{ id: string; valor: number | null; onChange: (n: number | 
   );
 };
 
-const CamposPonto: React.FC<{ v: Padrao; onChange: (v: Partial<Padrao>) => void; prefixo: string }> = ({ v, onChange, prefixo }) => (
+const mesBr = (v: string) => v.split("-").reverse().join("/");
+/** Lotes que podem ir para o mapa: injetáveis com saldo (e o que já está escolhido, mesmo sem saldo). */
+const lotesDe = (estoque: EstoqueProduto[], atual?: string) =>
+  estoque.flatMap((p) => (p.tipo && p.active ? p.lotes.filter((l) => l.saldo > 0 || l.id === atual).map((l) => ({ p, l })) : []));
+
+const CamposPonto: React.FC<{ v: Padrao; onChange: (v: Partial<Padrao>) => void; prefixo: string; estoque: EstoqueProduto[] }> = ({ v, onChange, prefixo, estoque }) => {
+  const lotes = lotesDe(estoque, v.loteId);
+  const doEstoque = Boolean(v.loteId);
+  const escolher = (id: string) => {
+    const x = lotes.find((y) => y.l.id === id);
+    if (!x) return onChange({ loteId: undefined, lote: "", validade: "" });
+    onChange({ loteId: id, tipo: x.p.tipo || v.tipo, produto: [x.p.name, x.p.brand].filter(Boolean).join(" · "), unidade: x.p.unit, lote: x.l.lote, validade: x.l.validade });
+  };
+  return (
   <div className="es-campos es-ponto-campos">
+    {(lotes.length > 0 || doEstoque) && (
+      <div className="es-campo inj-estoque">
+        <label className="field-label" htmlFor={`${prefixo}-est`}>Do estoque</label>
+        <select id={`${prefixo}-est`} className="select" value={v.loteId || ""} onChange={(e) => escolher(e.target.value)}>
+          <option value="">Digitar à mão (não dá baixa)</option>
+          {doEstoque && !lotes.some((x) => x.l.id === v.loteId) && <option value={v.loteId}>{v.produto} · lote {v.lote}</option>}
+          {lotes.map(({ p, l }) => <option key={l.id} value={l.id}>{p.name} · lote {l.lote} · {numeroBr(l.saldo)} {p.unit} · {l.situacao === "vencido" ? "VENCIDO" : `val. ${mesBr(l.validade)}`}</option>)}
+        </select>
+      </div>
+    )}
     <div className="es-campo">
       <label className="field-label" htmlFor={`${prefixo}-tipo`}>Tipo</label>
-      <select id={`${prefixo}-tipo`} className="select" value={v.tipo} onChange={(e) => { const t = pontoTipo(e.target.value as Padrao["tipo"]); onChange({ tipo: t.id, unidade: t.unidade }); }}>
+      <select id={`${prefixo}-tipo`} className="select" disabled={doEstoque} value={v.tipo} onChange={(e) => { const t = pontoTipo(e.target.value as Padrao["tipo"]); onChange({ tipo: t.id, unidade: t.unidade }); }}>
         {PONTO_TIPOS.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
       </select>
     </div>
     <div className="es-campo">
       <label className="field-label" htmlFor={`${prefixo}-prod`}>Produto</label>
-      <input id={`${prefixo}-prod`} className="input" maxLength={120} value={v.produto} onChange={(e) => onChange({ produto: e.target.value })} placeholder="Marca" />
+      <input id={`${prefixo}-prod`} className="input" disabled={doEstoque} maxLength={120} value={v.produto} onChange={(e) => onChange({ produto: e.target.value })} placeholder="Marca" />
     </div>
     <div className="es-campo es-dose">
       <label className="field-label" htmlFor={`${prefixo}-dose`}>Quantidade</label>
       <div>
         <Dose id={`${prefixo}-dose`} valor={v.dose} onChange={(dose) => onChange({ dose })} />
-        <select className="select" aria-label="Unidade" value={v.unidade} onChange={(e) => onChange({ unidade: e.target.value as Padrao["unidade"] })}>
+        <select className="select" aria-label="Unidade" disabled={doEstoque} value={v.unidade} onChange={(e) => onChange({ unidade: e.target.value as Padrao["unidade"] })}>
           {["U", "mL", "mg", "un"].map((u) => <option key={u}>{u}</option>)}
         </select>
       </div>
@@ -100,14 +124,15 @@ const CamposPonto: React.FC<{ v: Padrao; onChange: (v: Partial<Padrao>) => void;
     </div>
     <div className="es-campo">
       <label className="field-label" htmlFor={`${prefixo}-lote`}>Lote</label>
-      <input id={`${prefixo}-lote`} className="input mono" maxLength={60} value={v.lote} onChange={(e) => onChange({ lote: e.target.value })} />
+      <input id={`${prefixo}-lote`} className="input mono" disabled={doEstoque} maxLength={60} value={v.lote} onChange={(e) => onChange({ lote: e.target.value })} />
     </div>
     <div className="es-campo">
       <label className="field-label" htmlFor={`${prefixo}-val`}>Validade</label>
-      <input id={`${prefixo}-val`} className="input" type="month" value={v.validade} onChange={(e) => onChange({ validade: e.target.value })} />
+      <input id={`${prefixo}-val`} className="input" disabled={doEstoque} type="month" value={v.validade} onChange={(e) => onChange({ validade: e.target.value })} />
     </div>
   </div>
-);
+  );
+};
 
 const TabelaPontos: React.FC<{ pontos: PontoInjetavel[]; sel?: number | null; onSel?: (i: number) => void; onDel?: (i: number) => void }> = ({ pontos, sel = null, onSel, onDel }) => (
   <ol className="es-pontos">
@@ -136,6 +161,10 @@ export const InjetaveisPanel: React.FC<{ patientId: string; appointmentId?: stri
   const [busy, setBusy] = useState("");
   const [err, setErr] = useState("");
   const [sujo, setSujo] = useState(false);
+  const [estoque, setEstoque] = useState<EstoqueProduto[]>([]);
+  // Sem estoque carregado, o mapa continua funcionando com o produto digitado à mão.
+  const loadEstoque = useCallback(() => api.estoque.ver().then((e) => setEstoque(e.produtos), () => undefined), []);
+  useEffect(() => void loadEstoque(), [loadEstoque]);
 
   const load = useCallback(async () => {
     try {
@@ -200,7 +229,15 @@ export const InjetaveisPanel: React.FC<{ patientId: string; appointmentId?: stri
       // Se o "aplicar" falhar, o próximo clique continua neste mesmo mapa em vez de criar outro.
       setR((v) => (v ? { ...v, id: mapa.id } : v));
       setSujo(false);
-      if (aplicar) await api.injetaveis.aplicar(mapa.id);
+      if (!aplicar) return;
+      try {
+        await api.injetaveis.aplicar(mapa.id);
+      } catch (e) {
+        if (!(e instanceof ApiError) || e.code !== "STOCK_CONFIRM") throw e;
+        if (!window.confirm(`Confira o estoque:\n\n${e.message}\n\nRegistrar a aplicação mesmo assim?`)) throw new Error("Aplicação não registrada. O planejamento ficou salvo.");
+        await api.injetaveis.aplicar(mapa.id, true);
+      }
+      void loadEstoque();
     });
     if (ok) setR(null);
   };
@@ -274,7 +311,7 @@ export const InjetaveisPanel: React.FC<{ patientId: string; appointmentId?: stri
                   <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSel(null)}>Pronto</button>
                 </div>
                 {/* O que muda aqui também vale para os próximos pontos. */}
-                <CamposPonto prefixo="pt" v={ponto} onChange={(x) => { mudaPonto(sel, x); setPadrao((p) => ({ ...p, ...x })); }} />
+                <CamposPonto prefixo="pt" estoque={estoque} v={ponto} onChange={(x) => { mudaPonto(sel, x); setPadrao((p) => ({ ...p, ...x })); }} />
                 <div className="es-campo">
                   <label className="field-label" htmlFor="pt-nota">Observação do ponto</label>
                   <input id="pt-nota" className="input" maxLength={300} value={ponto.nota} onChange={(e) => mudaPonto(sel, { nota: e.target.value })} />
@@ -284,7 +321,7 @@ export const InjetaveisPanel: React.FC<{ patientId: string; appointmentId?: stri
             ) : (
               <div className="es-caixa">
                 <strong>Próximos pontos</strong>
-                <CamposPonto prefixo="pd" v={padrao} onChange={(x) => setPadrao((p) => ({ ...p, ...x }))} />
+                <CamposPonto prefixo="pd" estoque={estoque} v={padrao} onChange={(x) => setPadrao((p) => ({ ...p, ...x }))} />
               </div>
             )}
 
@@ -337,7 +374,7 @@ export const InjetaveisPanel: React.FC<{ patientId: string; appointmentId?: stri
                     <button type="button" className="btn btn-ghost btn-sm" onClick={() => abrir({ id: m.id, area: m.area, title: m.title, notes: m.notes, pontos: m.pontos })}><Pencil size={14} /> Editar ou aplicar</button>
                   )}
                   {/* Lote e validade mudam de um atendimento para o outro: não vêm na cópia. */}
-                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => abrir({ id: null, area: m.area, title: m.title, notes: "", pontos: m.pontos.map((p) => ({ ...p, lote: "", validade: "" })) })}><Copy size={14} /> Repetir</button>
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => abrir({ id: null, area: m.area, title: m.title, notes: "", pontos: m.pontos.map((p) => ({ ...p, lote: "", validade: "", loteId: undefined })) })}><Copy size={14} /> Repetir</button>
                   {m.status === "planejado" && (
                     <button type="button" className="btn btn-ghost btn-sm" disabled={busy === m.id} onClick={() => { if (window.confirm("Apagar este planejamento?")) void fazer(m.id, () => api.injetaveis.apagar(m.id)); }}><Trash2 size={14} /> Apagar</button>
                   )}

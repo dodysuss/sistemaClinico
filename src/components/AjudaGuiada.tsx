@@ -25,6 +25,10 @@ const PASSOS: Partial<Record<AdminSection, Passo[]>> = {
     { alvo: "fin-periodo", titulo: "Hoje, semana ou mês", texto: "Veja quanto entrou, quanto saiu e quanto sobrou no período, e os serviços que mais venderam." },
     { alvo: "fin-lancar", titulo: "Contas a pagar e a receber", texto: "Lance com a situação Pendente e a data de vencimento. Quando pagar ou receber, marque no extrato." },
   ],
+  estoque: [
+    { alvo: "estoque-filtros", titulo: "O que precisa de atenção", texto: "Acabando chegou no mínimo que você definiu. Vencendo são os lotes com até 60 dias de validade." },
+    { alvo: "estoque-lista", titulo: "Produtos e lotes", texto: "Toque em um produto para ver os lotes e dar saída. Ao aplicar um injetável no mapa do paciente, a baixa é automática." },
+  ],
   pacientes: [{ alvo: ".pulso-main input", titulo: "Ache o paciente", texto: "Busque pelo nome ou telefone. Na ficha estão o cadastro, os atendimentos, os planos, os pagamentos e o botão do WhatsApp." }],
   atendimentos: [{ titulo: "O dia da clínica", texto: "Marque quem chegou, comece o atendimento e receba o pagamento. A lista se atualiza sozinha." }],
 };

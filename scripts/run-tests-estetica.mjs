@@ -147,6 +147,89 @@ try {
     assert.equal((await dono("DELETE", `/injetaveis/${m.id}`)).code, "MAP_APPLIED");
   });
 
+  await test("Estoque: cadastro, entrada com despesa, saldo por lote, saída, contagem e desfazer", async () => {
+    const f = (await dono("POST", "/estoque/fornecedores", { name: "Fornecedor Teste", phone: "11 90000-0000" })).json;
+    const cad = { name: "Toxina Estoque", brand: "Marca T", tipo: "toxina", unit: "U", packName: "frasco", packSize: 100, minimo: 100 };
+    assert.equal((await rec("POST", "/estoque/produtos", cad)).status, 403);
+    assert.equal((await med("POST", "/estoque/entradas", {})).status, 403);
+    const produtoId = (await dono("POST", "/estoque/produtos", cad)).json.id;
+    assert.equal((await dono("POST", "/estoque/produtos", { ...cad, name: "TOXINA ESTOQUE" })).code, "PRODUCT_EXISTS");
+    const ent = { produtoId, embalagens: 2, lote: "L1", validade: `${Number(hoje.slice(0, 4)) + 2}-05`, fornecedorId: f.id };
+    assert.equal((await dono("POST", "/estoque/entradas", { ...ent, lote: "" })).code, "LOT_REQUIRED");
+    assert.equal((await dono("POST", "/estoque/entradas", { ...ent, embalagens: 0 })).code, "INVALID_QTY");
+    assert.equal((await rec("POST", "/estoque/entradas", { ...ent, totalCents: 100 })).status, 403);
+    const e1 = await dono("POST", "/estoque/entradas", { ...ent, totalCents: 150000, pagamento: { pago: false, vence: addDaysToDateStr(hoje, 10), method: "pix" } });
+    assert.equal(e1.status, 201, JSON.stringify(e1.json));
+    const ver = async (quem = dono) => (await quem("GET", "/estoque")).json.produtos.find((p) => p.id === produtoId);
+    let p = await ver();
+    assert.deepEqual([p.saldo, p.baixo, p.valorCents, p.lotes[0].lote], [200, false, 150000, "L1"]);
+    const tx = db.prepare("SELECT * FROM transactions WHERE category = 'estoque' ORDER BY rowid DESC").get();
+    assert.deepEqual([tx.type, tx.status, tx.amount_cents], ["expense", "pending", 150000]);
+    // Quem não é da gestão vê o saldo, sem custo nem contato do fornecedor.
+    for (const quem of [rec, med]) {
+      const r = await quem("GET", "/estoque");
+      assert.equal(r.json.produtos.find((x) => x.id === produtoId).saldo, 200);
+      assert.ok(!/Cents|phone/.test(r.buf.toString()));
+    }
+    const loteId = p.lotes[0].id;
+    assert.equal((await med("POST", "/estoque/saidas", { loteId, kind: "perda", qty: 10 })).code, "NOTE_REQUIRED");
+    assert.equal((await med("POST", "/estoque/saidas", { loteId, kind: "uso", qty: 201 })).code, "INSUFFICIENT_STOCK");
+    assert.equal((await med("POST", "/estoque/saidas", { loteId, kind: "perda", qty: "100,5", note: "Frasco quebrou" })).status, 201);
+    p = await ver();
+    assert.deepEqual([p.saldo, p.baixo, p.valorCents], [99.5, true, 74625]);
+    assert.equal((await rec("POST", "/estoque/contagens", { loteId, contado: 90, note: "x" })).status, 403);
+    assert.equal((await dono("POST", "/estoque/contagens", { loteId, contado: 90 })).code, "NOTE_REQUIRED");
+    assert.equal((await dono("POST", "/estoque/contagens", { loteId, contado: 90, note: "Conferência" })).status, 201);
+    assert.equal((await ver()).saldo, 90);
+    const movs = async () => (await dono("GET", `/estoque/movimentos?loteId=${loteId}`)).json.movimentos;
+    const desfaz = (id) => dono("POST", `/estoque/movimentos/${id}/desfazer`);
+    let m = await movs();
+    assert.deepEqual(m.map((x) => x.kind), ["contagem", "perda", "entrada"]);
+    assert.equal((await desfaz(m[2].id)).code, "LOT_IN_USE");
+    await desfaz(m[0].id);
+    await desfaz(m[1].id);
+    assert.equal((await ver()).saldo, 200);
+    assert.equal((await desfaz(m[2].id)).status, 200);
+    assert.equal((await ver()).saldo, 0);
+    assert.equal(db.prepare("SELECT status FROM transactions WHERE id = ?").get(tx.id).status, "cancelled");
+    assert.equal((await dono("PUT", `/estoque/produtos/${produtoId}`, { ...cad, unit: "mL" })).code, "UNIT_IN_USE");
+  });
+
+  await test("Injetáveis dão baixa no lote; vencido ou sem saldo pede confirmação; lote de outra clínica não entra", async () => {
+    const pid = await paciente("Baixa Teste");
+    const produtoId = (await dono("POST", "/estoque/produtos", { name: "Toxina Baixa", tipo: "toxina", unit: "U", packSize: 50 })).json.id;
+    const entra = async (lote, validade) => (await dono("POST", "/estoque/entradas", { produtoId, embalagens: 1, lote, validade })).json.produtos.find((p) => p.id === produtoId).lotes.find((l) => l.lote === lote).id;
+    const bom = await entra("BOM", `${Number(hoje.slice(0, 4)) + 1}-12`);
+    const velho = await entra("VELHO", "2020-01");
+    const ponto = (loteId, dose) => ({ x: 0.1, y: 1.6, z: 0.08, region: "frontal", label: "Testa", tipo: "fios", unidade: "mL", produto: "digitado", lote: "digitado", dose, loteId });
+    const criar = (pontos) => med("POST", "/injetaveis", { patientId: pid, area: "facial", pontos });
+    const saldo = async () => Object.fromEntries((await dono("GET", "/estoque")).json.produtos.find((p) => p.id === produtoId).lotes.map((l) => [l.lote, l.saldo]));
+    const m = (await criar([ponto(bom, "2,5"), ponto(bom, 4)])).json.mapa;
+    assert.deepEqual([m.pontos[0].produto, m.pontos[0].lote, m.pontos[0].unidade, m.pontos[0].tipo], ["Toxina Baixa", "BOM", "U", "toxina"], "vale o cadastro, não o digitado");
+    assert.equal((await saldo()).BOM, 50, "planejar não dá baixa");
+    assert.equal((await med("POST", `/injetaveis/${m.id}/aplicar`)).status, 200);
+    assert.equal((await saldo()).BOM, 43.5);
+    assert.equal((await med("POST", `/injetaveis/${m.id}/aplicar`)).code, "MAP_APPLIED");
+    assert.equal((await saldo()).BOM, 43.5, "não baixa duas vezes");
+
+    const n = (await criar([ponto(bom, 44), ponto(velho, 1)])).json.mapa;
+    const r = await med("POST", `/injetaveis/${n.id}/aplicar`);
+    assert.equal(r.code, "STOCK_CONFIRM");
+    assert.match(r.json.error, /43,5 U[\s\S]*validade já passou/);
+    assert.equal(db.prepare("SELECT status FROM injectable_maps WHERE id = ?").get(n.id).status, "planejado", "sem confirmar, nada muda");
+    assert.equal((await med("POST", `/injetaveis/${n.id}/aplicar`, { confirmarEstoque: true })).status, 200);
+    assert.deepEqual(await saldo(), { VELHO: 49, BOM: -0.5 });
+
+    const mv = (await dono("GET", `/estoque/movimentos?loteId=${bom}`)).json.movimentos;
+    assert.equal(mv[0].paciente, "Baixa Teste");
+    assert.equal((await dono("POST", `/estoque/movimentos/${mv[0].id}/desfazer`)).code, "MAP_APPLIED");
+    assert.ok(!(await rec("GET", `/estoque/movimentos?loteId=${bom}`)).buf.toString().includes("Baixa Teste"));
+    const outra = db.prepare("SELECT id FROM clinics WHERE id != ? LIMIT 1").get(C).id;
+    db.prepare("UPDATE stock_lots SET clinic_id = ? WHERE id = ?").run(outra, velho);
+    assert.equal((await criar([ponto(velho, 1)])).code, "INVALID_LOT");
+    db.prepare("UPDATE stock_lots SET clinic_id = ? WHERE id = ?").run(C, velho);
+  });
+
   let plano;
   await test("Planos: venda parcelada, sessões contadas, atendimento coberto não é cobrado de novo, desfazer devolve", async () => {
     const corpo = { name: "Pele em dia", items: [{ serviceId: servico.id, sessions: 2 }], priceCents: 100000, validityDays: 180, maxInstallments: 3 };

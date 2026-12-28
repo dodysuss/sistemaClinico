@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   Activity,
   Banknote,
+  Boxes,
   Building2,
   CalendarClock,
   ChevronDown,
@@ -193,6 +194,13 @@ const ALL_NAV_ITEMS: NavDef[] = [
     shortDesc: "Desconto, procedimento e vale-presente",
     group: "faturamento",
     icon: Ticket,
+  },
+  {
+    id: "estoque",
+    label: "Estoque",
+    shortDesc: "Produtos, lotes, validade e fornecedores",
+    group: "operacao",
+    icon: Boxes,
   },
   {
     id: "modelos",
