@@ -349,6 +349,82 @@ try {
     }
   });
 
+  await test("Caixa: abre, conta só dinheiro na gaveta, lança, desfaz e fecha com motivo se não bater", async () => {
+    assert.equal((await med("GET", "/caixa")).status, 403);
+    assert.equal((await rec("POST", "/caixa/movimentos", { kind: "entrada", amountCents: 100, description: "x" })).code, "CASH_CLOSED");
+    assert.equal((await rec("POST", "/caixa/abrir", { openingCents: "abc" })).status, 400);
+    const ab = await rec("POST", "/caixa/abrir", { openingCents: 10000 });
+    assert.equal(ab.status, 201, JSON.stringify(ab.json));
+    assert.equal(ab.json.caixa.gavetaCents, 10000);
+    assert.equal((await dono("POST", "/caixa/abrir", { openingCents: 0 })).code, "CASH_ALREADY_OPEN");
+
+    // Atendimento pago aparece sozinho; Pix não entra na gaveta.
+    const p = await paciente("Carla Caixa");
+    for (const [method, amountCents] of [["dinheiro", 20000], ["pix", 5000]]) {
+      const r = await rec("POST", `/dia/${atendimento(p)}/pagamento`, { method, amountCents });
+      assert.equal(r.status, 201, JSON.stringify(r.json));
+    }
+    const lanca = (kind, amountCents, extra = {}) => rec("POST", "/caixa/movimentos", { kind, amountCents, description: "Teste", ...extra });
+    assert.equal((await lanca("sangria", 9999999)).code, "INSUFFICIENT_CASH");
+    assert.equal((await lanca("sangria", 0)).code, "INVALID_AMOUNT");
+    assert.equal((await lanca("roubo", 100)).code, "INVALID_KIND");
+    await lanca("sangria", 5000);
+    await lanca("reforco", 1000);
+    await lanca("despesa", 3000);
+    await lanca("despesa", 700, { method: "pix" });
+    let cx = (await lanca("entrada", 2500)).json.caixa;
+    assert.equal(cx.gavetaCents, 10000 + 20000 - 5000 + 1000 - 3000 + 2500);
+    assert.equal(cx.entradasCents, 27500);
+    assert.equal(cx.despesaCents, 3700);
+
+    const avulsa = cx.itens.find((i) => i.kind === "entrada" && i.moveId);
+    cx = (await rec("POST", `/caixa/movimentos/${avulsa.moveId}/desfazer`)).json.caixa;
+    assert.equal(cx.gavetaCents, 23000);
+    assert.equal(db.prepare("SELECT status FROM transactions WHERE id = ?").get(avulsa.id).status, "cancelled");
+    assert.equal((await rec("POST", `/caixa/movimentos/${avulsa.moveId}/desfazer`)).status, 404);
+
+    // Despesa que a gestão lança no Financeiro não aparece para a recepção.
+    await dono("POST", "/finance/transactions", { type: "expense", description: "Despesa da gestão", amountCents: 4000, method: "dinheiro", status: "paid" });
+    const visto = await rec("GET", "/caixa");
+    assert.equal(visto.json.caixa.gavetaCents, 23000);
+    assert.ok(!visto.buf.toString().includes("Despesa da gestão"));
+
+    assert.equal((await rec("POST", "/caixa/fechar", { countedCents: 22000 })).code, "NOTE_REQUIRED");
+    const f = await rec("POST", "/caixa/fechar", { countedCents: 22000, note: "Troco errado" });
+    assert.equal(f.json.fechamento.diferencaCents, -1000);
+    assert.equal(f.json.caixa, null);
+    assert.equal(f.json.ultimoContadoCents, 22000);
+    assert.deepEqual(f.json.historico, [], "conferência antiga é da gestão");
+    assert.equal((await dono("GET", "/caixa")).json.historico[0].note, "Troco errado");
+    assert.equal((await rec("POST", "/caixa/abrir", { openingCents: 0 })).json.caixa.entradasCents, 0, "caixa novo começa do zero");
+  });
+
+  await test("Financeiro por período: bruto, despesas, líquido e serviços; só a gestão", async () => {
+    const url = `/finance/periodo?de=${hoje}&ate=${hoje}`;
+    const r = (await dono("GET", url)).json;
+    const total = (tipo) => db.prepare("SELECT amount_cents AS v, paid_at FROM transactions WHERE clinic_id = ? AND type = ? AND status = 'paid'").all(C, tipo).filter((t) => t.paid_at && toSaoPauloIso(t.paid_at).slice(0, 10) === hoje).reduce((s, t) => s + t.v, 0);
+    assert.equal(r.receitaCents, total("income"));
+    assert.equal(r.despesaCents, total("expense"));
+    assert.equal(r.resultadoCents, r.receitaCents - r.despesaCents);
+    assert.ok(r.servicos.find((s) => s.id === servico.id).cents >= 25000);
+    assert.equal((await rec("GET", url)).status, 403);
+    assert.equal((await dono("GET", `/finance/periodo?de=${hoje}&ate=2020-01-01`)).status, 400);
+  });
+
+  await test("Agenda: expediente por dia, pontos na faixa de dias e horários livres sugeridos", async () => {
+    let dia = addDaysToDateStr(hoje, 30);
+    while (new Date(`${dia}T12:00:00Z`).getUTCDay() !== 3) dia = addDaysToDateStr(dia, 1);
+    const antes = (await rec("GET", `/appointments/livres?date=${dia}&professionalId=${prof}&durationMin=30`)).json.horarios;
+    assert.ok(antes.includes("10:00") && !antes.includes("12:00"), antes.join());
+    const r = await rec("POST", "/appointments", { professionalId: prof, date: dia, time: "10:00", durationMin: 30, serviceId: servico.id, patientName: "Livia Livre", patientPhone: "11900007777", status: "confirmed" });
+    assert.equal(r.status, 201, JSON.stringify(r.json));
+    assert.equal(r.json.appointment.status, "confirmed");
+    assert.ok(!(await rec("GET", `/appointments/livres?date=${dia}&professionalId=${prof}&durationMin=30`)).json.horarios.includes("10:00"));
+    assert.equal((await rec("GET", `/appointments/dias?from=${dia}&to=${dia}&professionalId=${prof}`)).json.dias[dia].n, 1);
+    assert.deepEqual((await rec("GET", `/appointments?date=${dia}`)).json.expediente[dia][prof], { inicio: 480, fim: 1140, almoco: [720, 780] });
+    assert.equal((await rec("GET", "/appointments/dias?from=x&to=y")).status, 400);
+  });
+
   await test("LGPD: a exportação leva tudo e apagar limpa só quem nunca foi atendido", async () => {
     const pid = db.prepare("SELECT id FROM patients WHERE name = 'Paula Plano'").get().id;
     const ex = (await dono("GET", `/patients/${pid}/export`)).json;

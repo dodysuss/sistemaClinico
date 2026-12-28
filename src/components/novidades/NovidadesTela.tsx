@@ -125,7 +125,7 @@ export const NovidadesTela: React.FC<{
   }, []);
 
   if (!p) return null;
-  const titulo = p.arte === "abertura" && primeiroNome ? `${primeiroNome}, o Pulso agora é da estética` : p.titulo;
+  const titulo = p.id === "abertura" && primeiroNome ? `${primeiroNome}, o Pulso agora é da estética` : p.titulo;
   const vistos = passos.filter((x) => x.arte !== "abertura" && x.arte !== "final").map((x) => ({ arte: x.arte, titulo: x.titulo }));
 
   let arte: React.ReactNode = null;

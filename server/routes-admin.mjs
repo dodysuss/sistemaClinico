@@ -16,6 +16,8 @@ import {
 import { generatePixQr } from "./pix.mjs";
 import {
   addDaysToDateStr,
+  computeAvailableSlots,
+  getDayRule,
   getSaoPauloTodayDateStr,
   toSaoPauloIso,
 } from "./routes-public.mjs";
@@ -1236,13 +1238,55 @@ export function createAdminRouter(db, { aoApagarPaciente } = {}) {
       ).length,
     };
 
+    // Expediente de cada profissional por dia: a agenda usa para mostrar os horários livres.
+    const expediente = {};
+    const [de, ate] = [fromParam.slice(0, 10), toParam.slice(0, 10)];
+    if (/^\d{4}-\d{2}-\d{2}$/.test(de) && /^\d{4}-\d{2}-\d{2}$/.test(ate)) {
+      const daEquipe = db.prepare("SELECT * FROM professionals WHERE clinic_id = ? AND active = 1").all(clinic.id).filter((p) => !restrictedProf || p.id === req.professionalId);
+      for (let d = de, n = 0; d <= ate && n < 45; d = addDaysToDateStr(d, 1), n += 1) {
+        expediente[d] = {};
+        for (const p of daEquipe) {
+          const r = getDayRule(p, clinic, d);
+          if (r) expediente[d][p.id] = { inicio: r.startMin, fim: r.endMin, almoco: r.hasLunch ? [r.lunchStartMin, r.lunchEndMin] : null };
+        }
+      }
+    }
+
     return res.json({
       range: { from: fromParam, to: toParam },
       counts,
+      expediente,
       appointments,
       professionals,
       services,
     });
+  });
+
+  /** Quantos horários marcados tem cada dia (pontos na faixa de dias da agenda). */
+  router.get("/appointments/dias", (req, res) => {
+    const ehDia = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ""));
+    const { from, to } = req.query;
+    if (!ehDia(from) || !ehDia(to) || from > to || addDaysToDateStr(from, 120) < to) return res.status(400).json({ error: "Período inválido.", code: "INVALID_RANGE" });
+    const prof = isRestrictedToOwnProfessional(req) ? req.professionalId : String(req.query.professionalId || "");
+    const rows = db
+      .prepare(`
+        SELECT substr(starts_at, 1, 10) AS dia, COUNT(*) AS n, SUM(CASE WHEN status = 'scheduled' THEN 1 ELSE 0 END) AS sem_confirmar
+        FROM appointments
+        WHERE clinic_id = ? AND starts_at >= ? AND starts_at <= ? AND kind != 'block' AND status NOT IN ('cancelled', 'blocked') ${prof ? "AND professional_id = ?" : ""}
+        GROUP BY 1
+      `)
+      .all(req.clinic.id, `${from}T00:00:00`, `${to}T23:59:59`, ...(prof ? [prof] : []));
+    return res.json({ dias: Object.fromEntries(rows.map((r) => [r.dia, { n: r.n, semConfirmar: r.sem_confirmar }])) });
+  });
+
+  /** Horários livres de um profissional no dia, para sugerir no agendamento. */
+  router.get("/appointments/livres", (req, res) => {
+    const date = String(req.query.date || "");
+    const professionalId = String(req.query.professionalId || "");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !professionalId) return res.status(400).json({ error: "Escolha o dia e o profissional.", code: "INVALID_RANGE" });
+    if (isRestrictedToOwnProfessional(req) && professionalId !== req.professionalId) return res.status(403).json({ error: "Esta agenda não é sua.", code: "ROLE_FORBIDDEN" });
+    const { slots } = computeAvailableSlots(db, req.clinic, { date, professionalId, durationMin: Number(req.query.durationMin) || 45 });
+    return res.json({ horarios: slots.map((s) => s.time) });
   });
 
   /**

@@ -21,6 +21,9 @@ import "./styles/servicos.css";
 import "./styles/assinar.css";
 import "./styles/estetica.css";
 import { App } from "./App";
+import { prepararPwa } from "./lib/pwa";
+
+prepararPwa();
 
 const rootEl = document.getElementById("root");
 if (rootEl) {

@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { FinancePainelView } from "../components/FinancePainel";
+import { FinancePeriodo } from "../components/FinancePeriodo";
+import "../styles/caixa.css";
 import { Paginacao, usePaginacao } from "../components/Paginacao";
 import { PixDaClinica } from "../components/PixDaClinica";
 import { GastosIaCard } from "../components/GastosIaCard";
@@ -69,6 +71,7 @@ export const AdminFinance: React.FC<{
   const [txDesc, setTxDesc] = useState("");
   const [txAmount, setTxAmount] = useState("");
   const [txMethod, setTxMethod] = useState("dinheiro");
+  const [txVence, setTxVence] = useState("");
   const [txStatus, setTxStatus] = useState<"paid" | "pending">("paid");
 
   // Gerador Pix EMVCo ao vivo
@@ -148,6 +151,7 @@ export const AdminFinance: React.FC<{
       amountCents,
       method: txMethod,
       status: txStatus,
+      dueDate: txStatus === "pending" && txVence ? txVence : undefined,
       category: txType === "expense" ? "despesa_operacional" : "consulta",
       });
     } catch (err) {
@@ -205,6 +209,7 @@ export const AdminFinance: React.FC<{
         </div>
       </div>
 
+      <FinancePeriodo versao={txs} />
       {painel && <FinancePainelView p={painel} repasseCents={summary?.totalPayoutCents} />}
 
       {notice && (
@@ -220,6 +225,7 @@ export const AdminFinance: React.FC<{
         <div style={{ display: "grid", gap: 14 }}>
           <form
             className="panel inline-form-grid fin-entry"
+            data-ajuda="fin-lancar"
             onSubmit={handleCreateTx}
           >
             <div>
@@ -274,6 +280,12 @@ export const AdminFinance: React.FC<{
                 <option value="pending">Pendente</option>
               </select>
             </div>
+            {txStatus === "pending" && (
+              <div>
+                <label className="field-label" htmlFor="fin-vence">{txType === "expense" ? "Pagar até" : "Receber até"}</label>
+                <input id="fin-vence" type="date" className="input" value={txVence} onChange={(e) => setTxVence(e.target.value)} required />
+              </div>
+            )}
             <button type="submit" className="btn btn-primary">
               <Plus size={15} /> Lançar
             </button>

@@ -16,6 +16,7 @@ import { createAutomacoes } from "./automacoes.mjs";
 import { createFotos } from "./fotos.mjs";
 import { createInjetaveisRouter } from "./injetaveis.mjs";
 import { createModelosRouter } from "./modelos.mjs";
+import { createCaixaRouter } from "./caixa.mjs";
 import { createPlanosRouter } from "./planos.mjs";
 import { createWhatsAppAdminRouter, createWhatsAppWebhookRouter } from "./routes-whatsapp.mjs";
 import { createWhatsAppService } from "./whatsapp.mjs";
@@ -141,6 +142,7 @@ export function createApp({
   app.use("/api/admin", createGestaoRouter(db));
   app.use("/api/admin", createModelosRouter(db));
   app.use("/api/admin", createPlanosRouter(db));
+  app.use("/api/admin", createCaixaRouter(db));
   app.use("/api/admin/midia", createMidiaRouter(db, { midiaDir }));
   app.use("/api/v1", createPublicApiV1Router(db));
 

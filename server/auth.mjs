@@ -349,8 +349,8 @@ export function isAllowedByAccess(req) {
   if (/^\/contracts\/[^/]+$/.test(path) && path !== "/contracts/payers") return R && (m === "GET" || m === "PUT" || m === "DELETE");
   if (/^\/contracts\/[^/]+\/(status|parcelas\/[^/]+\/(pix|recebido))$/.test(path)) return R && m === "POST";
   if (path === "/finance/pix-charge") return R && m === "POST";
-  // Caixa de hoje da recepção (o que ela recebeu, por forma de pagamento).
-  if (path === "/caixa/hoje") return R && m === "GET";
+  // Caixa da recepção: o que entrou hoje, abertura, lançamentos e fechamento.
+  if (/^\/caixa(\/|$)/.test(path)) return R;
   // Preço dos serviços para montar o pacote do contrato (só leitura).
   if (path === "/studio/services") return R && m === "GET";
   // Agenda: lista de convênios ativos para escolher quem paga o atendimento.

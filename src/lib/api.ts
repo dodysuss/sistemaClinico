@@ -1356,7 +1356,58 @@ export interface AppointmentItem {
   whatsappConfirmUrl: string;
 }
 
+/** Expediente por dia e por profissional, em minutos desde a meia-noite. */
+export type Expediente = Record<string, Record<string, { inicio: number; fim: number; almoco: [number, number] | null }>>;
+export interface DiaDaAgenda {
+  n: number;
+  semConfirmar: number;
+}
+
+export type CaixaTipo = "entrada" | "despesa" | "sangria" | "reforco";
+export interface CaixaItem {
+  id: string;
+  /** Só o que foi lançado aqui no caixa pode ser desfeito aqui. */
+  moveId: string | null;
+  kind: CaixaTipo;
+  amountCents: number;
+  method: string;
+  texto: string;
+  detalhe: string;
+  por: string;
+  em: string;
+  hora: string;
+  dia: string;
+}
+export interface CaixaEstado {
+  caixa: null | {
+    id: string;
+    openingCents: number;
+    openedAt: string;
+    openedBy: string;
+    deOutroDia: boolean;
+    entradasCents: number;
+    porForma: Record<string, number>;
+    sangriaCents: number;
+    reforcoCents: number;
+    despesaCents: number;
+    gavetaCents: number;
+    itens: CaixaItem[];
+  };
+  ultimoContadoCents: number | null;
+  historico: Array<{ id: string; openedAt: string; openedBy: string; closedAt: string; closedBy: string; incomeCents: number; expectedCents: number; countedCents: number; note: string }>;
+  fechamento?: { expectedCents: number; countedCents: number; diferencaCents: number; incomeCents: number };
+}
+export interface FinancePeriodo {
+  de: string;
+  ate: string;
+  receitaCents: number;
+  despesaCents: number;
+  resultadoCents: number;
+  servicos: Array<{ id: string; name: string; cents: number; n: number }>;
+}
+
 export interface AppointmentsListResponse {
+  expediente?: Expediente;
   range: { from: string; to: string };
   counts: {
     total: number;
@@ -1754,6 +1805,8 @@ export const api = {
       kind?: string;
       search?: string;
     }) => request<AppointmentsListResponse>("/api/admin/appointments", { query }),
+    agendaDias: (query: { from: string; to: string; professionalId?: string }) => request<{ dias: Record<string, DiaDaAgenda> }>("/api/admin/appointments/dias", { query }),
+    horariosLivres: (query: { date: string; professionalId: string; durationMin: number }) => request<{ horarios: string[] }>("/api/admin/appointments/livres", { query }),
     getAppointment: (id: string) =>
       request<{ appointment: AppointmentItem }>(
         `/api/admin/appointments/${encodeURIComponent(id)}`,
@@ -2234,6 +2287,7 @@ export const api = {
         body,
       }),
 
+    financePeriodo: (query: { de: string; ate: string }) => request<FinancePeriodo>("/api/admin/finance/periodo", { query }),
     financePainel: () => request<FinancePainel>("/api/admin/finance/painel"),
     getFinanceSummary: (query?: { from?: string; to?: string }) =>
       request<Record<string, unknown>>("/api/admin/finance/summary", { query }),
@@ -2438,6 +2492,15 @@ export const api = {
       request<{ payload: string; qrDataUrl: string; amountCents: number }>(`/api/admin/planos/vendas/${encodeURIComponent(vendaId)}/parcelas/${encodeURIComponent(txId)}/pix`, { method: "POST", body: {} }),
     recebido: (vendaId: string, txId: string, method: string) =>
       request<{ venda: PlanoVendido }>(`/api/admin/planos/vendas/${encodeURIComponent(vendaId)}/parcelas/${encodeURIComponent(txId)}/recebido`, { method: "POST", body: { method } }),
+  },
+
+  /* ---------- CAIXA ---------- */
+  caixa: {
+    estado: () => request<CaixaEstado>("/api/admin/caixa"),
+    abrir: (body: { openingCents: number }) => request<CaixaEstado>("/api/admin/caixa/abrir", { method: "POST", body }),
+    lancar: (body: { kind: CaixaTipo; amountCents: number; method?: string; description?: string }) => request<CaixaEstado>("/api/admin/caixa/movimentos", { method: "POST", body }),
+    desfazer: (id: string) => request<CaixaEstado>(`/api/admin/caixa/movimentos/${encodeURIComponent(id)}/desfazer`, { method: "POST", body: {} }),
+    fechar: (body: { countedCents: number; note?: string }) => request<CaixaEstado>("/api/admin/caixa/fechar", { method: "POST", body }),
   },
 
   /* ---------- VOUCHERS ---------- */

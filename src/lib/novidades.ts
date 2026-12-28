@@ -1,7 +1,7 @@
 import type { Access } from "./spaces";
 
 /** Muda a cada versão: quem ainda não viu esta, vê a tela uma vez. */
-export const NOVIDADES_VERSAO = "2026-12-estetica";
+export const NOVIDADES_VERSAO = "2026-12-agenda-caixa";
 export const NOVIDADES_TITULO = "Dezembro de 2026";
 
 export type NovidadeArte = "abertura" | "ficha" | "injetaveis" | "planos" | "mensagens" | "final";
@@ -29,6 +29,24 @@ export const NOVIDADES: Novidade[] = [
     kicker: `Novidades · ${NOVIDADES_TITULO}`,
     titulo: "O Pulso agora é da estética",
     texto: "Anamnese, fotos, injetáveis, planos e vouchers no mesmo lugar. Leva um minuto para ver.",
+  },
+  {
+    id: "agenda",
+    arte: "abertura",
+    para: TODOS,
+    kicker: "Agenda",
+    titulo: "O dia inteiro em uma lista",
+    texto: "Role os dias, veja a hora de agora e os horários livres. No celular, os atalhos ficam embaixo. Dúvida em uma tela? Toque em Ajuda.",
+    acao: { label: "Ver agenda", href: "/admin/agenda" },
+  },
+  {
+    id: "caixa",
+    arte: "abertura",
+    para: ["gestao", "recepcao"],
+    kicker: "Caixa",
+    titulo: "Abra e feche o caixa do dia",
+    texto: "Comece com o troco, lance entradas, despesas e sangrias. No fim, conte a gaveta e o Pulso mostra se bateu.",
+    acao: { label: "Ir para o caixa", href: "/admin/caixa" },
   },
   {
     id: "ficha",

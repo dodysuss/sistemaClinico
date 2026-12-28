@@ -1,4 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
+import { InstalarNoCelular } from "../components/InstalarNoCelular";
+import "../styles/caixa.css";
 import { Camera, CheckCircle2, Copy, KeyRound, Lock, LogOut, Moon, ShieldCheck, Sun } from "lucide-react";
 import { api, type MeuPerfil as Perfil } from "../lib/api";
 import { ClinicIcon, ClinicStat } from "../components/ClinicStat";
@@ -307,6 +309,8 @@ export const MeuPerfil: React.FC<{ theme: "light" | "dark"; onToggleTheme: () =>
           </div>
         )}
       </section>
+
+      <InstalarNoCelular />
 
       {msg && (
         <p className={msg.ok ? "mp2-ok" : "mp2-err"} role="status">

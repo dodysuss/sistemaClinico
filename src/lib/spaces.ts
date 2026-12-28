@@ -19,7 +19,7 @@ export const SPACES: Record<Access, SpaceDef> = {
     label: "Recepção",
     hint: "Agenda, chegada, planos, vouchers e Pix",
     color: "menta",
-    sections: ["atendimentos", "agenda", "conversas", "pacientes", "planos", "vouchers", "contratos", "crm", "perfil"],
+    sections: ["atendimentos", "agenda", "caixa", "conversas", "pacientes", "planos", "vouchers", "contratos", "crm", "perfil"],
     home: "atendimentos",
   },
   enfermagem: {
@@ -52,6 +52,7 @@ export const SPACES: Record<Access, SpaceDef> = {
       "conversas",
       "automacoes",
       "radar",
+      "caixa",
       "financeiro",
       "servicos",
       "planos",

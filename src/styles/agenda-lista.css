@@ -1,0 +1,74 @@
+.ag-segmented .ag-seg-btn { min-height: 0; }
+.ag-filtros-btn { display: none; }
+.ag-week-col-head { flex-wrap: wrap; }
+.ag-week-col-head .ag-mini-badge { white-space: nowrap; }
+
+/* Agenda: faixa de dias, lista do dia e horários sugeridos */
+.agf { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; position: relative; padding: 2px; }
+.agf::-webkit-scrollbar { display: none; }
+.agf-dia { flex: 0 0 54px; min-height: 76px; display: grid; justify-items: center; align-content: center; gap: 1px; padding: 6px 0; border: 1.5px solid var(--linha); border-radius: 16px; background: var(--superficie); color: var(--tinta-1); font: inherit; cursor: pointer; }
+.agf-dia span { font-size: 12px; font-weight: 650; color: var(--tinta-2); }
+.agf-dia strong { font-size: 18px; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.agf-dia small { font-size: 11px; min-height: 13px; line-height: 13px; color: var(--tinta-2); }
+.agf-dia i { width: 6px; height: 6px; border-radius: 50%; }
+.agf-dia i.is-on { background: var(--acao); }
+.agf-dia:hover { background: var(--hover); }
+.agf-dia.is-alerta { border-color: var(--alerta); }
+.agf-dia.is-hoje span, .agf-dia.is-hoje strong, .agf-dia.is-hoje small { color: var(--acao); }
+.agf-dia.is-sel, .agf-dia.is-sel:hover { background: var(--acao); }
+.agf-dia.is-sel:not(.is-alerta) { border-color: var(--acao); }
+.agf-dia.is-sel :is(span, strong, small) { color: #fff; }
+.agf-dia.is-sel i.is-on { background: #fff; }
+
+.agl { padding: 14px; display: grid; gap: 8px; }
+.agl-topo { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; }
+.agl-topo h2 { margin: 0; font-size: 14px; font-weight: 750; color: var(--tinta-1); }
+.agl-card, .agl-livre { width: 100%; min-height: 64px; display: grid; grid-template-columns: 54px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 11px 12px; border-radius: 14px; border: 1px solid var(--linha); background: var(--superficie); color: var(--tinta-1); font: inherit; text-align: left; }
+.agl-card { cursor: pointer; }
+.agl-card:hover { background: var(--hover); }
+.agl-card.is-block { background: var(--rebaixo); }
+.agl-card:is(.is-cancelled, .is-no_show) .agl-corpo > strong { text-decoration: line-through; color: var(--tinta-2); }
+.agl-livre { border-style: dashed; border-color: var(--linha-forte); background: transparent; }
+.agl-hora { display: grid; font-variant-numeric: tabular-nums; }
+.agl-hora strong { font-size: 15px; }
+.agl-hora small, .agl-corpo > span:not(.ag-flag) { font-size: 12.5px; color: var(--tinta-2); }
+.agl-corpo { display: grid; gap: 2px; min-width: 0; justify-items: start; }
+.agl-corpo > strong { font-size: 14.5px; overflow-wrap: anywhere; }
+.agl-livre .agl-corpo > strong { font-weight: 600; color: var(--ok); }
+.agl-agora { display: flex; align-items: center; gap: 10px; color: var(--erro); font-size: 12.5px; font-weight: 750; font-variant-numeric: tabular-nums; }
+.agl-agora::after { content: ""; flex: 1; height: 2px; border-radius: 2px; background: var(--erro); }
+.agl-vazio { margin: 0; padding: 22px 12px; text-align: center; color: var(--tinta-2); }
+
+.ag-month-total { margin: 0; font-size: 13.5px; font-weight: 700; color: var(--tinta-2); }
+.ag-month-cell.is-sel { box-shadow: inset 0 0 0 2px var(--tinta-1); }
+.ag-sugeridos { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; }
+.ag-sugeridos .ag-chip { flex: none; min-height: 40px; }
+
+@media (max-width: 960px) {
+  /* No celular a agenda vem primeiro; a sala de espera fica no fim da tela. */
+  .ag-page { display: flex; flex-direction: column; }
+  .ag-waiting-panel { order: 9; }
+  .ag-toolbar-group { flex-wrap: wrap; width: 100%; }
+  .ag-segmented { flex: 1 1 100%; order: -1; height: 50px !important; }
+  .ag-seg-btn { flex: 1; }
+  .ag-nav-cluster, .ag-date-input { height: 44px !important; flex: 1; }
+  .ag-nav-cluster > * { flex: 1; }
+  .ag-filtros-btn { display: inline-flex; min-height: 44px; width: 100%; }
+  .ag-toolbar:not(.is-aberta) :is(.ag-nav-cluster, .ag-date-input, .ag-search-wrap, .ag-select, .ag-filter-chips) { display: none !important; }
+  /* O botão + da barra de baixo já agenda e bloqueia. */
+  .ag-page:not(.is-consultorio) .ag-header-actions { display: none; }
+}
+@media (max-width: 640px) {
+  .agl { padding: 10px; }
+  .agl-card { grid-template-columns: 50px minmax(0, 1fr) auto; gap: 10px; }
+  .agl-livre .btn { min-height: 44px; }
+  .ag-header-actions > * { min-height: 44px; }
+}
+@media (max-width: 640px) {
+  .ag-month { padding: 12px; }
+  .ag-month-dows, .ag-month-grid { gap: 4px; }
+  .ag-month-dows span { text-align: center; font-size: 11px; }
+  .ag-month-top { flex-direction: column; gap: 3px; }
+  .ag-month-cell { padding: 8px 2px; }
+  .ag-month-bar { display: none; }
+}

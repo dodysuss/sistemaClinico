@@ -161,7 +161,7 @@ function findClinicBySlugOrDefault(db, slug) {
   return db.prepare("SELECT * FROM clinics ORDER BY is_demo DESC, created_at ASC LIMIT 1").get();
 }
 
-function getDayRule(professional, clinic, dateStr) {
+export function getDayRule(professional, clinic, dateStr) {
   const dow = String(getDayOfWeekFromDateStr(dateStr));
   const profSchedule = safeJsonParse(professional.schedule_json, null);
   const clinicHours = safeJsonParse(clinic.opening_hours_json, {});

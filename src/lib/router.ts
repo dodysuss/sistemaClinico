@@ -20,6 +20,7 @@ export type AdminSection =
   | "modelos"
   | "planos"
   | "vouchers"
+  | "caixa"
   | "automacoes"
   | "perfil";
 
@@ -73,6 +74,7 @@ const ADMIN_SECTIONS: Record<string, AdminSection> = {
   pacotes: "planos",
   vouchers: "vouchers",
   cupons: "vouchers",
+  caixa: "caixa",
   automacoes: "automacoes",
   perfil: "perfil",
   "meu-perfil": "perfil",

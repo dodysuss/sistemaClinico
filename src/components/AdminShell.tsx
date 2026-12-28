@@ -1,11 +1,13 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
+  Banknote,
   Building2,
   CalendarClock,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  CircleHelp,
   ExternalLink,
   HeartHandshake,
   Kanban,
@@ -37,6 +39,8 @@ import {
 import { api, type AuthUser, type ClinicBrief } from "../lib/api";
 import { SPACES, type Access } from "../lib/spaces";
 import { adminPathFor, navigate, type AdminSection } from "../lib/router";
+import { AjudaGuiada, primeiraVez } from "./AjudaGuiada";
+import { BarraInferior } from "./BarraInferior";
 import { PulsoLogo } from "./PulsoLogo";
 
 export interface AdminShellBadges {
@@ -57,6 +61,8 @@ interface AdminShellProps {
   space: Access;
   accesses: Access[];
   onSpaceChange: (space: Access) => void;
+  /** Pode abrir a ajuda sozinha na primeira visita (nada por cima do painel). */
+  ajudaSozinha: boolean;
   children: React.ReactNode;
 }
 
@@ -117,6 +123,13 @@ const ALL_NAV_ITEMS: NavDef[] = [
     shortDesc: "Anti-no-show, orçamentos parados e retornos",
     group: "pacientes",
     icon: Radar,
+  },
+  {
+    id: "caixa",
+    label: "Caixa",
+    shortDesc: "Abertura, entradas, saídas e fechamento da gaveta",
+    group: "faturamento",
+    icon: Banknote,
   },
   {
     id: "financeiro",
@@ -221,7 +234,7 @@ const ALL_NAV_ITEMS: NavDef[] = [
 const GROUP_LABELS: Record<NavDef["group"], string> = {
   operacao: "Operação",
   pacientes: "Pacientes",
-  faturamento: "Caixa",
+  faturamento: "Dinheiro",
   crescimento: "Crescimento",
   sistema: "Sistema",
 };
@@ -252,6 +265,7 @@ export const AdminShell: React.FC<AdminShellProps> = ({
   space,
   accesses,
   onSpaceChange,
+  ajudaSozinha,
   children,
 }) => {
   const spaceDef = SPACES[space] || SPACES.gestao;
@@ -270,6 +284,17 @@ export const AdminShell: React.FC<AdminShellProps> = ({
     }
   });
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [ajuda, setAjuda] = useState(false);
+  const fecharAjuda = useCallback(() => setAjuda(false), []);
+  // Primeira visita à agenda ou ao caixa: a ajuda abre sozinha, depois que a tela carregou.
+  useEffect(() => {
+    setAjuda(false);
+    if (!ajudaSozinha) return;
+    const t = window.setTimeout(() => {
+      if (!document.querySelector('[aria-modal="true"]') && primeiraVez(section)) setAjuda(true);
+    }, 1200);
+    return () => window.clearTimeout(t);
+  }, [section, ajudaSozinha]);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState("");
   const [cmdIndex, setCmdIndex] = useState(0);
@@ -516,6 +541,20 @@ export const AdminShell: React.FC<AdminShellProps> = ({
             )}
           </button>
 
+          <button
+            type="button"
+            className="aj-btn"
+            onClick={() => {
+              setMobileOpen(false);
+              setAjuda(true);
+            }}
+            title="Ajuda guiada desta tela"
+            aria-label="Ajuda guiada desta tela"
+          >
+            <CircleHelp size={17} aria-hidden="true" />
+            {!mini && <span>Ajuda guiada</span>}
+          </button>
+
           {accesses.length > 1 && (
             <div className={`px-spaces${mini ? " is-mini" : ""}`} role="radiogroup" aria-label="Espaço de trabalho">
               {accesses.map((a) => {
@@ -556,7 +595,7 @@ export const AdminShell: React.FC<AdminShellProps> = ({
             </div>
           )}
 
-          <nav className="fx-nav" aria-label="Módulos do painel">
+          <nav className="fx-nav" aria-label="Módulos do painel" data-ajuda="menu">
             {groups.map((grp) => (
               <div key={grp} className="fx-nav-group">
                 {!mini && space === "gestao" && <div className="fx-nav-group-label">{GROUP_LABELS[grp]}</div>}
@@ -627,7 +666,7 @@ export const AdminShell: React.FC<AdminShellProps> = ({
       {/* ================= CANVAS PRINCIPAL ================= */}
       <div className="fx-content-col">
         <header className="px-mobile-bar">
-          <button type="button" className="px-icon-btn" onClick={() => setMobileOpen(true)} aria-label="Abrir navegação">
+          <button type="button" className="px-icon-btn" data-ajuda="menu" onClick={() => setMobileOpen(true)} aria-label="Abrir navegação">
             <Menu size={18} strokeWidth={1.9} />
           </button>
           <span className="px-mobile-title">
@@ -636,6 +675,10 @@ export const AdminShell: React.FC<AdminShellProps> = ({
             </span>
             {activeNav.label}
           </span>
+          <button type="button" className="aj-btn is-curto" onClick={() => setAjuda(true)} aria-label="Ajuda guiada desta tela">
+            <CircleHelp size={16} aria-hidden="true" />
+            <span>Ajuda</span>
+          </button>
           <button
             type="button"
             className="px-icon-btn"
@@ -653,6 +696,9 @@ export const AdminShell: React.FC<AdminShellProps> = ({
           <div className="pulso-main-inner fx-main-inner">{children}</div>
         </main>
       </div>
+
+      <BarraInferior space={space} section={section} />
+      {ajuda && <AjudaGuiada key={section} section={section} onFechar={fecharAjuda} />}
 
       {/* ================= COMMAND PALETTE (CTRL+K) ================= */}
       {cmdOpen && (
