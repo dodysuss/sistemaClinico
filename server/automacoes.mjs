@@ -150,9 +150,19 @@ export function createAutomacoes(db, { wa, log = console, pausaMs = 6000 }) {
   const NAO_ENVIADA = `NOT EXISTS (SELECT 1 FROM automation_sends s WHERE s.clinic_id = $c AND s.kind = $k AND s.ref = REF
     AND (s.status != 'falhou' OR s.attempts >= ${MAX_TENTATIVAS} OR s.created_at > $retentar))`;
   const consultar = (sql, ref, params) => db.prepare(sql.replace("NAO_ENVIADA", NAO_ENVIADA.replace("REF", ref))).all(params);
-  const ATENDIMENTO = `SELECT a.id, a.starts_at, a.finished_at, a.confirm_token, a.title, p.id AS patient_id, p.name, p.phone, pr.name AS prof, s.name AS servico, s.return_cycle_days AS ciclo
+  // Visita com vários serviços: uma mensagem só, no primeiro. Repetição: o aviso de agendamento sai uma vez.
+  const PRIMEIRO_DA_VISITA = "NOT EXISTS (SELECT 1 FROM appointments v WHERE v.visit_id = a.visit_id AND v.starts_at < a.starts_at AND v.status NOT IN ('cancelled', 'no_show'))";
+  const PRIMEIRO_DA_SERIE = "NOT EXISTS (SELECT 1 FROM appointments v WHERE v.series_id = a.series_id AND v.starts_at < a.starts_at AND v.status NOT IN ('cancelled', 'no_show'))";
+  const ATENDIMENTO = `SELECT a.id, a.visit_id, a.starts_at, a.finished_at, a.confirm_token, a.title, p.id AS patient_id, p.name, p.phone, pr.name AS prof, s.name AS servico, s.return_cycle_days AS ciclo
     FROM appointments a JOIN patients p ON p.id = a.patient_id LEFT JOIN professionals pr ON pr.id = a.professional_id LEFT JOIN services s ON s.id = a.service_id
     WHERE a.clinic_id = $c AND a.kind != 'block' AND ${PACIENTE_OK}`;
+
+  const servicosDaVisita = (r) => {
+    const proprio = r.servico || r.title || "";
+    if (!r.visit_id) return proprio;
+    const nomes = db.prepare("SELECT COALESCE(s.name, a.title) AS nome FROM appointments a LEFT JOIN services s ON s.id = a.service_id WHERE a.visit_id = ? AND a.status NOT IN ('cancelled', 'no_show') ORDER BY a.starts_at").all(r.visit_id).map((x) => x.nome).filter(Boolean);
+    return nomes.length > 1 ? `${nomes.slice(0, -1).join(", ")} e ${nomes.at(-1)}` : nomes[0] || proprio;
+  };
 
   /** Lista pronta para enviar: [{ kind, ref, patient_id, phone, dados }]. */
   function pendentes(clinic, auto, agora) {
@@ -166,7 +176,7 @@ export function createAutomacoes(db, { wa, log = console, pausaMs = 6000 }) {
       clinica: clinic.name,
       telefone: clinic.phone || "",
       endereco: clinic.address || "",
-      servico: r.servico || r.title || "",
+      servico: servicosDaVisita(r),
       profissional: r.prof || "nossa equipe",
       data: r.starts_at ? dataBr(r.starts_at) : "",
       hora: r.starts_at ? r.starts_at.slice(11, 16) : "",
@@ -175,7 +185,7 @@ export function createAutomacoes(db, { wa, log = console, pausaMs = 6000 }) {
     const item = (r, ref, extra = {}) => ({ kind: auto.kind, ref, patientId: r.patient_id, phone: r.phone, name: r.name, dados: { ...comuns(r), ...extra } });
 
     if (auto.kind === "agendamento") {
-      return consultar(`${ATENDIMENTO} AND a.status IN ('scheduled', 'confirmed') AND a.created_at >= $desde AND a.starts_at > $agora AND NAO_ENVIADA ORDER BY a.created_at`, "a.id", {
+      return consultar(`${ATENDIMENTO} AND a.status IN ('scheduled', 'confirmed') AND a.created_at >= $desde AND a.starts_at > $agora AND ${PRIMEIRO_DA_VISITA} AND ${PRIMEIRO_DA_SERIE} AND NAO_ENVIADA ORDER BY a.created_at`, "a.id", {
         ...base,
         // Servidor parado não acumula: o que tem mais de um dia não sai mais.
         $desde: maior(auto.enabledAt, new Date(t - DIA).toISOString()),
@@ -183,7 +193,7 @@ export function createAutomacoes(db, { wa, log = console, pausaMs = 6000 }) {
       }).map((r) => item(r, r.id));
     }
     if (auto.kind === "confirmacao") {
-      return consultar(`${ATENDIMENTO} AND a.status = 'scheduled' AND a.starts_at > $agora AND a.starts_at <= $ate AND a.created_at < $antes AND NAO_ENVIADA ORDER BY a.starts_at`, "a.id || '@' || a.starts_at", {
+      return consultar(`${ATENDIMENTO} AND a.status = 'scheduled' AND a.starts_at > $agora AND a.starts_at <= $ate AND a.created_at < $antes AND ${PRIMEIRO_DA_VISITA} AND NAO_ENVIADA ORDER BY a.starts_at`, "a.id || '@' || a.starts_at", {
         ...base,
         $agora: sp(t + HORA),
         $ate: sp(t + auto.prazo * HORA),
@@ -201,7 +211,7 @@ export function createAutomacoes(db, { wa, log = console, pausaMs = 6000 }) {
       }).map((r) => item(r, `${r.patient_id}@${ano}`));
     }
     if (auto.kind === "pos") {
-      return consultar(`${ATENDIMENTO} AND a.status = 'completed' AND COALESCE(a.finished_at, a.updated_at) >= $desde AND substr(a.starts_at, 1, 10) <= $ate AND substr(a.starts_at, 1, 10) >= $limite AND NAO_ENVIADA ORDER BY a.starts_at`, "a.id", {
+      return consultar(`${ATENDIMENTO} AND a.status = 'completed' AND COALESCE(a.finished_at, a.updated_at) >= $desde AND substr(a.starts_at, 1, 10) <= $ate AND substr(a.starts_at, 1, 10) >= $limite AND ${PRIMEIRO_DA_VISITA} AND NAO_ENVIADA ORDER BY a.starts_at`, "a.id", {
         ...base,
         $desde: auto.enabledAt,
         $ate: addDaysToDateStr(hoje, -auto.prazo),

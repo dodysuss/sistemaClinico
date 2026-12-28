@@ -39,3 +39,20 @@ export function horariosLivres(dia: string, professionalIds: string[], expedient
   }
   return livres.sort((a, b) => a.inicio - b.inicio);
 }
+
+export type RitmoRepeticao = "semana" | "quinzena" | "mes" | "dias";
+
+/** Datas da repetição, contando a primeira. No fim do mês, o dia 31 vira o último dia do mês. */
+export function datasDaRepeticao(inicio: string, ritmo: RitmoRepeticao, dias: number, vezes: number): string[] {
+  return Array.from({ length: vezes }, (_, i) => {
+    if (ritmo !== "mes") return somaDias(inicio, i * (ritmo === "semana" ? 7 : ritmo === "quinzena" ? 14 : dias));
+    const [a, m, d] = inicio.split("-").map(Number);
+    const ultimo = new Date(Date.UTC(a, m + i, 0)).getUTCDate();
+    return new Date(Date.UTC(a, m - 1 + i, Math.min(d, ultimo), 12)).toISOString().slice(0, 10);
+  });
+}
+
+const SEMANA = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
+/** "ter, 29/12", com o ano quando não é o de hoje. */
+export const diaCurto = (d: string) =>
+  `${SEMANA[new Date(`${d}T12:00:00Z`).getUTCDay()]}, ${d.slice(8, 10)}/${d.slice(5, 7)}${d.slice(0, 4) === String(new Date().getFullYear()) ? "" : `/${d.slice(2, 4)}`}`;

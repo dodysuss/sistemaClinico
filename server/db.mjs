@@ -588,6 +588,11 @@ export function openDatabase(dbPath = process.env.PULSO_DB_PATH || DEFAULT_DB_PA
   ensureColumn(db, "services", "online_professionals_json", "TEXT NOT NULL DEFAULT '[]'");
   ensureColumn(db, "appointments", "room_id", "TEXT DEFAULT NULL");
   ensureColumn(db, "appointments", "equipment_id", "TEXT DEFAULT NULL");
+  // Visita (serviços seguidos) e repetição (ver agenda-serie.mjs).
+  ensureColumn(db, "appointments", "visit_id", "TEXT DEFAULT NULL");
+  ensureColumn(db, "appointments", "series_id", "TEXT DEFAULT NULL");
+  db.exec("CREATE INDEX IF NOT EXISTS idx_appt_visit ON appointments(visit_id) WHERE visit_id IS NOT NULL");
+  db.exec("CREATE INDEX IF NOT EXISTS idx_appt_series ON appointments(series_id) WHERE series_id IS NOT NULL");
   ensureColumn(db, "clinics", "cnes", "TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, "clinics", "cnpj", "TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, "clinics", "professional_scope", "TEXT NOT NULL DEFAULT 'clinic'");

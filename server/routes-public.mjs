@@ -11,6 +11,7 @@ import { generateAppointmentIcs } from "./ics.mjs";
 import { generatePixQr } from "./pix.mjs";
 import { dispatchWebhookEvent } from "./webhooks.mjs";
 import { samePhone } from "./whatsapp.mjs";
+import { restoDaVisita } from "./agenda-serie.mjs";
 import { atendePeloLink, gravarRecursos, ocupacaoDosRecursos, recursoOcupado, recursosDe } from "./recursos.mjs";
 import { describeIcpNotice, verifyDocumentSignature } from "./icp.mjs";
 
@@ -1018,6 +1019,8 @@ export function createPublicRouter(db) {
           triageCompletedAt: row.triage_completed_at,
           confirmToken: row.confirm_token,
           triageToken: row.triage_token,
+          // Os outros serviços da mesma visita. Confirmar e cancelar valem para todos.
+          visita: restoDaVisita(db, row).map((r) => ({ title: r.servico || r.title, startsAt: r.starts_at, durationMin: r.duration_min, professionalName: r.profissional })),
         },
         clinic: {
           id: row.clinic_id,
@@ -1070,6 +1073,8 @@ export function createPublicRouter(db) {
 
     const action = String(req.body?.action || "confirm").trim().toLowerCase();
     const nowIso = new Date().toISOString();
+    // Visita com vários serviços: o paciente responde uma vez e vale para todos.
+    const resto = restoDaVisita(db, row);
 
     if (action === "confirm") {
       if (row.status === "cancelled") {
@@ -1086,6 +1091,7 @@ export function createPublicRouter(db) {
         SET status = ?, confirmed_at = COALESCE(confirmed_at, ?), updated_at = ?
         WHERE id = ?
       `).run(nextStatus, nowIso, nowIso, row.id);
+      for (const r of resto) db.prepare("UPDATE appointments SET status = 'confirmed', confirmed_at = COALESCE(confirmed_at, ?), updated_at = ? WHERE id = ?").run(nowIso, nowIso, r.id);
 
       dispatchWebhookEvent(db, row.clinic_id, "appointment.confirmed", {
         appointment_id: row.id,
@@ -1128,6 +1134,7 @@ export function createPublicRouter(db) {
     }
 
     if (action === "reschedule") {
+      if (resto.length) return res.status(409).json({ error: "Sua visita tem mais de um servico. Fale com a clinica para remarcar.", code: "VISIT_RESCHEDULE" });
       const newStartsAt = String(req.body?.startsAt || "").trim();
       const targetProfId = String(req.body?.professionalId || row.professional_id).trim();
       if (!newStartsAt) {
@@ -1191,13 +1198,16 @@ export function createPublicRouter(db) {
         SET status = 'cancelled', notes = ?, updated_at = ?
         WHERE id = ?
       `).run(nextNotes, nowIso, row.id);
+      for (const r of resto) db.prepare("UPDATE appointments SET status = 'cancelled', notes = CASE WHEN notes = '' THEN ? ELSE notes || char(10) || ? END, updated_at = ? WHERE id = ?").run(noteLine, noteLine, nowIso, r.id);
 
-      dispatchWebhookEvent(db, row.clinic_id, "appointment.cancelled", {
-        appointment_id: row.id,
-        patient_name: row.patient_name,
-        starts_at: row.starts_at,
-        reason,
-      }).catch(() => {});
+      for (const a of [row, ...resto]) {
+        dispatchWebhookEvent(db, row.clinic_id, "appointment.cancelled", {
+          appointment_id: a.id,
+          patient_name: row.patient_name,
+          starts_at: a.starts_at,
+          reason,
+        }).catch(() => {});
+      }
 
       return res.json({
         ok: true,

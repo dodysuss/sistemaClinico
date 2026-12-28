@@ -73,6 +73,7 @@ Quer só dar uma olhada antes? Rode `npm run demo` no lugar de `npm start`, abra
 
 ## Atualizações
 
+- **28/12/2026 · Agenda.** Vários serviços seguidos na mesma visita, **repetição com conferência de cada data** (e outro horário sugerido quando está ocupado), arrastar para remarcar com o mouse e impressão do dia, da semana ou do mês.
 - **28/12/2026 · Serviços.** Cor na agenda, custo, comissão própria, quem atende pelo link, preço escondido, alteração em massa e planilha. **Sala e equipamento “um por vez” só recebem um atendimento por horário**, na agenda e no link.
 - **28/12/2026 · Estoque.** Produtos, fornecedores, lotes com validade, aviso de produto acabando ou vencendo, saída por uso ou perda, contagem e histórico. **Aplicar um injetável no mapa dá baixa no lote escolhido**, e a gestão vê quais pacientes receberam cada lote.
 - **28/12/2026 · Agenda e caixa no celular.** Agenda em **Lista, Dia, Semana e Mês** com faixa de dias, a hora de agora e os **horários livres** prontos para agendar. **Caixa** com abertura, entradas, despesas, sangria, reforço e fechamento conferindo a gaveta. Financeiro por **dia, semana e mês** com os serviços que mais venderam. No celular, **barra de atalhos** e **instalação na tela inicial** (precisa de HTTPS). **Ajuda guiada** em cada tela.

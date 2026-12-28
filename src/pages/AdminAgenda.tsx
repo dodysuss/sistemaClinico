@@ -17,6 +17,7 @@ import {
   Eye,
   Play,
   Plus,
+  Printer,
   QrCode,
   RefreshCw,
   Search,
@@ -41,11 +42,16 @@ import {
   type AppointmentStatus,
   type AppointmentsListResponse,
   type ContractPayer,
+  type GrupoDoHorario,
   type PatientBriefItem,
   type ProfessionalItem,
   type ServiceItem,
 } from "../lib/api";
-import { horariosLivres } from "../lib/agenda";
+import { diaCurto, horaDe, horariosLivres, minutos } from "../lib/agenda";
+import { imprimirAgenda } from "../lib/agenda-impressa";
+import { Janela } from "../components/Janela";
+import { Repeticao, type DataEscolhida } from "../components/agenda/Repeticao";
+import { useArrastar, type Destino } from "../components/agenda/useArrastar";
 import { navigate } from "../lib/router";
 import { FaixaDeDias } from "../components/agenda/FaixaDeDias";
 import { ListaDoDia } from "../components/agenda/ListaDoDia";
@@ -277,7 +283,8 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
-  const [toast, setToast] = useState<{ kind: "ok" | "erro"; text: string } | null>(null);
+  const [toast, setToast] = useState<{ kind: "ok" | "erro"; text: string; desfazer?: () => void } | null>(null);
+  const [impressao, setImpressao] = useState<{ telefone: boolean; observacoes: boolean } | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
   // Gaveta (Novo Encaixe / Bloqueio / Detalhes)
@@ -306,6 +313,12 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
   const [formServiceId, setFormServiceId] = useState<string>("");
   const [formRoomId, setFormRoomId] = useState("");
   const [formEquipId, setFormEquipId] = useState("");
+  /** Serviços seguidos ao primeiro, na mesma visita. */
+  const [formExtras, setFormExtras] = useState<{ key: number; serviceId: string; professionalId: string; durationMin: number; preco: string }[]>([]);
+  /** Datas da repetição; null = só uma vez. */
+  const [formDatas, setFormDatas] = useState<DataEscolhida[] | null>(null);
+  const [formVez, setFormVez] = useState(0);
+  const [grupo, setGrupo] = useState<GrupoDoHorario | null>(null);
   const [formDate, setFormDate] = useState<string>(todayStr);
   const [formTime, setFormTime] = useState<string>("09:00");
   const [formDuration, setFormDuration] = useState<number>(45);
@@ -326,6 +339,8 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
   const [createdResult, setCreatedResult] = useState<{
     appointment: AppointmentItem;
     pix?: { txid: string; payload: string; qrDataUrl: string | null } | null;
+    criados?: number;
+    datas?: number;
   } | null>(null);
 
   // Reagendamento inline na gaveta de detalhes
@@ -343,7 +358,7 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
 
   useEffect(() => {
     if (!toast) return;
-    const t = window.setTimeout(() => setToast(null), 4200);
+    const t = window.setTimeout(() => setToast(null), toast.desfazer ? 12000 : 4200);
     return () => window.clearTimeout(t);
   }, [toast]);
 
@@ -623,6 +638,9 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
     setDrawerMode(mode);
     setActiveAppointment(null);
     setCreatedResult(null);
+    setFormExtras([]);
+    setFormDatas(null);
+    setFormVez((v) => v + 1);
     setFormError("");
     setConflictOffer(false);
 
@@ -672,13 +690,34 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [abrir]);
 
+  const reaisParaCentavos = (v: string) => Math.max(0, Math.round(Number(v.replace(",", ".")) * 100) || 0);
+  const duracaoVisita = formDuration + formExtras.reduce((s, x) => s + x.durationMin, 0);
+  // Mesma pessoa em todos os serviços: a sugestão já procura espaço para a visita inteira.
+  const duracaoSugestao = formExtras.every((x) => x.professionalId === formProfId) ? duracaoVisita : formDuration;
+
+  /** Serviços da visita, na ordem, como o servidor espera. */
+  const servicosDoForm = () => [
+    {
+      professionalId: formProfId,
+      durationMin: Number(formDuration) || (drawerMode === "block" ? 60 : 45),
+      ...(drawerMode === "block" ? {} : { serviceId: formServiceId || undefined, title: formTitle.trim() || undefined, priceCents: reaisParaCentavos(formPriceReais), roomId: formRoomId || null, equipmentId: formEquipId || null }),
+    },
+    ...formExtras.map((x) => ({ professionalId: x.professionalId, serviceId: x.serviceId, durationMin: x.durationMin, priceCents: reaisParaCentavos(x.preco) })),
+  ];
+
+  const adicionarServico = () => {
+    const s = services.find((x) => x.id !== formServiceId && !formExtras.some((y) => y.serviceId === x.id)) || services[0];
+    if (s) setFormExtras((xs) => [...xs, { key: Date.now(), serviceId: s.id, professionalId: xs.at(-1)?.professionalId || formProfId, durationMin: s.durationMin, preco: String(s.priceCents / 100) }]);
+  };
+  const mudarExtra = (key: number, m: Partial<(typeof formExtras)[number]>) => setFormExtras((xs) => xs.map((x) => (x.key === key ? { ...x, ...m } : x)));
+
   // Sugestão de horários livres para o dia, o profissional e a duração escolhidos.
   useEffect(() => {
     setSugeridos([]);
     if (drawerMode !== "create" || !formProfId || !formDate) return;
     let vivo = true;
     api.admin
-      .horariosLivres({ date: formDate, professionalId: formProfId, durationMin: formDuration, roomId: formRoomId || undefined, equipmentId: formEquipId || undefined })
+      .horariosLivres({ date: formDate, professionalId: formProfId, durationMin: duracaoSugestao, roomId: formRoomId || undefined, equipmentId: formEquipId || undefined })
       .then((r) => {
         if (!vivo) return;
         setSugeridos(r.horarios);
@@ -688,7 +727,7 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
     return () => {
       vivo = false;
     };
-  }, [drawerMode, formDate, formProfId, formDuration, formRoomId, formEquipId]);
+  }, [drawerMode, formDate, formProfId, duracaoSugestao, formRoomId, formEquipId]);
 
   const openDetailDrawer = (appt: AppointmentItem) => {
     setActiveAppointment(appt);
@@ -700,7 +739,57 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
     setEditProfId(appt.professionalId);
     setEditNotes(appt.notes || "");
     setFormError("");
+    setGrupo(null);
+    if (appt.visitId || appt.seriesId) api.admin.grupoDoHorario(appt.id).then(setGrupo, () => undefined);
   };
+
+  const cancelarGrupo = async (appt: AppointmentItem, alcance: "visita" | "proximos") => {
+    const n = grupo?.serie?.proximas || 0;
+    if (!window.confirm(alcance === "visita" ? "Cancelar todos os serviços desta visita?" : `Cancelar este e os próximos da repetição (${n === 1 ? "1 data" : `${n} datas`})?`)) return;
+    setBusyId(appt.id);
+    try {
+      const r = await api.admin.cancelarGrupo(appt.id, alcance);
+      showToast("ok", r.cancelados === 1 ? "1 horário cancelado." : `${r.cancelados} horários cancelados.`);
+      setDrawerMode(null);
+      setActiveAppointment(null);
+      await loadAgenda(true);
+      onRefreshGlobal();
+    } catch (err) {
+      showToast("erro", err instanceof Error ? err.message : "Não foi possível cancelar.");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  /** Arrastou e soltou: grava na hora, com volta. */
+  const remarcar = async (appt: AppointmentItem, d: Destino) => {
+    const gravar = (x: Destino, allowOverlap: boolean) => api.admin.updateAppointment(appt.id, { ...x, allowOverlap });
+    try {
+      await gravar(d, false).catch((err) => {
+        if (err instanceof ApiError && err.status === 409) return window.confirm(`${err.message} Marcar mesmo assim?`) ? gravar(d, true) : null;
+        throw err;
+      }).then((r) => {
+        if (!r) return;
+        const prof = d.professionalId !== appt.professionalId ? `, com ${professionals.find((p) => p.id === d.professionalId)?.name || ""}` : "";
+        setToast({
+          kind: "ok",
+          text: `${appt.patient?.name || appt.title}: ${diaCurto(d.date)} às ${d.time}${prof}.${appt.patient ? " O paciente não é avisado sozinho." : ""}`,
+          desfazer: () => void gravar({ date: appt.date, time: appt.time, professionalId: appt.professionalId }, true).then(() => loadAgenda(true)).catch((err) => showToast("erro", err instanceof Error ? err.message : "Não foi possível desfazer.")),
+        });
+        void loadAgenda(true);
+        onRefreshGlobal();
+      });
+    } catch (err) {
+      showToast("erro", err instanceof Error ? err.message : "Não foi possível remarcar.");
+    }
+  };
+  const { arrasto, propsDe } = useArrastar({
+    alturaHora: HOUR_HEIGHT,
+    limite: END_HOUR + 1,
+    podeMover: (a) => !consultorio && ["scheduled", "confirmed", "blocked"].includes(a.status),
+    onSoltar: (a, d) => void remarcar(a, d),
+  });
+  const arrastado = arrasto && rawAppointments.find((a) => a.id === arrasto.id);
 
   const handleSelectServiceInForm = (serviceId: string) => {
     setFormServiceId(serviceId);
@@ -738,6 +827,11 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
         setFormError("Informe nome completo e WhatsApp com DDD do paciente.");
         return;
       }
+    }
+
+    if (formDatas && !formDatas.length) {
+      setFormError("Nenhuma data da repetição está marcada. Espere a conferência ou escolha as datas.");
+      return;
     }
 
     setFormSubmitting(true);
@@ -778,15 +872,21 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
         payload.channel = "admin";
       }
 
-      const res = await api.admin.createAppointment(payload);
+      let res: Awaited<ReturnType<typeof api.admin.createAppointment>> & { criados?: number; datas?: number };
+      if (formDatas || formExtras.length) {
+        const { professionalId: _p, date: _d, time: _t, durationMin: _m, serviceId: _s, roomId: _r, equipmentId: _e, priceCents: _v, ...comum } = payload;
+        res = await api.admin.criarSerie({ ...comum, servicos: servicosDoForm(), ocorrencias: formDatas || [{ date: formDate, time: formTime }] });
+      } else {
+        res = await api.admin.createAppointment(payload);
+      }
       await loadAgenda(true);
       onRefreshGlobal();
 
       if (isBlock) {
-        showToast("ok", "Bloqueio gravado na grade.");
+        showToast("ok", res.criados && res.criados > 1 ? `${res.criados} bloqueios gravados na grade.` : "Bloqueio gravado na grade.");
         setDrawerMode(null);
       } else if (res.pix?.payload || res.appointment.confirmUrl) {
-        setCreatedResult({ appointment: res.appointment, pix: res.pix });
+        setCreatedResult({ appointment: res.appointment, pix: res.pix, criados: res.criados, datas: res.datas });
         showToast("ok", "Agendamento criado com sucesso.");
       } else {
         showToast("ok", "Agendamento criado com sucesso.");
@@ -926,6 +1026,29 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
 
   const noMes = filteredAppointments.filter((a) => a.date.slice(0, 7) === selectedDate.slice(0, 7) && a.kind !== "block" && a.status !== "cancelled").length;
   const titulosDia: Record<string, string> = { [todayStr]: "Hoje", [addDays(todayStr, 1)]: "Amanhã", [addDays(todayStr, -1)]: "Ontem" };
+  const tituloVisao =
+    viewMode === "day" || viewMode === "list"
+      ? formatDayHeadline(selectedDate, todayStr)
+      : viewMode === "month"
+        ? `${MONTH_LONG[Number(selectedDate.slice(5, 7)) - 1].replace(/^./, (c) => c.toUpperCase())} de ${selectedDate.slice(0, 4)}`
+        : `Semana · ${formatDateBr(weekDays[0]).slice(0, 5)} a ${formatDateBr(weekDays[weekDays.length - 1]).slice(0, 5)}`;
+  const imprimir = () => {
+    if (!impressao) return;
+    const porDia = viewMode === "week" || viewMode === "month";
+    const visiveis = filteredAppointments.filter((a) =>
+      viewMode === "week" ? weekDays.includes(a.date) : viewMode === "month" ? a.date.slice(0, 7) === selectedDate.slice(0, 7) : a.date === selectedDate,
+    );
+    const abriu = imprimirAgenda(visiveis, {
+      clinica: ctx.clinic.name,
+      titulo: porDia ? tituloVisao : `Agenda · ${diaCurto(selectedDate)}`,
+      porDia,
+      ...impressao,
+      situacao: (a) => (STATUS_META[a.status] || STATUS_META.scheduled).label,
+      sala: (a) => nomeRecurso(a.roomId) || a.professional?.roomName || "",
+    });
+    if (abriu) setImpressao(null);
+    else showToast("erro", "O navegador bloqueou a janela de impressão. Libere os pop-ups do Pulso e tente de novo.");
+  };
   const listaDoDia = (
     <ListaDoDia
       titulo={titulosDia[selectedDate] || `${WEEKDAY_SHORT[parseDateParts(selectedDate).getUTCDay()]}, ${formatDateBr(selectedDate).slice(0, 5)}`}
@@ -951,11 +1074,7 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
         <div className="ag-header-left">
           <span className="eyebrow">{consultorio ? (initialProfessionalId ? "Consultório · Minha agenda" : "Agenda do dia") : "Operação diária · Agenda Blindada"}</span>
           <h1 className="page-title">
-            {viewMode === "day" || viewMode === "list"
-              ? formatDayHeadline(selectedDate, todayStr)
-              : viewMode === "month"
-                ? `${MONTH_LONG[Number(selectedDate.slice(5, 7)) - 1].replace(/^./, (c) => c.toUpperCase())} de ${selectedDate.slice(0, 4)}`
-                : `Semana · ${formatDateBr(weekDays[0]).slice(0, 5)} a ${formatDateBr(weekDays[weekDays.length - 1]).slice(0, 5)}`}
+            {tituloVisao}
           </h1>
           {consultorio ? (
             <p className="ag-subline">
@@ -1020,6 +1139,9 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
             <AlertTriangle size={16} strokeWidth={2} />
           )}
           <span>{toast.text}</span>
+          {toast.desfazer && (
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => { toast.desfazer?.(); setToast(null); }}>Desfazer</button>
+          )}
           <button
             type="button"
             className="ag-toast-close"
@@ -1029,6 +1151,27 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
             <X size={15} />
           </button>
         </div>
+      )}
+
+      {arrastado && arrasto && (
+        <div className="ag-chip-arrasto" style={{ left: Math.min(arrasto.x + 14, window.innerWidth - 240), top: arrasto.y + 14 }} aria-hidden="true">
+          <strong>{arrastado.patient?.name || arrastado.title}</strong>
+          <span>{arrasto.destino ? `${diaCurto(arrasto.destino.date)} · ${arrasto.destino.time}` : "Solte num dia ou horário"}</span>
+        </div>
+      )}
+
+      {impressao && (
+        <Janela titulo="Imprimir agenda" sub={tituloVisao} onClose={() => setImpressao(null)}>
+          <div className="at-modal-body">
+            <p className="field-hint">Sai o que está na tela, com os filtros escolhidos. Cancelados ficam de fora.</p>
+            <label className="ag-check-row"><input type="checkbox" checked={impressao.telefone} onChange={(e) => setImpressao({ ...impressao, telefone: e.target.checked })} /><span>Mostrar o telefone</span></label>
+            <label className="ag-check-row"><input type="checkbox" checked={impressao.observacoes} onChange={(e) => setImpressao({ ...impressao, observacoes: e.target.checked })} /><span>Mostrar as observações</span></label>
+            <footer className="at-modal-foot">
+              <button type="button" className="btn btn-ghost" onClick={() => setImpressao(null)}>Cancelar</button>
+              <button type="button" className="btn btn-primary" onClick={imprimir}><Printer size={16} /> Imprimir</button>
+            </footer>
+          </div>
+        </Janela>
       )}
 
       {errorMsg && (
@@ -1289,7 +1432,7 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
         </div>
 
         <button type="button" className="btn btn-ghost btn-sm ag-filtros-btn" aria-expanded={verFiltros} onClick={() => setVerFiltros(!verFiltros)}>
-          <Search size={15} /> {verFiltros ? "Esconder filtros" : "Buscar, filtrar ou ir para outra data"}
+          <Search size={15} /> {verFiltros ? "Esconder filtros" : "Buscar, filtrar, imprimir ou mudar a data"}
           {!verFiltros && (quickFilter !== "all" || searchQuery.trim() || (selectedProfId !== "all" && selectedProfId !== initialProfessionalId)) ? " (filtro ligado)" : ""}
         </button>
 
@@ -1337,6 +1480,9 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
                 {chip.label}
               </button>
             ))}
+          <button type="button" className="btn btn-secondary btn-sm ag-imprimir" onClick={() => setImpressao({ telefone: false, observacoes: false })}>
+            <Printer size={15} /> Imprimir
+          </button>
           </div>
         </div>
       </section>
@@ -1415,7 +1561,13 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
                         key={prof.id}
                         className="ag-prof-col"
                         style={{ height: `${HOURS.length * HOUR_HEIGHT}px` }}
+                        data-solta-dia={selectedDate}
+                        data-solta-prof={prof.id}
+                        data-solta-hora={START_HOUR}
                       >
+                        {arrastado && arrasto?.destino?.professionalId === prof.id && (
+                          <div className="ag-alvo" style={{ top: `${((minutos(arrasto.destino.time) - START_HOUR * 60) / 60) * HOUR_HEIGHT + 2}px`, height: `${Math.max(26, (arrastado.durationMin / 60) * HOUR_HEIGHT - 4)}px` }} />
+                        )}
                         {HOURS.map((h) => {
                           const slotTime = `${String(h).padStart(2, "0")}:00`;
                           return (
@@ -1467,9 +1619,9 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
                             <button
                               key={appt.id}
                               type="button"
-                              className={`ag-event-card is-${appt.status} ${isBlock ? "is-block" : ""} ${risk ? "has-risk" : ""} ${compact ? "is-compact" : ""}`}
+                              className={`ag-event-card is-${appt.status} ${isBlock ? "is-block" : ""} ${risk ? "has-risk" : ""} ${compact ? "is-compact" : ""}${arrasto?.id === appt.id ? " is-arrastado" : ""}`}
                               style={{ ...computeCardStyle(appt), ...corDe(appt) }}
-                              onClick={() => openDetailDrawer(appt)}
+                              {...propsDe(appt, () => openDetailDrawer(appt))}
                               title={`${appt.time} · ${appt.durationMin} min · ${nome}${servico ? ` · ${servico}` : ""}`}
                             >
                               <div className="ag-event-top">
@@ -1594,7 +1746,7 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
               const isToday = dayStr === todayStr;
 
               return (
-                <div key={dayStr} className={`ag-week-col ${isToday ? "is-today" : ""}`}>
+                <div key={dayStr} className={`ag-week-col ${isToday ? "is-today" : ""}${arrasto?.destino?.date === dayStr ? " is-alvo" : ""}`} data-solta-dia={dayStr}>
                   <div className="ag-week-col-head">
                     <button
                       type="button"
@@ -1633,9 +1785,9 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
                           <button
                             key={appt.id}
                             type="button"
-                            className={`ag-week-card is-${appt.status} ${isBlock ? "is-block" : ""} ${risk && !consultorio ? "has-risk" : ""}`}
+                            className={`ag-week-card is-${appt.status} ${isBlock ? "is-block" : ""} ${risk && !consultorio ? "has-risk" : ""}${arrasto?.id === appt.id ? " is-arrastado" : ""}`}
                             style={corDe(appt)}
-                            onClick={() => openDetailDrawer(appt)}
+                            {...propsDe(appt, () => openDetailDrawer(appt))}
                           >
                             <div className="ag-week-card-top">
                               <span className="mono ag-week-time">{appt.time}</span>
@@ -1935,6 +2087,41 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
                         </>
                       )}
 
+                      {drawerMode === "create" && services.length > 0 && (
+                        <div className="ag-field">
+                          {formExtras.map((x, i) => (
+                            <fieldset key={x.key} className="agx">
+                              <legend>{i + 2}º serviço · começa às {horaDe((minutos(formTime || "00:00") + formDuration + formExtras.slice(0, i).reduce((s, y) => s + y.durationMin, 0)) % 1440)}</legend>
+                              <button type="button" className="ag-icon-btn" aria-label={`Tirar o ${i + 2}º serviço`} onClick={() => setFormExtras((xs) => xs.filter((y) => y.key !== x.key))}><X size={16} /></button>
+                              <select
+                                className="input"
+                                aria-label={`${i + 2}º serviço`}
+                                value={x.serviceId}
+                                onChange={(e) => {
+                                  const s = services.find((y) => y.id === e.target.value);
+                                  if (s) mudarExtra(x.key, { serviceId: s.id, durationMin: s.durationMin, preco: String(s.priceCents / 100) });
+                                }}
+                              >
+                                {services.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                              </select>
+                              <select className="input" aria-label={`Profissional do ${i + 2}º serviço`} value={x.professionalId} onChange={(e) => mudarExtra(x.key, { professionalId: e.target.value })}>
+                                {professionals.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                              </select>
+                              <label className="agx-num"><span>Minutos</span><input className="input mono" type="number" min="10" max="480" step="5" value={x.durationMin} onChange={(e) => mudarExtra(x.key, { durationMin: Math.min(480, Number(e.target.value) || 0) })} /></label>
+                              <label className="agx-num"><span>Valor (R$)</span><input className="input mono" type="number" min="0" step="0.01" value={x.preco} onChange={(e) => mudarExtra(x.key, { preco: e.target.value })} /></label>
+                            </fieldset>
+                          ))}
+                          {formExtras.length < 5 && (
+                            <button type="button" className="btn btn-secondary btn-sm agx-mais" onClick={adicionarServico}><Plus size={14} /> Outro serviço em seguida</button>
+                          )}
+                          {formExtras.length > 0 && (
+                            <p className="field-hint">
+                              Visita das {formTime} às {horaDe((minutos(formTime || "00:00") + duracaoVisita) % 1440)}, total de {formatCurrency(reaisParaCentavos(formPriceReais) + formExtras.reduce((s, x) => s + reaisParaCentavos(x.preco), 0))}. O sinal fica no primeiro serviço.
+                            </p>
+                          )}
+                        </div>
+                      )}
+
                       {drawerMode === "block" && (
                         <>
                           <div className="ag-field">
@@ -2025,7 +2212,7 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
                             value={formDuration}
                             onChange={(e) => setFormDuration(Number(e.target.value))}
                           >
-                            {[15, 30, 45, 60, 90, 120, 180, 240, 480].map((m) => (
+                            {[...new Set([15, 30, 45, 60, 90, 120, 180, 240, 480, formDuration])].sort((a, b) => a - b).map((m) => (
                               <option key={m} value={m}>
                                 {m} min
                               </option>
@@ -2046,6 +2233,15 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
                           </div>
                         </div>
                       )}
+
+                      <Repeticao
+                        key={formVez}
+                        inicio={{ date: formDate, time: formTime }}
+                        chave={JSON.stringify(servicosDoForm().map((s) => ({ ...s, title: "", priceCents: 0 })))}
+                        forcar={formAllowOverlap}
+                        conferir={(datas) => api.admin.conferirSerie({ kind: drawerMode === "block" ? "block" : formKind, servicos: servicosDoForm(), ocorrencias: datas }).then((r) => r.datas)}
+                        onMudar={setFormDatas}
+                      />
 
                       {drawerMode === "create" && (
                         <>
@@ -2166,6 +2362,11 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
                           {formatDateBr(createdResult.appointment.date)} às{" "}
                           <span className="mono">{createdResult.appointment.time}</span>
                         </p>
+                        {(createdResult.criados || 1) > 1 && (
+                          <p>
+                            {createdResult.criados} horários marcados{(createdResult.datas || 1) > 1 ? `, em ${createdResult.datas} datas` : " na mesma visita"}.
+                          </p>
+                        )}
                       </div>
                     </div>
 
@@ -2266,6 +2467,30 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
                             <strong>Alerta de alergia</strong>
                             <p>{appt.patient.allergies}</p>
                           </div>
+                        </div>
+                      )}
+
+                      {grupo && (grupo.visita.length > 1 || grupo.serie) && (
+                        <div className="agg">
+                          {grupo.serie && <p><strong>Repetição {grupo.serie.posicao} de {grupo.serie.total}</strong></p>}
+                          {grupo.visita.length > 1 && (
+                            <>
+                              <p><strong>Visita com {grupo.visita.length} serviços</strong></p>
+                              <ul>
+                                {grupo.visita.map((v) => (
+                                  <li key={v.id} className={v.id === appt.id ? "is-este" : ""}>
+                                    <span className="mono">{v.time}</span> {v.title} · {v.professionalName}{v.status === "cancelled" ? " (cancelado)" : ""}
+                                  </li>
+                                ))}
+                              </ul>
+                            </>
+                          )}
+                          {!consultorio && ["scheduled", "confirmed", "blocked"].includes(appt.status) && (
+                            <div className="agg-acoes">
+                              {grupo.visita.length > 1 && <button type="button" className="btn btn-secondary btn-sm" disabled={isBusy} onClick={() => void cancelarGrupo(appt, "visita")}>Cancelar a visita toda</button>}
+                              {grupo.serie && grupo.serie.proximas > 1 && <button type="button" className="btn btn-secondary btn-sm" disabled={isBusy} onClick={() => void cancelarGrupo(appt, "proximos")}>Cancelar este e os próximos</button>}
+                            </div>
+                          )}
                         </div>
                       )}
 

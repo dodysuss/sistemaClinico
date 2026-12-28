@@ -596,6 +596,12 @@ export const ConfirmPage: React.FC<ConfirmPageProps> = ({ token }) => {
                   <span className="cl-pt-meta-label">Procedimento</span>
                   <span className="cl-pt-meta-val">{appointment.title}</span>
                   <span className="cl-pt-hint">Duração prevista: {appointment.durationMin} min</span>
+                  {appointment.visita?.map((v) => (
+                    <span key={v.startsAt} className="cl-pt-hint">
+                      {formatTimeBr(v.startsAt)} · {v.title} com {v.professionalName}
+                    </span>
+                  ))}
+                  {!!appointment.visita?.length && <span className="cl-pt-hint">Confirmar ou cancelar vale para todos.</span>}
                 </div>
 
                 <div className="cl-pt-meta-item">
@@ -671,11 +677,14 @@ export const ConfirmPage: React.FC<ConfirmPageProps> = ({ token }) => {
                           {appointment.confirmedAt
                             ? ` desde ${formatDateBr(appointment.confirmedAt)} às ${formatTimeBr(appointment.confirmedAt)}`
                             : ""}
-                          . Se precisar ajustar o horário, troque abaixo sem fila.
+                          .{appointment.visita?.length ? "" : " Se precisar ajustar o horário, troque abaixo sem fila."}
                         </span>
                       </div>
                     )}
 
+                    {appointment.visita?.length ? (
+                      <p className="cl-pt-hint">Para trocar o horário de uma visita com vários serviços, fale com a clínica.</p>
+                    ) : (
                     <button
                       type="button"
                       className="cl-sec"
@@ -685,6 +694,7 @@ export const ConfirmPage: React.FC<ConfirmPageProps> = ({ token }) => {
                       <CalendarClock size={18} />
                       <span>{reschedOpen ? "Fechar horários" : "Reagendar horário"}</span>
                     </button>
+                    )}
                   </div>
                 </>
               )}

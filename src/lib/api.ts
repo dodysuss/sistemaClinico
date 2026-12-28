@@ -517,6 +517,7 @@ export interface PublicConfirmResponse {
     triageCompletedAt: string | null;
     confirmToken: string;
     triageToken: string | null;
+    visita?: { title: string; startsAt: string; durationMin: number; professionalName: string }[];
   };
   clinic: {
     id: string;
@@ -1352,6 +1353,8 @@ export interface AppointmentItem {
   serviceId: string | null;
   roomId?: string | null;
   equipmentId?: string | null;
+  visitId?: string | null;
+  seriesId?: string | null;
   /** Convênio que paga o atendimento; null = particular. */
   contractId?: string | null;
   kind: AppointmentKind;
@@ -1476,6 +1479,22 @@ export interface AppointmentsListResponse {
   appointments: AppointmentItem[];
   professionals: ProfessionalItem[];
   services: ServiceItem[];
+}
+
+/** Outros serviços da mesma visita e a posição na repetição. */
+export interface GrupoDoHorario {
+  visita: { id: string; time: string; durationMin: number; status: string; title: string; professionalName: string }[];
+  serie: { posicao: number; total: number; proximas: number } | null;
+}
+
+/** Conferência de uma data da repetição. */
+export interface DataConferida {
+  date: string;
+  time: string;
+  livre: boolean;
+  motivo: string;
+  aviso: string;
+  sugestao: string | null;
 }
 
 export interface AppointmentMutationResponse {
@@ -1867,6 +1886,13 @@ export const api = {
       ),
     createAppointment: (body: Record<string, unknown>) =>
       request<AppointmentMutationResponse>("/api/admin/appointments", { method: "POST", body }),
+    criarSerie: (body: Record<string, unknown>) =>
+      request<AppointmentMutationResponse & { criados: number; datas: number }>("/api/admin/appointments/serie", { method: "POST", body }),
+    conferirSerie: (body: Record<string, unknown>) =>
+      request<{ datas: DataConferida[] }>("/api/admin/appointments/serie", { method: "POST", body: { ...body, simular: true } }),
+    grupoDoHorario: (id: string) => request<GrupoDoHorario>(`/api/admin/appointments/${encodeURIComponent(id)}/grupo`),
+    cancelarGrupo: (id: string, alcance: "visita" | "proximos") =>
+      request<{ cancelados: number }>(`/api/admin/appointments/${encodeURIComponent(id)}/cancelar`, { method: "POST", body: { alcance } }),
     updateAppointment: (id: string, body: Record<string, unknown>) =>
       request<AppointmentMutationResponse>(
         `/api/admin/appointments/${encodeURIComponent(id)}`,

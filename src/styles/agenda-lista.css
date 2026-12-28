@@ -72,3 +72,43 @@
   .ag-month-cell { padding: 8px 2px; }
   .ag-month-bar { display: none; }
 }
+
+/* Vários serviços seguidos, repetição e grupo nos detalhes */
+.agx { position: relative; margin: 0; padding: 12px; border: 1px solid var(--linha); border-radius: 14px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; min-width: 0; }
+.agx legend { padding: 0 6px; font-size: 13px; font-weight: 700; color: var(--tinta-1); }
+.agx > .ag-icon-btn { position: absolute; top: 2px; right: 6px; }
+.agx > select:first-of-type { margin-right: 40px; }
+.agx > select { min-width: 0; }
+.agx > select:first-of-type { grid-column: 1 / -1; }
+.agx > select:last-of-type { grid-column: 1 / -1; }
+.agx-num { display: grid; gap: 4px; font-size: 12px; color: var(--tinta-2); }
+.agx-mais { justify-self: start; min-height: 40px; }
+.agr-topo { display: flex; flex-wrap: wrap; gap: 10px; }
+.agr-topo > .ag-field { flex: 1 1 110px; min-width: 0; }
+.agr-topo > .ag-field:first-child { flex: 2 1 200px; }
+.agr-datas { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-height: 340px; overflow-y: auto; }
+.agr-datas li { display: grid; grid-template-columns: minmax(0, 1fr) 130px; align-items: center; gap: 4px 10px; padding: 6px 10px; border: 1px solid var(--linha); border-radius: 12px; }
+.agr-datas li.tem-problema { background: var(--alerta-suave); border-color: transparent; }
+.agr-dia { display: flex; align-items: center; gap: 10px; min-height: 40px; font-weight: 650; color: var(--tinta-1); cursor: pointer; }
+.agr-dia input { width: 18px; height: 18px; }
+.agr-motivo { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; font-size: 13px; color: var(--tinta-1); }
+.agg { display: grid; gap: 6px; padding: 12px 14px; border-radius: 14px; background: var(--acao-suave); color: var(--tinta-1); font-size: 14px; }
+.agg p { margin: 0; }
+.agg ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.agg li.is-este { font-weight: 700; }
+.agg-acoes { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* Arrastar para remarcar (mouse) */
+@media (hover: hover) and (pointer: fine) {
+  .ag-page:not(.is-consultorio) :is(.ag-event-card, .ag-week-card):is(.is-scheduled, .is-confirmed, .is-blocked) { cursor: grab; }
+}
+body.ag-arrastando, body.ag-arrastando * { cursor: grabbing !important; user-select: none; }
+.is-arrastado { opacity: 0.45; }
+.ag-alvo { position: absolute; left: 4px; right: 4px; z-index: 4; border: 2px dashed var(--acao); border-radius: 12px; background: var(--acao-suave); opacity: 0.85; pointer-events: none; }
+.ag-week-col.is-alvo { outline: 2px dashed var(--acao); outline-offset: -2px; }
+.ag-chip-arrasto { position: fixed; z-index: 200; display: grid; max-width: 226px; padding: 8px 12px; border-radius: 12px; background: var(--tinta-1); color: var(--superficie); font-size: 13px; pointer-events: none; }
+
+/* Aviso sempre à vista, perto de onde a pessoa está mexendo */
+.ag-page .ag-toast { position: fixed; z-index: 190; bottom: 24px; left: 50%; transform: translateX(-50%); width: max-content; max-width: min(620px, calc(100vw - 24px)); box-shadow: 0 10px 30px rgb(13 21 38 / 0.18); }
+.ag-imprimir { min-height: 40px; margin-left: auto; }
+@media (max-width: 720px) { .ag-page .ag-toast { bottom: 96px; } .ag-imprimir { min-height: 44px; } }

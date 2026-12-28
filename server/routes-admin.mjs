@@ -7,6 +7,8 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { createActiveClinicMiddleware, createRequireAuth, hasAccess, hasClinicalAccess, listClinicsForUser } from "./auth.mjs";
 import { CLINICAL_PATIENT_BODY_FIELDS } from "./dia.mjs";
+import { alcanceDoCancelamento, avisoDoHorario, encadear, grupoDe, lerPedido } from "./agenda-serie.mjs";
+import { falha, transacao } from "./rotas-util.mjs";
 import { extrasDoServico, gravarRecursos, lerRecursos, listarRecursos, recursoOcupado, recursosDe } from "./recursos.mjs";
 import {
   makeId,
@@ -501,6 +503,8 @@ function formatAppointmentRow(row, baseOrigin = "", clinicName = "") {
     roomId: row.room_id || null,
     equipmentId: row.equipment_id || null,
     contractId: row.contract_id || null,
+    visitId: row.visit_id || null,
+    seriesId: row.series_id || null,
     kind: row.kind,
     title: row.title,
     startsAt: row.starts_at,
@@ -1336,331 +1340,323 @@ export function createAdminRouter(db, { aoApagarPaciente, sinaisDosPacientes } =
     return res.json({ appointment: formatAppointmentRow(row, baseOrigin, clinic.name) });
   });
 
-  /**
-   * POST /api/admin/appointments
-   * Cria consulta, retorno, encaixe ou bloqueio na agenda.
-   */
-  router.post("/appointments", async (req, res, next) => {
-    try {
-      const clinic = req.clinic;
-      const baseOrigin = getBaseOrigin(req);
-      const body = req.body || {};
+  // -------- Criar horário: preparar (confere o pedido), conferir (vê se está livre) e gravar.
 
-      const kind = APPOINTMENT_KINDS.has(body.kind) ? body.kind : "consultation";
-      const professionalId = String(body.professionalId || "").trim();
-      const allowOverlap = Boolean(body.allowOverlap);
+  function prepararHorario(req, body) {
+    const clinic = req.clinic;
+    const kind = APPOINTMENT_KINDS.has(body.kind) ? body.kind : "consultation";
+    const professionalId = String(body.professionalId || "").trim();
 
-      if (!professionalId) {
-        return res.status(400).json({
-          error: "Selecione o profissional responsavel.",
-          code: "MISSING_PROFESSIONAL",
-        });
+    if (!professionalId) {
+      throw falha(400, "Selecione o profissional responsavel.", "MISSING_PROFESSIONAL");
+    }
+
+    const professional = db
+      .prepare("SELECT * FROM professionals WHERE id = ? AND clinic_id = ? LIMIT 1")
+      .get(professionalId, clinic.id);
+    if (!professional) {
+      throw falha(404, "Profissional nao encontrado nesta clinica.", "PROFESSIONAL_NOT_FOUND");
+    }
+
+    let rawStarts = body.startsAt;
+    if (!rawStarts && body.date && body.time) {
+      rawStarts = `${String(body.date).trim()}T${String(body.time).trim()}:00-03:00`;
+    }
+    const startsIso = toSaoPauloIso(rawStarts);
+    if (!startsIso) {
+      throw falha(400, "Informe data e horario validos (startsAt).", "INVALID_START_TIME");
+    }
+
+    let service = null;
+    if (body.serviceId && kind !== "block") {
+      service = db
+        .prepare("SELECT * FROM services WHERE id = ? AND clinic_id = ? LIMIT 1")
+        .get(String(body.serviceId).trim(), clinic.id);
+      if (!service) {
+        throw falha(404, "Servico nao encontrado nesta clinica.", "SERVICE_NOT_FOUND");
       }
+    }
 
-      const professional = db
-        .prepare("SELECT * FROM professionals WHERE id = ? AND clinic_id = ? LIMIT 1")
-        .get(professionalId, clinic.id);
-      if (!professional) {
-        return res.status(404).json({
-          error: "Profissional nao encontrado nesta clinica.",
-          code: "PROFESSIONAL_NOT_FOUND",
-        });
-      }
+    const durationMin = Math.min(
+      480,
+      Math.max(10, Number(body.durationMin || service?.duration_min || (kind === "block" ? 60 : 45))),
+    );
+    const endsIso = body.endsAt
+      ? toSaoPauloIso(body.endsAt)
+      : toSaoPauloIso(new Date(new Date(startsIso).getTime() + durationMin * 60 * 1000));
 
-      let rawStarts = body.startsAt;
-      if (!rawStarts && body.date && body.time) {
-        rawStarts = `${String(body.date).trim()}T${String(body.time).trim()}:00-03:00`;
-      }
-      const startsIso = toSaoPauloIso(rawStarts);
-      if (!startsIso) {
-        return res.status(400).json({
-          error: "Informe data e horario validos (startsAt).",
-          code: "INVALID_START_TIME",
-        });
-      }
+    if (!endsIso || new Date(endsIso).getTime() <= new Date(startsIso).getTime()) {
+      throw falha(400, "Horario final deve ser posterior ao horario inicial.", "INVALID_END_TIME");
+    }
 
-      let service = null;
-      if (body.serviceId && kind !== "block") {
-        service = db
-          .prepare("SELECT * FROM services WHERE id = ? AND clinic_id = ? LIMIT 1")
-          .get(String(body.serviceId).trim(), clinic.id);
-        if (!service) {
-          return res.status(404).json({
-            error: "Servico nao encontrado nesta clinica.",
-            code: "SERVICE_NOT_FOUND",
-          });
-        }
-      }
+    const recursos = kind === "block" ? { roomId: null, equipmentId: null } : lerRecursos(db, clinic.id, body, recursosDe(service));
+    return { body, kind, professional, service, startsIso, endsIso, durationMin, recursos };
+  }
 
-      const durationMin = Math.min(
-        480,
-        Math.max(10, Number(body.durationMin || service?.duration_min || (kind === "block" ? 60 : 45))),
+  function conferirHorario(req, p) {
+    const uso = recursoOcupado(db, req.clinic.id, p.recursos, p.startsIso, p.endsIso);
+    if (uso) {
+      throw falha(409, `${uso.recurso} já está em uso das ${formatTimeFromIso(uso.startsAt)} às ${formatTimeFromIso(uso.endsAt)}. Escolha outro horário ou outro recurso.`, "RESOURCE_CONFLICT");
+    }
+    const { conflict } = findAppointmentConflict(db, req.clinic.id, p.professional.id, p.startsIso, p.endsIso);
+    if (conflict) {
+      const quem = [conflict.patient_name, conflict.title].filter(Boolean).join(", ") || "outro agendamento";
+      throw Object.assign(
+        falha(409, `${p.professional.name} já tem ${quem} das ${formatTimeFromIso(conflict.starts_at)} às ${formatTimeFromIso(conflict.ends_at)}.`, "SLOT_CONFLICT"),
+        { conflict },
       );
-      const endsIso = body.endsAt
-        ? toSaoPauloIso(body.endsAt)
-        : toSaoPauloIso(new Date(new Date(startsIso).getTime() + durationMin * 60 * 1000));
+    }
+  }
 
-      if (!endsIso || new Date(endsIso).getTime() <= new Date(startsIso).getTime()) {
-        return res.status(400).json({
-          error: "Horario final deve ser posterior ao horario inicial.",
-          code: "INVALID_END_TIME",
-        });
+  function pacienteDoPedido(req, body, service) {
+    const clinic = req.clinic;
+    const nowIso = new Date().toISOString();
+    let patient = null;
+    if (body.patientId) {
+      patient = db
+        .prepare("SELECT * FROM patients WHERE id = ? AND clinic_id = ? LIMIT 1")
+        .get(String(body.patientId).trim(), clinic.id);
+      if (!patient) {
+        throw falha(404, "Paciente nao encontrado nesta clinica.", "PATIENT_NOT_FOUND");
+      }
+    } else {
+      const pName = String(body.patientName || "").trim();
+      const pPhone = normalizePhoneDigits(body.patientPhone || "");
+      const pEmail = String(body.patientEmail || "").trim().toLowerCase();
+      if (pName.length < 2 || pPhone.length < 10) {
+        throw falha(400, "Selecione um paciente existente ou informe patientName e patientPhone.", "MISSING_PATIENT");
       }
 
-      const recursos = kind === "block" ? { roomId: null, equipmentId: null } : lerRecursos(db, clinic.id, body, recursosDe(service));
-      if (!allowOverlap) {
-        const uso = recursoOcupado(db, clinic.id, recursos, startsIso, endsIso);
-        if (uso) {
-          return res.status(409).json({
-            error: `${uso.recurso} já está em uso das ${formatTimeFromIso(uso.startsAt)} às ${formatTimeFromIso(uso.endsAt)}. Escolha outro horário ou outro recurso.`,
-            code: "RESOURCE_CONFLICT",
-          });
-        }
-        const check = findAppointmentConflict(db, clinic.id, professional.id, startsIso, endsIso);
-        if (check.conflict) {
-          return res.status(409).json({
-            error: `Conflito de horario com "${check.conflict.title || check.conflict.patient_name || "outro agendamento"}" (${formatTimeFromIso(check.conflict.starts_at)} - ${formatTimeFromIso(check.conflict.ends_at)}). Use allowOverlap para forcar encaixe.`,
-            code: "SLOT_CONFLICT",
-            conflict: check.conflict,
-          });
-        }
-      }
-
-      const nowIso = new Date().toISOString();
-      const apptId = makeId("apt");
-
-      if (kind === "block") {
-        const title = String(body.title || "Bloqueio de agenda").trim().slice(0, 140);
-        const notes = String(body.notes || "").trim().slice(0, 500);
-        db.prepare(`
-          INSERT INTO appointments (
-            id, clinic_id, patient_id, professional_id, service_id,
-            kind, title, starts_at, ends_at, duration_min, status,
-            price_cents, deposit_cents, deposit_status, channel, notes,
-            created_at, updated_at
-          ) VALUES (?, ?, NULL, ?, NULL, 'block', ?, ?, ?, ?, 'blocked', 0, 0, 'none', 'admin', ?, ?, ?)
-        `).run(apptId, clinic.id, professional.id, title, startsIso, endsIso, durationMin, notes, nowIso, nowIso);
-
-        const created = db
-          .prepare(`
-            SELECT a.*, pr.name AS professional_name, pr.role AS professional_role,
-              pr.room_name AS professional_room_name, pr.avatar_url AS professional_avatar_url
-            FROM appointments a
-            LEFT JOIN professionals pr ON pr.id = a.professional_id
-            WHERE a.id = ?
-          `)
-          .get(apptId);
-
-        return res.status(201).json({
-          appointment: formatAppointmentRow(created, baseOrigin, clinic.name),
-        });
-      }
-
-      let patient = null;
-      if (body.patientId) {
-        patient = db
-          .prepare("SELECT * FROM patients WHERE id = ? AND clinic_id = ? LIMIT 1")
-          .get(String(body.patientId).trim(), clinic.id);
-        if (!patient) {
-          return res.status(404).json({
-            error: "Paciente nao encontrado nesta clinica.",
-            code: "PATIENT_NOT_FOUND",
-          });
-        }
+      const existing = db
+        .prepare("SELECT * FROM patients WHERE clinic_id = ? AND phone = ? LIMIT 1")
+        .get(clinic.id, pPhone);
+      if (existing) {
+        patient = existing;
       } else {
-        const pName = String(body.patientName || "").trim();
-        const pPhone = normalizePhoneDigits(body.patientPhone || "");
-        const pEmail = String(body.patientEmail || "").trim().toLowerCase();
-        if (pName.length < 2 || pPhone.length < 10) {
-          return res.status(400).json({
-            error: "Selecione um paciente existente ou informe patientName e patientPhone.",
-            code: "MISSING_PATIENT",
-          });
-        }
-
-        const existing = db
-          .prepare("SELECT * FROM patients WHERE clinic_id = ? AND phone = ? LIMIT 1")
-          .get(clinic.id, pPhone);
-        if (existing) {
-          patient = existing;
-        } else {
-          const newPatId = makeId("pat");
-          const initialHistory = JSON.stringify([
-            {
-              from: null,
-              stage: "agendado",
-              at: nowIso,
-              note: "Criado via agenda interna",
-              by: req.user?.name || "admin",
-            },
-          ]);
-          db.prepare(`
-            INSERT INTO patients (
-              id, clinic_id, name, phone, email, stage, estimated_value_cents,
-              source, stage_history_json, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, 'agendado', ?, 'recepcao', ?, ?, ?)
-          `).run(
-            newPatId,
-            clinic.id,
-            pName.slice(0, 140),
-            pPhone,
-            pEmail.slice(0, 140),
-            Number(body.priceCents ?? service?.price_cents ?? clinic.avg_ticket_cents ?? 0),
-            initialHistory,
-            nowIso,
-            nowIso,
-          );
-          patient = db.prepare("SELECT * FROM patients WHERE id = ?").get(newPatId);
-        }
+        const newPatId = makeId("pat");
+        const initialHistory = JSON.stringify([
+          {
+            from: null,
+            stage: "agendado",
+            at: nowIso,
+            note: "Criado via agenda interna",
+            by: req.user?.name || "admin",
+          },
+        ]);
+        db.prepare(`
+          INSERT INTO patients (
+            id, clinic_id, name, phone, email, stage, estimated_value_cents,
+            source, stage_history_json, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, 'agendado', ?, 'recepcao', ?, ?, ?)
+        `).run(
+          newPatId,
+          clinic.id,
+          pName.slice(0, 140),
+          pPhone,
+          pEmail.slice(0, 140),
+          Number(body.priceCents ?? service?.price_cents ?? clinic.avg_ticket_cents ?? 0),
+          initialHistory,
+          nowIso,
+          nowIso,
+        );
+        patient = db.prepare("SELECT * FROM patients WHERE id = ?").get(newPatId);
       }
+    }
 
-      const priceCents = Math.max(0, Number(body.priceCents ?? service?.price_cents ?? clinic.avg_ticket_cents ?? 0));
-      const depositCents = Math.max(
-        0,
-        Number(
-          body.depositCents ??
-            (clinic.deposit_required ? service?.deposit_cents ?? 0 : 0),
-        ),
-      );
-      const depositPaid = Boolean(body.depositPaid);
-      const depositStatus =
-        depositCents <= 0 ? "none" : depositPaid ? "paid" : "pending";
-      const requestedStatus = APPOINTMENT_STATUSES.has(body.status)
-        ? body.status
-        : depositPaid
-          ? "confirmed"
-          : "scheduled";
+    return patient;
+  }
 
-      const title = String(body.title || service?.name || "Consulta").trim().slice(0, 140);
-      const chiefComplaint = String(body.chiefComplaint || "").trim().slice(0, 400);
-      const notes = String(body.notes || "").trim().slice(0, 1000);
-      const channel = String(body.channel || "admin").trim().slice(0, 40);
-      const confirmToken = `cnf_${makeToken(12)}`;
-      const triageToken = `trg_${makeToken(12)}`;
+  function sinalDoPedido(clinic, { body, service }) {
+    const depositCents = Math.max(
+      0,
+      Number(
+        body.depositCents ??
+          (clinic.deposit_required ? service?.deposit_cents ?? 0 : 0),
+      ),
+    );
+    return depositCents;
+  }
 
-      let pixTxid = "";
-      let pixPayload = "";
-      let pixQrDataUrl = null;
-      if (depositCents > 0 && clinic.pix_key && clinic.pix_key.trim()) {
-        const pix = await generatePixQr({
-          key: clinic.pix_key,
-          keyType: clinic.pix_key_type,
-          merchantName: clinic.pix_merchant_name || clinic.name,
-          merchantCity: clinic.pix_merchant_city || clinic.city || "Sao Paulo",
-          amountCents: depositCents,
-          description: `Sinal ${title}`.slice(0, 45),
-        });
-        pixTxid = pix.txid;
-        pixPayload = pix.payload;
-        pixQrDataUrl = pix.qrDataUrl;
-      }
+  async function pixDoSinal(clinic, p) {
+    const depositCents = p.kind === "block" ? 0 : sinalDoPedido(clinic, p);
+    if (!(depositCents > 0) || !String(clinic.pix_key || "").trim()) return null;
+    return generatePixQr({
+      key: clinic.pix_key,
+      keyType: clinic.pix_key_type,
+      merchantName: clinic.pix_merchant_name || clinic.name,
+      merchantCity: clinic.pix_merchant_city || clinic.city || "Sao Paulo",
+      amountCents: depositCents,
+      description: `Sinal ${String(p.body.title || p.service?.name || "Consulta").trim()}`.slice(0, 45),
+    });
+  }
 
+  /** Grava dentro da transação de quem chama. Devolve o agendamento formatado e o aviso para os webhooks. */
+  function gravarHorario(req, p, patient, pix, { visitId = null, seriesId = null } = {}) {
+    const clinic = req.clinic;
+    const baseOrigin = getBaseOrigin(req);
+    const { body, kind, professional, service, startsIso, endsIso, durationMin, recursos } = p;
+    const nowIso = new Date().toISOString();
+    const apptId = makeId("apt");
+    const ligar = () => {
+      if (visitId || seriesId) db.prepare("UPDATE appointments SET visit_id = ?, series_id = ? WHERE id = ?").run(visitId, seriesId, apptId);
+    };
+
+    if (kind === "block") {
+      const title = String(body.title || "Bloqueio de agenda").trim().slice(0, 140);
+      const notes = String(body.notes || "").trim().slice(0, 500);
       db.prepare(`
         INSERT INTO appointments (
           id, clinic_id, patient_id, professional_id, service_id,
           kind, title, starts_at, ends_at, duration_min, status,
-          price_cents, deposit_cents, deposit_status, deposit_paid_at,
-          pix_txid, pix_payload, confirm_token, triage_token,
-          confirmed_at, chief_complaint, channel, notes, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(
-        apptId,
-        clinic.id,
-        patient.id,
-        professional.id,
-        service?.id || null,
-        kind,
-        title,
-        startsIso,
-        endsIso,
-        durationMin,
-        requestedStatus,
-        priceCents,
-        depositCents,
-        depositStatus,
-        depositPaid ? nowIso : null,
-        pixTxid,
-        pixPayload,
-        confirmToken,
-        triageToken,
-        requestedStatus === "confirmed" ? nowIso : null,
-        chiefComplaint,
-        channel,
-        notes,
-        nowIso,
-        nowIso,
-      );
+          price_cents, deposit_cents, deposit_status, channel, notes,
+          created_at, updated_at
+        ) VALUES (?, ?, NULL, ?, NULL, 'block', ?, ?, ?, ?, 'blocked', 0, 0, 'none', 'admin', ?, ?, ?)
+      `).run(apptId, clinic.id, professional.id, title, startsIso, endsIso, durationMin, notes, nowIso, nowIso);
 
-      gravarRecursos(db, apptId, recursos);
+      ligar();
 
-      // Quem paga: o convênio escolhido ou, sem escolha, o convênio padrão do paciente.
-      // A recepção troca em "Pago por".
-      {
-        const day = startsIso.slice(0, 10);
-        let contractId = null;
-        if (body.contractId) {
-          const c = db.prepare("SELECT id, starts_on, ends_on FROM contracts WHERE id = ? AND clinic_id = ? AND kind = 'convenio' AND status = 'ativo'").get(String(body.contractId), clinic.id);
-          if (c && !(c.starts_on && day < c.starts_on) && !(c.ends_on && day > c.ends_on)) contractId = c.id;
-        } else if (body.contractId === undefined) {
-          contractId = contratoPadraoDoPaciente(db, clinic.id, patient.id, day);
-        }
-        if (contractId) db.prepare("UPDATE appointments SET contract_id = ? WHERE id = ?").run(contractId, apptId);
-      }
-
-      if (depositCents > 0) {
-        db.prepare(`
-          INSERT INTO transactions (
-            id, clinic_id, patient_id, appointment_id, professional_id,
-            type, category, description, amount_cents, method, status,
-            pix_txid, pix_payload, due_date, paid_at, created_at
-          ) VALUES (?, ?, ?, ?, ?, 'income', 'sinal_pix', ?, ?, 'pix', ?, ?, ?, ?, ?, ?)
-        `).run(
-          makeId("tx"),
-          clinic.id,
-          patient.id,
-          apptId,
-          professional.id,
-          `Sinal Pix · ${title} · ${patient.name}`,
-          depositCents,
-          depositPaid ? "paid" : "pending",
-          pixTxid,
-          pixPayload,
-          formatDateFromIso(startsIso),
-          depositPaid ? nowIso : null,
-          nowIso,
-        );
-      }
-
-      promotePatientStage(
-        db,
-        patient.id,
-        requestedStatus === "confirmed" ? "confirmado" : "agendado",
-        `Agendamento criado (${title})`,
-        req.user?.name || "admin",
-      );
-
-      const createdRow = db
+      const created = db
         .prepare(`
-          SELECT
-            a.*,
-            p.name AS patient_name, p.phone AS patient_phone, p.email AS patient_email,
-            p.stage AS patient_stage, p.allergies AS patient_allergies,
-            pr.name AS professional_name, pr.role AS professional_role,
-            pr.room_name AS professional_room_name, pr.avatar_url AS professional_avatar_url,
-            s.name AS service_name, s.category AS service_category,
-            s.duration_min AS service_duration_min, s.price_cents AS service_price_cents,
-            s.deposit_cents AS service_deposit_cents
+          SELECT a.*, pr.name AS professional_name, pr.role AS professional_role,
+            pr.room_name AS professional_room_name, pr.avatar_url AS professional_avatar_url
           FROM appointments a
-          LEFT JOIN patients p ON p.id = a.patient_id
           LEFT JOIN professionals pr ON pr.id = a.professional_id
-          LEFT JOIN services s ON s.id = a.service_id
           WHERE a.id = ?
         `)
         .get(apptId);
 
-      const formatted = formatAppointmentRow(createdRow, baseOrigin, clinic.name);
+      return { appointment: formatAppointmentRow(created, baseOrigin, clinic.name), evento: null };
+    }
 
-      dispatchWebhookEvent(db, clinic.id, "appointment.created", {
+    const priceCents = Math.max(0, Number(body.priceCents ?? service?.price_cents ?? clinic.avg_ticket_cents ?? 0));
+    const depositCents = sinalDoPedido(clinic, p);
+    const depositPaid = Boolean(body.depositPaid);
+    const depositStatus =
+      depositCents <= 0 ? "none" : depositPaid ? "paid" : "pending";
+    const requestedStatus = APPOINTMENT_STATUSES.has(body.status)
+      ? body.status
+      : depositPaid
+        ? "confirmed"
+        : "scheduled";
+
+    const title = String(body.title || service?.name || "Consulta").trim().slice(0, 140);
+    const chiefComplaint = String(body.chiefComplaint || "").trim().slice(0, 400);
+    const notes = String(body.notes || "").trim().slice(0, 1000);
+    const channel = String(body.channel || "admin").trim().slice(0, 40);
+    const confirmToken = `cnf_${makeToken(12)}`;
+    const triageToken = `trg_${makeToken(12)}`;
+
+    const pixTxid = pix?.txid || "";
+    const pixPayload = pix?.payload || "";
+
+    db.prepare(`
+      INSERT INTO appointments (
+        id, clinic_id, patient_id, professional_id, service_id,
+        kind, title, starts_at, ends_at, duration_min, status,
+        price_cents, deposit_cents, deposit_status, deposit_paid_at,
+        pix_txid, pix_payload, confirm_token, triage_token,
+        confirmed_at, chief_complaint, channel, notes, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      apptId,
+      clinic.id,
+      patient.id,
+      professional.id,
+      service?.id || null,
+      kind,
+      title,
+      startsIso,
+      endsIso,
+      durationMin,
+      requestedStatus,
+      priceCents,
+      depositCents,
+      depositStatus,
+      depositPaid ? nowIso : null,
+      pixTxid,
+      pixPayload,
+      confirmToken,
+      triageToken,
+      requestedStatus === "confirmed" ? nowIso : null,
+      chiefComplaint,
+      channel,
+      notes,
+      nowIso,
+      nowIso,
+    );
+
+    gravarRecursos(db, apptId, recursos);
+    ligar();
+
+    // Quem paga: o convênio escolhido ou, sem escolha, o convênio padrão do paciente.
+    // A recepção troca em "Pago por".
+    {
+      const day = startsIso.slice(0, 10);
+      let contractId = null;
+      if (body.contractId) {
+        const c = db.prepare("SELECT id, starts_on, ends_on FROM contracts WHERE id = ? AND clinic_id = ? AND kind = 'convenio' AND status = 'ativo'").get(String(body.contractId), clinic.id);
+        if (c && !(c.starts_on && day < c.starts_on) && !(c.ends_on && day > c.ends_on)) contractId = c.id;
+      } else if (body.contractId === undefined) {
+        contractId = contratoPadraoDoPaciente(db, clinic.id, patient.id, day);
+      }
+      if (contractId) db.prepare("UPDATE appointments SET contract_id = ? WHERE id = ?").run(contractId, apptId);
+    }
+
+    if (depositCents > 0) {
+      db.prepare(`
+        INSERT INTO transactions (
+          id, clinic_id, patient_id, appointment_id, professional_id,
+          type, category, description, amount_cents, method, status,
+          pix_txid, pix_payload, due_date, paid_at, created_at
+        ) VALUES (?, ?, ?, ?, ?, 'income', 'sinal_pix', ?, ?, 'pix', ?, ?, ?, ?, ?, ?)
+      `).run(
+        makeId("tx"),
+        clinic.id,
+        patient.id,
+        apptId,
+        professional.id,
+        `Sinal Pix · ${title} · ${patient.name}`,
+        depositCents,
+        depositPaid ? "paid" : "pending",
+        pixTxid,
+        pixPayload,
+        formatDateFromIso(startsIso),
+        depositPaid ? nowIso : null,
+        nowIso,
+      );
+    }
+
+    promotePatientStage(
+      db,
+      patient.id,
+      requestedStatus === "confirmed" ? "confirmado" : "agendado",
+      `Agendamento criado (${title})`,
+      req.user?.name || "admin",
+    );
+
+    const createdRow = db
+      .prepare(`
+        SELECT
+          a.*,
+          p.name AS patient_name, p.phone AS patient_phone, p.email AS patient_email,
+          p.stage AS patient_stage, p.allergies AS patient_allergies,
+          pr.name AS professional_name, pr.role AS professional_role,
+          pr.room_name AS professional_room_name, pr.avatar_url AS professional_avatar_url,
+          s.name AS service_name, s.category AS service_category,
+          s.duration_min AS service_duration_min, s.price_cents AS service_price_cents,
+          s.deposit_cents AS service_deposit_cents
+        FROM appointments a
+        LEFT JOIN patients p ON p.id = a.patient_id
+        LEFT JOIN professionals pr ON pr.id = a.professional_id
+        LEFT JOIN services s ON s.id = a.service_id
+        WHERE a.id = ?
+      `)
+      .get(apptId);
+
+    const formatted = formatAppointmentRow(createdRow, baseOrigin, clinic.name);
+    return {
+      appointment: formatted,
+      evento: {
         appointmentId: formatted.id,
         patientId: patient.id,
         patientName: patient.name,
@@ -1669,16 +1665,146 @@ export function createAdminRouter(db, { aoApagarPaciente, sinaisDosPacientes } =
         status: formatted.status,
         depositCents,
         depositStatus,
-      });
+      },
+    };
+  }
 
-      return res.status(201).json({
-        appointment: formatted,
-        pix: pixPayload ? { txid: pixTxid, payload: pixPayload, qrDataUrl: pixQrDataUrl } : null,
-      });
-    } catch (err) {
-      return next(err);
+  const respostaPix = (pix) => (pix ? { txid: pix.txid, payload: pix.payload, qrDataUrl: pix.qrDataUrl } : null);
+
+  /** Erro com `status` vira resposta; o resto segue para o tratamento geral. */
+  const rotaAgenda = (fn) => async (req, res, next) => {
+    try {
+      await fn(req, res);
+    } catch (e) {
+      if (!e.status || e.status >= 500) return next(e);
+      res.status(e.status).json({ error: e.message, code: e.code, ...(e.conflict ? { conflict: e.conflict } : {}) });
     }
-  });
+  };
+
+  /**
+   * POST /api/admin/appointments
+   * Cria consulta, retorno, encaixe ou bloqueio na agenda.
+   */
+  router.post("/appointments", rotaAgenda(async (req, res) => {
+    const body = req.body || {};
+    const p = prepararHorario(req, body);
+    if (!body.allowOverlap) conferirHorario(req, p);
+    const pix = await pixDoSinal(req.clinic, p);
+    const { appointment, evento } = transacao(db, () => {
+      // De novo, dentro da transação: gerar o Pix demora e outra pessoa pode ter marcado.
+      if (!body.allowOverlap) conferirHorario(req, p);
+      return gravarHorario(req, p, p.kind === "block" ? null : pacienteDoPedido(req, body, p.service), pix);
+    });
+    if (evento) dispatchWebhookEvent(db, req.clinic.id, "appointment.created", evento);
+    return res.status(201).json(evento ? { appointment, pix: respostaPix(pix) } : { appointment });
+  }));
+
+  /**
+   * POST /api/admin/appointments/serie
+   * Vários serviços seguidos e/ou várias datas. Com `simular`, só confere cada data e sugere outro horário.
+   * Grava tudo ou nada.
+   */
+  router.post("/appointments/serie", rotaAgenda(async (req, res) => {
+    const { ocorrencias, servicos, ...comum } = req.body || {};
+    const pedido = lerPedido(req.body || {});
+    const montar = (o, i) => encadear(o, pedido.servicos.map((s, j) => ({
+      ...comum,
+      startsAt: undefined,
+      endsAt: undefined,
+      title: j ? undefined : comum.title,
+      ...s,
+      // Sinal e presença confirmada são da primeira visita; o sinal fica no primeiro serviço dela.
+      ...(i || j ? { depositCents: 0 } : {}),
+      ...(i ? { depositPaid: false, status: undefined } : {}),
+      ...(!i && j && comum.depositPaid ? { depositPaid: false, status: "confirmed" } : {}),
+    })), (b) => prepararHorario(req, b));
+    const visitas = pedido.ocorrencias.map(montar);
+    const janela = (v) => [Date.parse(v[0].startsIso), Date.parse(v[v.length - 1].endsIso)];
+    const motivoDe = (v) => {
+      try {
+        for (const p of v) conferirHorario(req, p);
+        return "";
+      } catch (e) {
+        if (e.status !== 409) throw e;
+        return e.message;
+      }
+    };
+    const cruza = (i) => {
+      const [ini, fim] = janela(visitas[i]);
+      return visitas.slice(0, i).some((v) => janela(v)[0] < fim && ini < janela(v)[1]);
+    };
+
+    if (comum.simular) {
+      const datas = visitas.map((v, i) => {
+        const motivo = cruza(i) ? "Repete um horário desta mesma lista." : motivoDe(v);
+        const aviso = v.map((p) => avisoDoHorario(req.clinic, p)).find(Boolean) || "";
+        let sugestao = null;
+        if (motivo || aviso) {
+          const { date, time } = pedido.ocorrencias[i];
+          const perto = (h) => Math.abs(Date.parse(`${date}T${h}:00Z`) - Date.parse(`${date}T${time}:00Z`));
+          const { slots } = computeAvailableSlots(db, req.clinic, { date, professionalId: v[0].professional.id, durationMin: v[0].durationMin, recursos: v[0].recursos });
+          sugestao = slots.map((x) => x.time).sort((a, b) => perto(a) - perto(b)).slice(0, 30).find((h) => {
+            const outra = montar({ date, time: h }, 1);
+            return !motivoDe(outra) && !outra.some((p) => avisoDoHorario(req.clinic, p));
+          }) || null;
+        }
+        return { ...pedido.ocorrencias[i], livre: !motivo, motivo, aviso, sugestao };
+      });
+      return res.json({ datas });
+    }
+
+    const primeiro = visitas[0][0];
+    if (primeiro.kind !== "block" && visitas[0].length > 1) {
+      const preco = Number(primeiro.body.priceCents ?? primeiro.service?.price_cents ?? 0);
+      if (preco > 0 && sinalDoPedido(req.clinic, primeiro) > preco) throw falha(400, "O sinal não pode passar do valor do primeiro serviço.", "INVALID_DEPOSIT");
+    }
+    const conferirTudo = (i) => {
+      if (comum.allowOverlap) return;
+      const motivo = motivoDe(visitas[i]);
+      if (motivo) throw falha(409, visitas.length > 1 ? `${formatDateBrShort(pedido.ocorrencias[i].date)}: ${motivo}` : motivo, "SLOT_CONFLICT");
+    };
+    visitas.forEach((_, i) => conferirTudo(i));
+    const pix = await pixDoSinal(req.clinic, primeiro);
+    const seriesId = visitas.length > 1 ? makeId("ser") : null;
+    const criados = transacao(db, () => {
+      const patient = primeiro.kind === "block" ? null : pacienteDoPedido(req, comum, primeiro.service);
+      return visitas.flatMap((v, i) => {
+        // Dentro da transação, a data já enxerga as anteriores da mesma lista.
+        conferirTudo(i);
+        const visitId = v.length > 1 ? makeId("vis") : null;
+        return v.map((p) => gravarHorario(req, p, patient, p === primeiro ? pix : null, { visitId, seriesId }));
+      });
+    });
+    for (const c of criados) if (c.evento) dispatchWebhookEvent(db, req.clinic.id, "appointment.created", c.evento);
+    audit(db, req, "appointment.series_created", { meta: { datas: visitas.length, servicos: pedido.servicos.length } });
+    return res.status(201).json({ appointment: criados[0].appointment, pix: respostaPix(pix), criados: criados.length, datas: visitas.length });
+  }));
+
+  const horarioDaClinica = (req) => {
+    const a = db.prepare("SELECT * FROM appointments WHERE id = ? AND clinic_id = ?").get(req.params.id, req.clinic.id);
+    if (!a) throw falha(404, "Agendamento não encontrado.", "NOT_FOUND");
+    if (isRestrictedToOwnProfessional(req) && a.professional_id !== req.professionalId) throw falha(403, "Esta agenda não é sua.", "ROLE_FORBIDDEN");
+    return a;
+  };
+
+  /** Outros serviços da visita e posição na repetição. */
+  router.get("/appointments/:id/grupo", rotaAgenda((req, res) => res.json(grupoDe(db, horarioDaClinica(req)))));
+
+  /** Cancela a visita toda, ou este horário e os próximos da repetição. Bloqueio é apagado, como no cancelamento de um só. */
+  router.post("/appointments/:id/cancelar", rotaAgenda((req, res) => {
+    const alvos = transacao(db, () => {
+      const lista = alcanceDoCancelamento(db, horarioDaClinica(req), req.body?.alcance);
+      const nowIso = new Date().toISOString();
+      for (const a of lista) {
+        if (a.kind === "block") db.prepare("DELETE FROM appointments WHERE id = ?").run(a.id);
+        else db.prepare("UPDATE appointments SET status = 'cancelled', updated_at = ? WHERE id = ?").run(nowIso, a.id);
+      }
+      return lista;
+    });
+    for (const a of alvos) if (a.kind !== "block") dispatchWebhookEvent(db, req.clinic.id, "appointment.cancelled", { appointmentId: a.id, patientId: a.patient_id });
+    audit(db, req, "appointment.group_cancelled", { meta: { alcance: String(req.body?.alcance), quantos: alvos.length } });
+    return res.json({ ok: true, cancelados: alvos.length });
+  }));
 
   /**
    * PATCH /api/admin/appointments/:id

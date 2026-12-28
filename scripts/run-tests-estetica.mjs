@@ -452,7 +452,24 @@ try {
       // Remarcou: confirma o horário novo.
       db.prepare("UPDATE appointments SET starts_at = ? WHERE id = ?").run(toSaoPauloIso(em(22 * 3600e3)), futuro);
       assert.equal(await automacoes.rodar(meioDia), 1);
+      // Visita com dois serviços: uma mensagem só, com os dois nomes. Repetição: um aviso de agendamento, não um por data.
+      const daVisita = [atendimento(pid, { status: "scheduled", quando: em(10 * 3600e3), criado: criadoAntes }), atendimento(pid, { status: "scheduled", quando: em(11 * 3600e3), criado: criadoAntes })];
+      for (const id of daVisita) db.prepare("UPDATE appointments SET visit_id = 'vis_t' WHERE id = ?").run(id);
+      textos();
+      assert.equal(await automacoes.rodar(meioDia), 1);
+      const [doPar] = textos();
+      assert.ok(doPar.includes(`cnf_${daVisita[0]}`), doPar);
       await desliga("confirmacao");
+      db.prepare("UPDATE appointments SET status = 'cancelled' WHERE visit_id = 'vis_t'").run();
+      await liga("agendamento");
+      retro("agendamento");
+      const daSerie = [2, 9, 16].map((n) => atendimento(pid, { status: "scheduled", quando: em(n * DIA), criado: em(-3600e3).toISOString() }));
+      for (const id of daSerie) db.prepare("UPDATE appointments SET series_id = 'ser_t' WHERE id = ?").run(id);
+      assert.equal(await automacoes.rodar(meioDia), 1);
+      assert.ok(textos()[0].includes(`cnf_${daSerie[0]}`));
+      assert.equal(await automacoes.rodar(meioDia), 0);
+      db.prepare("DELETE FROM appointments WHERE series_id = 'ser_t' OR visit_id = 'vis_t'").run();
+      await desliga("agendamento");
 
       // Agendamento: só o que foi marcado depois de ligar.
       textos();
@@ -727,6 +744,88 @@ try {
     const f = db.prepare("SELECT * FROM services WHERE id = ?").get(s.id);
     assert.deepEqual([f.price_cents, f.category, f.featured, f.cost_cents], [11000, "Verão", 0, 1234]);
     assert.equal(preco(apt), 10000, "o que já estava marcado não muda de preço");
+  });
+
+  await test("Agenda: vários serviços seguidos viram uma visita, com uma resposta só do paciente", async () => {
+    const [p1, p2] = db.prepare("SELECT id FROM professionals WHERE clinic_id = ? AND active = 1 ORDER BY created_at LIMIT 2").all(C).map((p) => p.id);
+    let dia = addDaysToDateStr(hoje, 35);
+    while (new Date(`${dia}T12:00:00Z`).getUTCDay() !== 3) dia = addDaysToDateStr(dia, 1);
+    const base = { patientName: "Vera Visita", patientPhone: "11900009901", ocorrencias: [{ date: dia, time: "09:00" }], depositCents: 5000 };
+    const servicos = [
+      { serviceId: servico.id, professionalId: p1, durationMin: 45, priceCents: 20000 },
+      { serviceId: servico.id, professionalId: p2, durationMin: 30, priceCents: 10000 },
+    ];
+    assert.equal((await med("POST", "/appointments/serie", { ...base, servicos })).status, 403);
+    assert.equal((await rec("POST", "/appointments/serie", { ...base, servicos, depositCents: 25000 })).code, "INVALID_DEPOSIT");
+    const r = await rec("POST", "/appointments/serie", { ...base, servicos });
+    assert.equal(r.status, 201, JSON.stringify(r.json));
+    assert.equal(r.json.criados, 2);
+    const linhas = db.prepare("SELECT * FROM appointments WHERE visit_id = ? ORDER BY starts_at").all(r.json.appointment.visitId);
+    assert.deepEqual(linhas.map((a) => [a.starts_at.slice(11, 16), a.professional_id, a.price_cents, a.deposit_cents, a.series_id]), [["09:00", p1, 20000, 5000, null], ["09:45", p2, 10000, 0, null]]);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM patients WHERE phone LIKE '%11900009901'").get().n, 1);
+
+    // O segundo serviço ocupado impede tudo: nada fica pela metade.
+    const antes = db.prepare("SELECT COUNT(*) AS n FROM appointments").get().n;
+    const x = await rec("POST", "/appointments/serie", { ...base, patientPhone: "11900009902", ocorrencias: [{ date: dia, time: "08:30" }], servicos: [{ ...servicos[0], professionalId: p2 }, { ...servicos[0], professionalId: p2 }], });
+    assert.equal(x.status, 409);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM appointments").get().n, antes);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM patients WHERE phone LIKE '%11900009902'").get().n, 0);
+
+    const link = `${BASE}/api/public/confirm/${linhas[0].confirm_token}`;
+    const responder = (body) => fetch(link, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    assert.deepEqual((await (await fetch(link)).json()).appointment.visita.map((v) => v.startsAt.slice(11, 16)), ["09:45"]);
+    assert.equal((await responder({ action: "reschedule", startsAt: `${dia}T15:00:00-03:00` })).status, 409);
+    const status = () => db.prepare("SELECT status FROM appointments WHERE visit_id = ? ORDER BY starts_at").all(linhas[0].visit_id).map((a) => a.status);
+    assert.equal((await responder({ action: "confirm" })).status, 200);
+    assert.deepEqual(status(), ["confirmed", "confirmed"]);
+    assert.equal((await rec("GET", `/appointments/${linhas[1].id}/grupo`)).json.visita.length, 2);
+    assert.equal((await rec("POST", `/appointments/${linhas[1].id}/cancelar`, { alcance: "proximos" })).code, "INVALID_SCOPE");
+    assert.equal((await responder({ action: "cancel" })).status, 200);
+    assert.deepEqual(status(), ["cancelled", "cancelled"]);
+  });
+
+  await test("Agenda: repetição confere cada data, sugere outra hora, grava tudo ou nada e cancela os próximos", async () => {
+    let dia = addDaysToDateStr(hoje, 60);
+    while (new Date(`${dia}T12:00:00Z`).getUTCDay() !== 3) dia = addDaysToDateStr(dia, 1);
+    const datas = [0, 7, 14, 21].map((n) => ({ date: addDaysToDateStr(dia, n), time: "10:00" }));
+    const outro = await rec("POST", "/appointments", { professionalId: prof, date: datas[2].date, time: "10:15", durationMin: 30, serviceId: servico.id, patientName: "Otto Ocupado", patientPhone: "11900009903" });
+    assert.equal(outro.status, 201);
+    const base = { patientName: "Rosa Repete", patientPhone: "11900009904", servicos: [{ serviceId: servico.id, professionalId: prof, durationMin: 30, priceCents: 9000 }], depositCents: 2000, status: "confirmed" };
+    const total = () => db.prepare("SELECT COUNT(*) AS n FROM appointments").get().n;
+    const antes = total();
+    const domingo = { date: addDaysToDateStr(dia, 4), time: "10:00" };
+    const sim = (await rec("POST", "/appointments/serie", { ...base, simular: true, ocorrencias: [...datas, domingo, datas[0]] })).json.datas;
+    assert.equal(total(), antes, "conferir não grava");
+    assert.deepEqual(sim.map((d) => d.livre), [true, true, false, true, true, false]);
+    assert.match(sim[2].motivo, /10:15 às 10:45/);
+    assert.ok(sim[2].sugestao && sim[2].sugestao !== "10:00");
+    assert.match(sim[4].aviso, /não atende neste dia/);
+    const recusa = await rec("POST", "/appointments/serie", { ...base, ocorrencias: datas });
+    assert.equal(recusa.status, 409);
+    assert.equal(total(), antes, "uma data ocupada: nada é gravado");
+    assert.equal((await rec("POST", "/appointments/serie", { ...base, ocorrencias: [datas[0], datas[0]] })).status, 409, "a mesma hora duas vezes na lista");
+    assert.equal(total(), antes);
+    for (const ruim of [[], [{ date: "2027-02-30", time: "10:00" }], [{ date: dia, time: "25:00" }], Array(61).fill(datas[0])]) {
+      assert.equal((await rec("POST", "/appointments/serie", { ...base, ocorrencias: ruim })).status, 400);
+    }
+    datas[2].time = sim[2].sugestao;
+    const r = await rec("POST", "/appointments/serie", { ...base, ocorrencias: datas });
+    assert.equal(r.status, 201, JSON.stringify(r.json));
+    const linhas = db.prepare("SELECT * FROM appointments WHERE series_id = ? ORDER BY starts_at").all(r.json.appointment.seriesId);
+    assert.deepEqual(linhas.map((a) => [a.status, a.deposit_cents]), [["confirmed", 2000], ["scheduled", 0], ["scheduled", 0], ["scheduled", 0]]);
+    assert.deepEqual((await rec("GET", `/appointments/${linhas[1].id}/grupo`)).json.serie, { posicao: 2, total: 4, proximas: 3 });
+    assert.equal((await rec("POST", `/appointments/${linhas[1].id}/cancelar`, { alcance: "proximos" })).json.cancelados, 3);
+    assert.equal(db.prepare("SELECT status FROM appointments WHERE id = ?").get(linhas[0].id).status, "confirmed");
+
+    // Bloqueio também repete, e cancelar os próximos apaga.
+    const b = await rec("POST", "/appointments/serie", { kind: "block", title: "Curso", servicos: [{ professionalId: prof, durationMin: 60 }], ocorrencias: datas.map((d) => ({ ...d, time: "17:00" })) });
+    assert.equal(b.json.criados, 4, JSON.stringify(b.json));
+    assert.equal((await rec("POST", `/appointments/${b.json.appointment.id}/cancelar`, { alcance: "proximos" })).json.cancelados, 4);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM appointments WHERE title = 'Curso'").get().n, 0);
+
+    // Remarcar arrastando é o PATCH com dia, hora e profissional.
+    const p = await rec("PATCH", `/appointments/${linhas[0].id}`, { date: datas[1].date, time: "11:15", professionalId: prof });
+    assert.deepEqual([p.json.appointment.date, p.json.appointment.time, p.json.appointment.durationMin], [datas[1].date, "11:15", 30]);
   });
 
   await test("Depois da demo, o npm start deixa criar a conta dona, só com o código do terminal", async () => {
