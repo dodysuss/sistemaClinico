@@ -429,7 +429,7 @@ export function buildMonthReportSpec(r: MonthReport, clinicName: string): Execut
         table: {
           title: "Repasse por profissional",
           columns: ["Profissional", "Produção", "Recebido", "Comissão", "Repasse"],
-          rows: r.byProfessional.map((x) => [x.name, money(x.producedCents), money(x.receivedCents), pct(x.commissionPct), money(x.payoutCents)]),
+          rows: r.byProfessional.map((x) => [x.name, money(x.producedCents), money(x.receivedCents), x.commissionVaries ? "por serviço" : pct(x.commissionPct), money(x.payoutCents)]),
         },
         insights: [
           `Repasse total do mês: ${money(s.payoutCents)}, calculado sobre o que cada profissional recebeu.`,

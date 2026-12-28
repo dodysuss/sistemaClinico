@@ -155,6 +155,7 @@ export const AdminPlanos: React.FC<{ context: AdminContextResponse; accesses: Ac
                   </div>
                   <div className="asp-linha">
                     <strong className="mono">{formatCurrency(p.priceCents)}</strong>
+                    {p.items.length === 1 && p.items[0].sessions > 1 && <span className="es-fraco">{formatCurrency(Math.round(p.priceCents / p.items[0].sessions))} por sessão</span>}
                     {isGestao && (
                       <>
                         <button type="button" className="btn btn-secondary btn-sm" onClick={() => setEditor({ plano: p })}><Pencil size={14} /> Editar</button>

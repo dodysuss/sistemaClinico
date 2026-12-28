@@ -12,6 +12,8 @@ import {
   getMembershipRole,
 } from "./auth.mjs";
 import { audit, origemDoPainel } from "./security.mjs";
+import { alterarServicosEmMassa, extrasDoServico, financeiroDoServico, gravarRecursos, recursosDe, salvarExtras } from "./recursos.mjs";
+import { comErro, transacao } from "./rotas-util.mjs";
 import {
   hashSecret,
   makeId,
@@ -334,6 +336,8 @@ function formatServiceRow(s) {
     active: Boolean(s.active),
     sortOrder: s.sort_order,
     createdAt: s.created_at,
+    ...extrasDoServico(s),
+    onlineProfessionalIds: safeJsonParse(s.online_professionals_json, []),
   };
 }
 
@@ -881,10 +885,14 @@ export function buildFinanceSummary(db, clinic, filters = {}) {
         t.*,
         p.name AS patient_name,
         p.phone AS patient_phone,
-        pr.name AS professional_name
+        pr.name AS professional_name,
+        sv.commission_pct AS service_commission_pct,
+        COALESCE(sv.commission_pct, pr.commission_pct, 0) AS applied_commission_pct
       FROM transactions t
       LEFT JOIN patients p ON p.id = t.patient_id
       LEFT JOIN professionals pr ON pr.id = t.professional_id
+      LEFT JOIN appointments ap ON ap.id = t.appointment_id
+      LEFT JOIN services sv ON sv.id = ap.service_id
       WHERE ${conditions.join(" AND ")}
       ORDER BY t.due_date DESC, t.created_at DESC
     `)
@@ -933,9 +941,12 @@ export function buildFinanceSummary(db, clinic, filters = {}) {
           const ps = profStatsMap.get(row.professional_id) || {
             grossPaidCents: 0,
             pendingCents: 0,
+            payout: 0,
             txCount: 0,
           };
           ps.grossPaidCents += amt;
+          ps.payout += amt * Number(row.applied_commission_pct || 0);
+          if (row.service_commission_pct !== null) ps.varia = true;
           ps.txCount += 1;
           profStatsMap.set(row.professional_id, ps);
         }
@@ -950,6 +961,7 @@ export function buildFinanceSummary(db, clinic, filters = {}) {
           const ps = profStatsMap.get(row.professional_id) || {
             grossPaidCents: 0,
             pendingCents: 0,
+            payout: 0,
             txCount: 0,
           };
           ps.pendingCents += amt;
@@ -976,9 +988,10 @@ export function buildFinanceSummary(db, clinic, filters = {}) {
     .all(clinic.id);
 
   const professionalPayouts = professionals.map((prof) => {
-    const stats = profStatsMap.get(prof.id) || { grossPaidCents: 0, pendingCents: 0, txCount: 0 };
+    const stats = profStatsMap.get(prof.id) || { grossPaidCents: 0, pendingCents: 0, payout: 0, txCount: 0 };
     const commissionPct = Number(prof.commission_pct || 0);
-    const payoutCents = Math.round((stats.grossPaidCents * commissionPct) / 100);
+    // Serviço com comissão própria vale mais que o padrão do profissional.
+    const payoutCents = Math.round(stats.payout / 100);
     const clinicMarginCents = stats.grossPaidCents - payoutCents;
     return {
       professionalId: prof.id,
@@ -987,6 +1000,7 @@ export function buildFinanceSummary(db, clinic, filters = {}) {
       avatarUrl: prof.avatar_url,
       active: Boolean(prof.active),
       commissionPct,
+      commissionVaries: Boolean(stats.varia),
       grossPaidCents: stats.grossPaidCents,
       pendingCents: stats.pendingCents,
       payoutCents,
@@ -1815,15 +1829,23 @@ export function createGrowthAdminRouter(db) {
   });
 
   // --- CRUD Serviços ---
+  const rotaServico = comErro("servicos");
   router.get("/studio/services", (req, res) => {
     const services = db
       .prepare("SELECT * FROM services WHERE clinic_id = ? ORDER BY active DESC, sort_order ASC, created_at ASC")
       .all(req.clinic.id)
-      .map(formatServiceRow);
+      // Custo e comissão são assunto da gestão; a recepção lê a lista sem eles.
+      .map((s) => ({ ...formatServiceRow(s), ...(req.clinicAccesses?.has("gestao") ? financeiroDoServico(s) : {}) }));
     return res.json({ services });
   });
 
-  router.post("/studio/services", (req, res) => {
+  router.post("/studio/services/massa", rotaServico((req, res) => {
+    const n = transacao(db, () => alterarServicosEmMassa(db, req.clinic.id, req.body || {}));
+    audit(db, req, "service.bulk_update", { meta: { acao: String(req.body.acao), quantos: n } });
+    return res.json({ ok: true, alterados: n });
+  }));
+
+  router.post("/studio/services", rotaServico((req, res) => {
     const clinic = req.clinic;
     const body = req.body || {};
     const name = String(body.name || "").trim().slice(0, 120);
@@ -1835,6 +1857,7 @@ export function createGrowthAdminRouter(db) {
     const maxOrder =
       db.prepare("SELECT COALESCE(MAX(sort_order), 0) AS m FROM services WHERE clinic_id = ?").get(clinic.id)?.m || 0;
 
+    transacao(db, () => {
     db.prepare(`
       INSERT INTO services (
         id, clinic_id, name, category, description, duration_min,
@@ -1849,16 +1872,18 @@ export function createGrowthAdminRouter(db) {
       Math.max(10, Math.min(360, Math.round(Number(body.durationMin || 45)))),
       Math.max(0, Math.round(Number(body.priceCents || 0))),
       Math.max(0, Math.round(Number(body.depositCents || 0))),
-      Math.max(7, Math.min(730, Math.round(Number(body.returnCycleDays || 180)))),
+      Math.max(1, Math.min(3650, Math.round(Number(body.returnCycleDays || 180)))),
       body.featured === false ? 0 : 1,
       body.active === false ? 0 : 1,
       body.sortOrder != null ? Math.round(Number(body.sortOrder)) : maxOrder + 1,
       nowIso,
     );
+    salvarExtras(db, clinic.id, db.prepare("SELECT * FROM services WHERE id = ?").get(id), body);
+    });
 
     const created = db.prepare("SELECT * FROM services WHERE id = ? LIMIT 1").get(id);
-    return res.status(201).json({ service: formatServiceRow(created) });
-  });
+    return res.status(201).json({ service: { ...formatServiceRow(created), ...financeiroDoServico(created) } });
+  }));
 
   function handleUpdateService(req, res) {
     const clinic = req.clinic;
@@ -1869,6 +1894,7 @@ export function createGrowthAdminRouter(db) {
       return res.status(404).json({ error: "Serviço não encontrado.", code: "NOT_FOUND" });
     }
     const body = req.body || {};
+    const { disputas } = transacao(db, () => {
     db.prepare(`
       UPDATE services SET
         name = ?, category = ?, description = ?, duration_min = ?,
@@ -1882,19 +1908,21 @@ export function createGrowthAdminRouter(db) {
       body.durationMin != null ? Math.max(10, Math.min(360, Math.round(Number(body.durationMin)))) : existing.duration_min,
       body.priceCents != null ? Math.max(0, Math.round(Number(body.priceCents))) : existing.price_cents,
       body.depositCents != null ? Math.max(0, Math.round(Number(body.depositCents))) : existing.deposit_cents,
-      body.returnCycleDays != null ? Math.max(7, Math.min(730, Math.round(Number(body.returnCycleDays)))) : existing.return_cycle_days,
+      body.returnCycleDays != null ? Math.max(1, Math.min(3650, Math.round(Number(body.returnCycleDays)))) : existing.return_cycle_days,
       body.featured != null ? (body.featured ? 1 : 0) : existing.featured,
       body.active != null ? (body.active ? 1 : 0) : existing.active,
       body.sortOrder != null ? Math.round(Number(body.sortOrder)) : existing.sort_order,
       existing.id,
       clinic.id,
     );
+    return salvarExtras(db, clinic.id, existing, body);
+    });
     const updated = db.prepare("SELECT * FROM services WHERE id = ? LIMIT 1").get(existing.id);
-    return res.json({ service: formatServiceRow(updated) });
+    return res.json({ service: { ...formatServiceRow(updated), ...financeiroDoServico(updated) }, disputas });
   }
 
-  router.put("/studio/services/:id", handleUpdateService);
-  router.patch("/studio/services/:id", handleUpdateService);
+  router.put("/studio/services/:id", rotaServico(handleUpdateService));
+  router.patch("/studio/services/:id", rotaServico(handleUpdateService));
 
   router.delete("/studio/services/:id", (req, res) => {
     const clinic = req.clinic;
@@ -3149,7 +3177,7 @@ export function createPublicApiV1Router(db) {
       const endsAt = toSaoPauloIso(new Date(endMs).toISOString());
 
       if (!body.allowOverlap) {
-        const slotCheck = isProfessionalSlotFree(db, clinic, professional, startsAt, durationMin);
+        const slotCheck = isProfessionalSlotFree(db, clinic, professional, startsAt, durationMin, { recursos: recursosDe(service) });
         if (!slotCheck.ok) {
           return res.status(409).json({
             error: slotCheck.reason || "Horário já ocupado para este profissional.",
@@ -3253,6 +3281,7 @@ export function createPublicApiV1Router(db) {
         nowIso,
         nowIso,
       );
+      gravarRecursos(db, id, recursosDe(service));
 
       if (depositCents > 0) {
         db.prepare(`

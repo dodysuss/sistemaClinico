@@ -16,10 +16,11 @@ export const ListaDoDia: React.FC<{
   status: Record<string, { label: string; tone: string }>;
   consultorio: boolean;
   filtrando: boolean;
+  estilo: (a: AppointmentItem) => React.CSSProperties;
   onAbrir: (a: AppointmentItem) => void;
   onAgendar: (l: { professionalId: string; time: string }) => void;
   onGrade?: () => void;
-}> = ({ titulo, eHoje, agora, itens, livres, profissionais, status, consultorio, filtrando, onAbrir, onAgendar, onGrade }) => {
+}> = ({ titulo, eHoje, agora, itens, livres, profissionais, status, consultorio, filtrando, estilo, onAbrir, onAgendar, onGrade }) => {
   const varios = profissionais.length > 1;
   const nome = (id: string) => profissionais.find((p) => p.id === id)?.name || "";
   const marcados = itens.filter((a) => a.kind !== "block" && a.status !== "cancelled").length;
@@ -31,7 +32,7 @@ export const ListaDoDia: React.FC<{
       em: minutos(a.time),
       ordem: 1,
       el: (
-        <button key={a.id} type="button" className={`agl-card is-${a.status}${bloqueio ? " is-block" : ""}`} onClick={() => onAbrir(a)}>
+        <button key={a.id} type="button" className={`agl-card is-${a.status}${bloqueio ? " is-block" : ""}`} style={bloqueio ? undefined : estilo(a)} onClick={() => onAbrir(a)}>
           <span className="agl-hora">
             <strong>{a.time}</strong>
             <small>{duracao(a.durationMin)}</small>

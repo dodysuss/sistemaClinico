@@ -293,7 +293,7 @@ export const AdminRelatorios: React.FC<{ context: AdminContextResponse }> = ({ c
                       <td className="mono">{formatCurrency(x.producedCents)}</td>
                       <td className="mono">{formatCurrency(x.receivedCents)}</td>
                       <td className="mono">
-                        {formatCurrency(x.payoutCents)} <small>{pct(x.commissionPct)}</small>
+                        {formatCurrency(x.payoutCents)} <small>{x.commissionVaries ? "varia por serviço" : pct(x.commissionPct)}</small>
                       </td>
                     </tr>
                   ))}

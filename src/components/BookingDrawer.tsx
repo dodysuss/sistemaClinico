@@ -29,6 +29,7 @@ import {
   ApiError,
   api,
   formatCurrency,
+  precoPublico,
   formatDateBr,
   formatTimeBr,
   type ProfessionalItem,
@@ -670,7 +671,7 @@ export const BookingDrawer: React.FC<BookingDrawerProps> = ({
                             {srv.durationMin} min
                           </span>
                         </div>
-                        <span className="cl-bk-price">{formatCurrency(srv.priceCents)}</span>
+                        <span className="cl-bk-price">{precoPublico(srv.priceCents)}</span>
                       </div>
 
                       <strong className="cl-bk-card-title">{srv.name}</strong>
@@ -709,7 +710,7 @@ export const BookingDrawer: React.FC<BookingDrawerProps> = ({
                   <div>
                     <span>Procedimento selecionado</span>
                     <strong>
-                      {selectedService.name} · {formatCurrency(selectedService.priceCents)} (
+                      {selectedService.name} · {precoPublico(selectedService.priceCents)} (
                       {selectedService.durationMin} min)
                     </strong>
                   </div>
@@ -1006,7 +1007,7 @@ export const BookingDrawer: React.FC<BookingDrawerProps> = ({
                 <div className="cl-bk-summary-row">
                   <span>Valor da consulta ({selectedService?.durationMin} min)</span>
                   <strong className="is-mono">
-                    {formatCurrency(selectedService?.priceCents)}
+                    {precoPublico(selectedService?.priceCents)}
                   </strong>
                 </div>
                 <div className="cl-bk-summary-row is-highlight">

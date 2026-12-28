@@ -184,6 +184,9 @@ export interface ProfessionalItem {
   active?: boolean;
 }
 
+/** Preço no site: sem valor, ou escondido pela clínica, aparece "Consulte". */
+export const precoPublico = (cents?: number | null) => (cents ? formatCurrency(cents) : "Consulte");
+
 export interface ServiceItem {
   id: string;
   clinicId: string;
@@ -199,6 +202,19 @@ export interface ServiceItem {
   photoUrl?: string;
   active?: boolean;
   sortOrder?: number;
+  color?: string;
+  roomId?: string | null;
+  equipmentId?: string | null;
+  hidePrice?: boolean;
+}
+
+/** Sala ou equipamento. `exclusive` = um atendimento por vez. */
+export interface Recurso {
+  id: string;
+  kind: "sala" | "equipamento";
+  name: string;
+  exclusive: boolean;
+  active: boolean;
 }
 
 export type DiaStatus = "scheduled" | "confirmed" | "waiting" | "in_progress" | "completed" | "no_show" | "cancelled";
@@ -878,6 +894,8 @@ export interface MonthReport {
     name: string;
     role: string;
     commissionPct: number;
+    /** Algum recebimento usou a comissão própria do serviço. */
+    commissionVaries?: boolean;
     scheduled: number;
     completed: number;
     noShow: number;
@@ -1332,6 +1350,8 @@ export interface AppointmentItem {
   patientId: string | null;
   professionalId: string;
   serviceId: string | null;
+  roomId?: string | null;
+  equipmentId?: string | null;
   /** Convênio que paga o atendimento; null = particular. */
   contractId?: string | null;
   kind: AppointmentKind;
@@ -1441,6 +1461,7 @@ export interface FinancePeriodo {
 
 export interface AppointmentsListResponse {
   expediente?: Expediente;
+  recursos?: Recurso[];
   range: { from: string; to: string };
   counts: {
     total: number;
@@ -1708,7 +1729,7 @@ export const api = {
         slug ? `/api/public/clinic/${encodeURIComponent(slug)}` : "/api/public/clinic",
         { includeClinic: false },
       ),
-    getSlots: (slug: string, query: { date?: string; days?: number; serviceId?: string; professionalId?: string; durationMin?: number }) =>
+    getSlots: (slug: string, query: { date?: string; days?: number; serviceId?: string; professionalId?: string; durationMin?: number; token?: string }) =>
       request<PublicSlotsResponse>(`/api/public/clinic/${encodeURIComponent(slug)}/slots`, {
         query,
         includeClinic: false,
@@ -1839,7 +1860,7 @@ export const api = {
       search?: string;
     }) => request<AppointmentsListResponse>("/api/admin/appointments", { query }),
     agendaDias: (query: { from: string; to: string; professionalId?: string }) => request<{ dias: Record<string, DiaDaAgenda> }>("/api/admin/appointments/dias", { query }),
-    horariosLivres: (query: { date: string; professionalId: string; durationMin: number }) => request<{ horarios: string[] }>("/api/admin/appointments/livres", { query }),
+    horariosLivres: (query: { date: string; professionalId: string; durationMin: number; roomId?: string; equipmentId?: string }) => request<{ horarios: string[] }>("/api/admin/appointments/livres", { query }),
     getAppointment: (id: string) =>
       request<{ appointment: AppointmentItem }>(
         `/api/admin/appointments/${encodeURIComponent(id)}`,
@@ -2369,6 +2390,8 @@ export const api = {
       ),
     createService: (body: Record<string, unknown>) =>
       request<Record<string, unknown>>("/api/admin/studio/services", { method: "POST", body }),
+    servicosEmMassa: (body: { ids: string[]; acao: "preco" | "categoria" | "link" | "ativo"; valor: string | number | boolean }) =>
+      request<{ alterados: number }>("/api/admin/studio/services/massa", { method: "POST", body }),
     updateService: (id: string, body: Record<string, unknown>) =>
       request<Record<string, unknown>>(`/api/admin/studio/services/${encodeURIComponent(id)}`, {
         method: "PUT",
@@ -2564,6 +2587,11 @@ export const api = {
   },
 
   /* ---------- MENSAGENS AUTOMÁTICAS ---------- */
+  recursos: {
+    listar: () => request<{ recursos: Recurso[] }>("/api/admin/recursos"),
+    salvar: (body: { id?: string; kind?: Recurso["kind"]; name?: string; exclusive?: boolean; active?: boolean }) =>
+      request<{ id: string; recursos: Recurso[] }>(`/api/admin/recursos${body.id ? `/${encodeURIComponent(body.id)}` : ""}`, { method: body.id ? "PUT" : "POST", body }),
+  },
   /** Ferramentas da base de pacientes. */
   clientes: {
     repetidos: () => request<{ total: number; pares: Array<{ motivo: "cpf" | "telefone" | "nome"; a: ClienteResumo; b: ClienteResumo }> }>("/api/admin/clientes/repetidos"),

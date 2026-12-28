@@ -55,13 +55,20 @@ export const AjudaGuiada: React.FC<{ section: AdminSection; onFechar: () => void
   const medir = useCallback(() => setCaixa(achar(passo?.alvo)?.getBoundingClientRect() || null), [passo]);
 
   useLayoutEffect(() => {
-    const el = achar(passo?.alvo);
-    // Barra fixa não rola; alvo mais alto que a tela aparece pelo começo.
-    if (el) el.scrollIntoView({ block: el.offsetHeight > window.innerHeight * 0.5 ? "start" : "center" });
-    medir();
+    const mostrar = () => {
+      const el = achar(passo?.alvo);
+      // Barra fixa não rola; alvo mais alto que a tela aparece pelo começo.
+      if (el) el.scrollIntoView({ block: el.offsetHeight > window.innerHeight * 0.5 ? "start" : "center" });
+      medir();
+    };
+    mostrar();
+    // Conteúdo que termina de carregar empurra o alvo: mostra de novo.
+    const obs = new ResizeObserver(mostrar);
+    for (const x of [document.body, document.querySelector("main")]) if (x) obs.observe(x);
     window.addEventListener("resize", medir);
     window.addEventListener("scroll", medir, true);
     return () => {
+      obs.disconnect();
       window.removeEventListener("resize", medir);
       window.removeEventListener("scroll", medir, true);
     };
@@ -73,7 +80,7 @@ export const AjudaGuiada: React.FC<{ section: AdminSection; onFechar: () => void
     const vh = window.innerHeight;
     if (!caixa) return setTopo(Math.max(12, (vh - h) / 2));
     if (caixa.bottom + h + 24 < vh) return setTopo(caixa.bottom + 14);
-    if (caixa.top - h - 24 > 0) return setTopo(caixa.top - h - 14);
+    if (caixa.top - h - 24 > 0 && caixa.top < vh) return setTopo(caixa.top - h - 14);
     setTopo(vh - h - 16);
   }, [caixa, i]);
 

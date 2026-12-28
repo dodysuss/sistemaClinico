@@ -553,7 +553,7 @@ ${agent.instructions ? `\nINSTRUÇÕES DESTE AGENTE:\n${agent.instructions}` : "
     const settings = getSettings(clinicId);
     const services = db
       .prepare(
-        "SELECT name, category, duration_min, price_cents, deposit_cents FROM services WHERE clinic_id = ? AND active = 1 ORDER BY sort_order, name",
+        "SELECT name, category, duration_min, price_cents, deposit_cents, hide_price FROM services WHERE clinic_id = ? AND active = 1 ORDER BY sort_order, name",
       )
       .all(clinicId);
     const professionals = db
@@ -599,7 +599,7 @@ ${agent.instructions ? `\nINSTRUÇÕES DESTE AGENTE:\n${agent.instructions}` : "
       ? services
           .map(
             (s) =>
-              `- ${s.name}${s.category ? ` (${s.category})` : ""}: ${brl(s.price_cents)}, ${s.duration_min} min${
+              `- ${s.name}${s.category ? ` (${s.category})` : ""}: ${s.hide_price || !s.price_cents ? "valor sob consulta, a equipe informa" : brl(s.price_cents)}, ${s.duration_min} min${
                 s.deposit_cents ? `, sinal de ${brl(s.deposit_cents)} no Pix` : ""
               }`,
           )

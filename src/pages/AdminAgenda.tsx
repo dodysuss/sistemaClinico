@@ -304,6 +304,8 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
   const [formKind, setFormKind] = useState<AppointmentKind>("fit_in");
   const [formProfId, setFormProfId] = useState<string>("");
   const [formServiceId, setFormServiceId] = useState<string>("");
+  const [formRoomId, setFormRoomId] = useState("");
+  const [formEquipId, setFormEquipId] = useState("");
   const [formDate, setFormDate] = useState<string>(todayStr);
   const [formTime, setFormTime] = useState<string>("09:00");
   const [formDuration, setFormDuration] = useState<number>(45);
@@ -433,6 +435,15 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
     [agendaData, ctx.professionals],
   );
 
+  const recursos = agendaData?.recursos || [];
+  const temSala = recursos.some((r) => r.active && r.kind === "sala");
+  const temEquip = recursos.some((r) => r.active && r.kind === "equipamento");
+  const nomeRecurso = (id?: string | null) => recursos.find((r) => r.id === id)?.name || "";
+  /** Cor do serviço na borda do cartão; sem cor, o cartão fica como sempre. */
+  const corDe = (a: AppointmentItem): React.CSSProperties => {
+    const cor = a.serviceId && services.find((s) => s.id === a.serviceId)?.color;
+    return cor ? { boxShadow: `inset 5px 0 0 ${cor}`, paddingLeft: 13 } : {};
+  };
   const services: ServiceItem[] = useMemo(
     () => agendaData?.services || ctx.services || [],
     [agendaData, ctx.services],
@@ -634,15 +645,19 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
       setFormTitle("Almoço");
       setFormDuration(60);
       setFormServiceId("");
+      setFormRoomId("");
+      setFormEquipId("");
       setFormPriceReais("0");
       setFormDepositReais("0");
       setFormDepositPaid(false);
     } else {
       setFormTitle(defaultSvc?.name || "Encaixe de consulta");
       setFormServiceId(defaultSvc?.id || "");
+      setFormRoomId(defaultSvc?.roomId || "");
+      setFormEquipId(defaultSvc?.equipmentId || "");
       setFormDuration(defaultSvc?.durationMin || 45);
-      setFormPriceReais(defaultSvc ? String(Math.round(defaultSvc.priceCents / 100)) : "250");
-      setFormDepositReais(defaultSvc ? String(Math.round(defaultSvc.depositCents / 100)) : "80");
+      setFormPriceReais(defaultSvc ? String(defaultSvc.priceCents / 100) : "250");
+      setFormDepositReais(defaultSvc ? String(defaultSvc.depositCents / 100) : "80");
       setFormDepositPaid(false);
       setPatientMode("existing");
       void loadPatientsForPicker();
@@ -663,7 +678,7 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
     if (drawerMode !== "create" || !formProfId || !formDate) return;
     let vivo = true;
     api.admin
-      .horariosLivres({ date: formDate, professionalId: formProfId, durationMin: formDuration })
+      .horariosLivres({ date: formDate, professionalId: formProfId, durationMin: formDuration, roomId: formRoomId || undefined, equipmentId: formEquipId || undefined })
       .then((r) => {
         if (!vivo) return;
         setSugeridos(r.horarios);
@@ -673,7 +688,7 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
     return () => {
       vivo = false;
     };
-  }, [drawerMode, formDate, formProfId, formDuration]);
+  }, [drawerMode, formDate, formProfId, formDuration, formRoomId, formEquipId]);
 
   const openDetailDrawer = (appt: AppointmentItem) => {
     setActiveAppointment(appt);
@@ -692,9 +707,11 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
     const svc = services.find((s) => s.id === serviceId);
     if (svc) {
       setFormDuration(svc.durationMin);
-      setFormPriceReais(String(Math.round(svc.priceCents / 100)));
-      setFormDepositReais(String(Math.round(svc.depositCents / 100)));
+      setFormPriceReais(String(svc.priceCents / 100));
+      setFormDepositReais(String(svc.depositCents / 100));
       setFormTitle(svc.name);
+      setFormRoomId(svc.roomId || "");
+      setFormEquipId(svc.equipmentId || "");
     }
   };
 
@@ -738,6 +755,8 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
 
       if (!isBlock) {
         if (formServiceId) payload.serviceId = formServiceId;
+        payload.roomId = formRoomId || null;
+        payload.equipmentId = formEquipId || null;
         if (patientMode === "existing") {
           payload.patientId = formPatientId;
         } else {
@@ -918,6 +937,7 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
       status={STATUS_META}
       consultorio={consultorio}
       filtrando={quickFilter !== "all" || Boolean(searchQuery.trim())}
+      estilo={corDe}
       onAbrir={openDetailDrawer}
       onAgendar={(l) => openCreateDrawer("create", { ...l, date: selectedDate })}
       onGrade={() => mudarVisao("day")}
@@ -1448,7 +1468,7 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
                               key={appt.id}
                               type="button"
                               className={`ag-event-card is-${appt.status} ${isBlock ? "is-block" : ""} ${risk ? "has-risk" : ""} ${compact ? "is-compact" : ""}`}
-                              style={computeCardStyle(appt)}
+                              style={{ ...computeCardStyle(appt), ...corDe(appt) }}
                               onClick={() => openDetailDrawer(appt)}
                               title={`${appt.time} · ${appt.durationMin} min · ${nome}${servico ? ` · ${servico}` : ""}`}
                             >
@@ -1614,6 +1634,7 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
                             key={appt.id}
                             type="button"
                             className={`ag-week-card is-${appt.status} ${isBlock ? "is-block" : ""} ${risk && !consultorio ? "has-risk" : ""}`}
+                            style={corDe(appt)}
                             onClick={() => openDetailDrawer(appt)}
                           >
                             <div className="ag-week-card-top">
@@ -1898,6 +1919,19 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
                               ))}
                             </select>
                           </div>
+                          {(temSala || temEquip) && (
+                            <div className="ag-form-2col">
+                              {([["sala", "Sala", temSala, formRoomId, setFormRoomId], ["equipamento", "Equipamento", temEquip, formEquipId, setFormEquipId]] as const).map(([kind, rotulo, tem, valor, mudar]) => tem && (
+                                <div className="ag-field" key={kind}>
+                                  <label className="field-label" htmlFor={`ag-${kind}`}>{rotulo}</label>
+                                  <select id={`ag-${kind}`} className="input" value={valor} onChange={(e) => mudar(e.target.value)}>
+                                    <option value="">Não usar</option>
+                                    {recursos.filter((r) => r.kind === kind && r.active).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+                                  </select>
+                                </div>
+                              ))}
+                            </div>
+                          )}
                         </>
                       )}
 
@@ -2024,7 +2058,7 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
                                 id="ag-price"
                                 type="number"
                                 min="0"
-                                step="1"
+                                step="0.01"
                                 className="input mono"
                                 value={formPriceReais}
                                 onChange={(e) => setFormPriceReais(e.target.value)}
@@ -2038,7 +2072,7 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
                                 id="ag-deposit"
                                 type="number"
                                 min="0"
-                                step="1"
+                                step="0.01"
                                 className="input mono"
                                 value={formDepositReais}
                                 onChange={(e) => setFormDepositReais(e.target.value)}
@@ -2249,6 +2283,42 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
                               <dt>Procedimento</dt>
                               <dd>{appt.service?.name || appt.title}</dd>
                             </div>
+                            {([["sala", "Sala", temSala, appt.roomId, "roomId"], ["equipamento", "Equipamento", temEquip, appt.equipmentId, "equipmentId"]] as const).map(([kind, rotulo, tem, valor, campo]) => (tem || valor) && (
+                              <div key={kind}>
+                                <dt>{rotulo}</dt>
+                                <dd>
+                                  {consultorio ? nomeRecurso(valor) || "Não usa" : (
+                                    <select
+                                      className="select ag-payer"
+                                      value={valor || ""}
+                                      disabled={isBusy}
+                                      aria-label={rotulo}
+                                      onChange={async (e) => {
+                                        const novo = e.target.value || null;
+                                        const gravar = (allowOverlap: boolean) => api.admin.updateAppointment(appt.id, { [campo]: novo, allowOverlap });
+                                        setBusyId(appt.id);
+                                        try {
+                                          const r = await gravar(false).catch((err) => {
+                                            if (err instanceof ApiError && err.status === 409 && window.confirm(`${err.message} Usar mesmo assim?`)) return gravar(true);
+                                            throw err;
+                                          });
+                                          setActiveAppointment(r.appointment);
+                                          showToast("ok", `${rotulo}: ${nomeRecurso(novo) || "não usa"}.`);
+                                          void loadAgenda(true);
+                                        } catch (err) {
+                                          showToast("erro", err instanceof ApiError ? err.message : "Não foi possível mudar.");
+                                        } finally {
+                                          setBusyId(null);
+                                        }
+                                      }}
+                                    >
+                                      <option value="">Não usa</option>
+                                      {recursos.filter((r) => r.kind === kind && (r.active || r.id === valor)).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+                                    </select>
+                                  )}
+                                </dd>
+                              </div>
+                            ))}
                             <div>
                               <dt>WhatsApp</dt>
                               <dd className="mono">{appt.patient?.phone || "—"}</dd>

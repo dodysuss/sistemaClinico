@@ -597,6 +597,138 @@ try {
     assert.equal((await rec("GET", "/appointments/dias?from=x&to=y")).status, 400);
   });
 
+  await test("Serviços: sala e equipamento um por vez valem na agenda, no link e na remarcação do paciente", async () => {
+    const slug = db.prepare("SELECT slug FROM clinics WHERE id = ?").get(C).slug;
+    const pub = async (url, body, method = body ? "POST" : "GET") => {
+      const x = await fetch(`${BASE}/api/public${url}`, { method, headers: { "Content-Type": "application/json" }, body: body && JSON.stringify(body) });
+      return { status: x.status, json: await x.json() };
+    };
+    const [p1, p2] = db.prepare("SELECT id FROM professionals WHERE clinic_id = ? AND active = 1 ORDER BY created_at LIMIT 2").all(C).map((p) => p.id);
+    let dia = addDaysToDateStr(hoje, 21);
+    while (new Date(`${dia}T12:00:00Z`).getUTCDay() !== 3) dia = addDaysToDateStr(dia, 1);
+    db.prepare("DELETE FROM appointments WHERE clinic_id = ? AND substr(starts_at, 1, 10) = ?").run(C, dia);
+
+    assert.equal((await rec("POST", "/recursos", { kind: "sala", name: "Sala 1" })).status, 403);
+    assert.equal((await dono("POST", "/recursos", { kind: "carro", name: "x" })).code, "INVALID_KIND");
+    const sala = (await dono("POST", "/recursos", { kind: "sala", name: "Sala 1" })).json.id;
+    const laser = (await dono("POST", "/recursos", { kind: "equipamento", name: "Laser" })).json.id;
+    assert.equal((await dono("POST", "/recursos", { kind: "sala", name: "sala 1" })).code, "NAME_EXISTS");
+    assert.equal((await rec("GET", "/recursos")).json.recursos.length, 2);
+
+    const base = { name: "Laser teste", category: "Laser", durationMin: 60, priceCents: 30000 };
+    assert.equal((await dono("POST", "/studio/services", { ...base, roomId: laser })).code, "INVALID_RESOURCE");
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM services WHERE name = 'Laser teste'").get().n, 0, "erro não deixa serviço pela metade");
+    const s = (await dono("POST", "/studio/services", { ...base, color: "#0f8a55", roomId: sala, equipmentId: laser, costCents: 5000, commissionPct: 10 })).json.service;
+    const marcar = (extra) => rec("POST", "/appointments", { date: dia, durationMin: 60, serviceId: s.id, patientName: "Rita Recurso", patientPhone: "11900008801", ...extra });
+    const a = await marcar({ professionalId: p1, time: "09:00" });
+    assert.equal(a.status, 201, JSON.stringify(a.json));
+    assert.deepEqual([a.json.appointment.roomId, a.json.appointment.equipmentId], [sala, laser]);
+
+    // Outro profissional, mesma sala: não pode, a não ser que force ou não use.
+    const b = await marcar({ professionalId: p2, time: "09:30" });
+    assert.equal(b.code, "RESOURCE_CONFLICT");
+    assert.match(b.json.error, /Sala 1 já está em uso das 09:00 às 10:00/);
+    const livres = async (q) => (await rec("GET", `/appointments/livres?date=${dia}&professionalId=${p2}&durationMin=60${q}`)).json.horarios;
+    assert.ok((await livres("")).includes("09:00"));
+    assert.ok(!(await livres(`&roomId=${sala}`)).includes("09:00"));
+    const c = await marcar({ professionalId: p2, time: "09:30", roomId: null, equipmentId: null });
+    assert.equal(c.status, 201, JSON.stringify(c.json));
+    const cid = c.json.appointment.id;
+    assert.equal((await rec("PATCH", `/appointments/${cid}`, { equipmentId: laser })).code, "RESOURCE_CONFLICT");
+    assert.equal((await rec("PATCH", `/appointments/${cid}`, { equipmentId: laser, allowOverlap: true })).json.appointment.equipmentId, laser);
+    assert.equal((await rec("PATCH", `/appointments/${cid}`, { equipmentId: null })).json.appointment.equipmentId, null);
+
+    // Link: some da lista e é recusado se tentar direto.
+    const nove = `${dia}T09:00:00-03:00`;
+    const slots = async (q) => (await pub(`/clinic/${slug}/slots?date=${dia}&days=1&${q}`)).json.slots.map((x) => x.startsAt).join();
+    assert.ok(!(await slots(`serviceId=${s.id}`)).includes("T09:00"));
+    const pessoa = { name: "Lia Link", phone: "11900008802", lgpdConsent: true, consent: true };
+    const terceiro = db.prepare("SELECT id FROM professionals WHERE clinic_id = ? AND active = 1 AND id NOT IN (?, ?) LIMIT 1").get(C, p1, p2)?.id || p2;
+    assert.equal((await pub(`/clinic/${slug}/book`, { serviceId: s.id, professionalId: terceiro, startsAt: nove, patient: pessoa, ...pessoa })).status, 409);
+    const ok = await pub(`/clinic/${slug}/book`, { serviceId: s.id, professionalId: p1, startsAt: `${dia}T14:00:00-03:00`, patient: pessoa, ...pessoa });
+    assert.equal(ok.status, 201, JSON.stringify(ok.json));
+    const linha = db.prepare("SELECT * FROM appointments WHERE service_id = ? AND substr(starts_at, 12, 5) = '14:00'").get(s.id);
+    assert.equal(linha.room_id, sala);
+    // Remarcando, o próprio horário não conta contra ele; o da outra pessoa conta.
+    const doPaciente = await slots(`token=${linha.confirm_token}&professionalId=${p1}`);
+    assert.ok(doPaciente.includes("T14:00") && !doPaciente.includes("T09:00"));
+
+    // Sala compartilhada deixa de travar; fora de uso sai do serviço e fica no histórico.
+    await dono("PUT", `/recursos/${sala}`, { exclusive: false });
+    assert.equal((await marcar({ professionalId: p2, time: "14:00", equipmentId: null })).status, 201);
+    await dono("PUT", `/recursos/${sala}`, { active: false });
+    const depois = db.prepare("SELECT room_id, equipment_id FROM services WHERE id = ?").get(s.id);
+    assert.deepEqual([depois.room_id, depois.equipment_id], [null, laser]);
+    assert.equal(db.prepare("SELECT room_id FROM appointments WHERE id = ?").get(linha.id).room_id, sala);
+
+    // Trocar o equipamento do serviço leva os horários futuros e avisa quem ficou em disputa.
+    const novo = (await dono("POST", "/recursos", { kind: "equipamento", name: "Ultrassom" })).json.id;
+    await rec("PATCH", `/appointments/${cid}`, { equipmentId: novo });
+    const troca = await dono("PUT", `/studio/services/${s.id}`, { equipmentId: novo });
+    assert.equal(db.prepare("SELECT equipment_id FROM appointments WHERE id = ?").get(linha.id).equipment_id, novo);
+    assert.ok(troca.json.disputas >= 1);
+  });
+
+  await test("Serviços: link respeita quem aparece, quem atende e o preço escondido", async () => {
+    const slug = db.prepare("SELECT slug FROM clinics WHERE id = ?").get(C).slug;
+    const pagina = async () => (await fetch(`${BASE}/api/public/clinic/${slug}`)).json();
+    const s = (await dono("POST", "/studio/services", { name: "Serviço discreto", category: "Facial", durationMin: 30, priceCents: 45678, hidePrice: true, onlineProfessionalIds: [prof] })).json.service;
+    const dado = JSON.stringify(await pagina());
+    assert.ok(dado.includes("Serviço discreto") && !dado.includes("45678"));
+    let dia = addDaysToDateStr(hoje, 14);
+    while (new Date(`${dia}T12:00:00Z`).getUTCDay() !== 3) dia = addDaysToDateStr(dia, 1);
+    const outro = db.prepare("SELECT id FROM professionals WHERE clinic_id = ? AND active = 1 AND id != ? LIMIT 1").get(C, prof).id;
+    const slots = async (q) => (await (await fetch(`${BASE}/api/public/clinic/${slug}/slots?date=${dia}&days=1&serviceId=${s.id}${q}`)).json()).slots;
+    assert.ok((await slots("")).length > 0);
+    assert.equal((await slots(`&professionalId=${outro}`)).length, 0);
+    const book = (professionalId, hora) => fetch(`${BASE}/api/public/clinic/${slug}/book`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ serviceId: s.id, professionalId, startsAt: `${dia}T${hora}:00-03:00`, name: "Dora Discreta", phone: "11900008803", lgpdConsent: true, consent: true, patient: { name: "Dora Discreta", phone: "11900008803", lgpdConsent: true } }) });
+    assert.ok((await book(outro, "16:00")).status >= 400);
+    const r = await book(prof, "16:00");
+    const corpo = await r.text();
+    assert.equal(r.status, 201, corpo);
+    assert.ok(!corpo.includes("45678"));
+    const apt = db.prepare("SELECT * FROM appointments WHERE service_id = ?").get(s.id);
+    assert.equal(apt.price_cents, 45678, "por dentro, o valor existe");
+    assert.ok(!(await (await fetch(`${BASE}/api/public/confirm/${apt.confirm_token}`)).text()).includes("45678"));
+    await dono("PUT", `/studio/services/${s.id}`, { featured: false });
+    assert.ok(!JSON.stringify(await pagina()).includes("Serviço discreto"));
+    assert.ok((await book(prof, "17:00")).status >= 400, "fora do link não agenda nem com o endereço direto");
+  });
+
+  await test("Serviços: custo e comissão só para a gestão, comissão própria no repasse e alteração em massa", async () => {
+    const s = (await dono("POST", "/studio/services", { name: "Com comissão", category: "Corporal", durationMin: 30, priceCents: 10000, costCents: 1234, commissionPct: 7.5 })).json.service;
+    assert.deepEqual([s.costCents, s.commissionPct], [1234, 7.5]);
+    assert.equal((await dono("POST", "/studio/services", { name: "x", commissionPct: 120 })).code, "INVALID_COMMISSION");
+    const daRec = (await rec("GET", "/studio/services")).json.services.find((x) => x.id === s.id);
+    assert.ok(!("costCents" in daRec) && !("commissionPct" in daRec));
+    const agendaTxt = (await rec("GET", `/appointments?date=${hoje}`)).json.services.find((x) => x.id === s.id);
+    assert.ok(!("costCents" in agendaTxt) && !("commissionPct" in agendaTxt));
+
+    const mes = hoje.slice(0, 7);
+    const doMes = async () => {
+      const rel = (await dono("GET", `/reports/month?month=${mes}`)).json;
+      return rel.byProfessional.find((x) => x.id === prof || x.professionalId === prof);
+    };
+    const resumo = async () => (await dono("GET", `/finance/summary?from=${hoje}&to=${hoje}`)).json.professionalPayouts.find((x) => x.professionalId === prof || x.id === prof);
+    const [m0, f0] = [await doMes(), await resumo()];
+    const apt = atendimento(await paciente("Caio Comissão"), { serviceId: s.id, preco: 10000 });
+    db.prepare("INSERT INTO transactions (id, clinic_id, appointment_id, professional_id, type, category, description, amount_cents, method, status, due_date, paid_at, created_at) VALUES ('tx_com', ?, ?, ?, 'income', 'consulta', 'Teste', 10000, 'pix', 'paid', ?, ?, ?)").run(C, apt, prof, hoje, agora(), agora());
+    const [m1, f1] = [await doMes(), await resumo()];
+    assert.equal(m1.payoutCents - (m0?.payoutCents || 0), 750);
+    assert.equal(m1.commissionVaries, true);
+    assert.equal(f1.payoutCents - (f0?.payoutCents || 0), 750);
+
+    const ids = [s.id];
+    assert.equal((await rec("POST", "/studio/services/massa", { ids, acao: "preco", valor: 10 })).status, 403);
+    assert.equal((await dono("POST", "/studio/services/massa", { ids: [...ids, "nao_existe"], acao: "preco", valor: 10 })).status, 404);
+    assert.equal((await dono("POST", "/studio/services/massa", { ids, acao: "preco", valor: 10 })).json.alterados, 1);
+    await dono("POST", "/studio/services/massa", { ids, acao: "categoria", valor: "Verão" });
+    await dono("POST", "/studio/services/massa", { ids, acao: "link", valor: false });
+    const f = db.prepare("SELECT * FROM services WHERE id = ?").get(s.id);
+    assert.deepEqual([f.price_cents, f.category, f.featured, f.cost_cents], [11000, "Verão", 0, 1234]);
+    assert.equal(preco(apt), 10000, "o que já estava marcado não muda de preço");
+  });
+
   await test("Depois da demo, o npm start deixa criar a conta dona, só com o código do terminal", async () => {
     const meta = async () => (await fetch(`${BASE}/api/auth/me`)).json();
     const criar = (body) => fetch(`${BASE}/api/auth/setup`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: "Dona Teste", email: "dona@exemplo.test", password: "SenhaFicticia!2026", ...body }) });

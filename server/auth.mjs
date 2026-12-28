@@ -323,6 +323,7 @@ export function isAllowedByAccess(req) {
   if (/^\/(anamneses|fotos|injetaveis)(\/|$)/.test(path)) return clinical;
   // Estoque: a equipe vê o saldo e dá saída; o roteador guarda entrada, cadastros e custos.
   if (path === "/estoque" || path === "/estoque/movimentos") return m === "GET" && (R || clinical);
+  if (path === "/recursos") return m === "GET" && (R || clinical);
   if (path === "/estoque/saidas") return m === "POST" && (R || clinical);
   if (path === "/estoque/entradas") return m === "POST" && R;
   // Planos: a recepção vende e recebe; quem atende vê e usa a sessão. Vouchers são do balcão.

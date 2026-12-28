@@ -25,6 +25,7 @@ import {
   api,
   ApiError,
   formatCurrency,
+  precoPublico,
   formatDateBr,
   formatTimeBr,
   type PublicConfirmResponse,
@@ -203,6 +204,7 @@ export const ConfirmPage: React.FC<ConfirmPageProps> = ({ token }) => {
           days: 10,
           professionalId: info.professional.id,
           durationMin: info.appointment.durationMin || 45,
+          token: info.appointment.confirmToken || undefined,
         });
         const rawDays: PublicSlotDay[] =
           res.days && res.days.length > 0
@@ -599,7 +601,7 @@ export const ConfirmPage: React.FC<ConfirmPageProps> = ({ token }) => {
                 <div className="cl-pt-meta-item">
                   <span className="cl-pt-meta-label">Valor da consulta</span>
                   <span className="cl-pt-meta-val mono">
-                    {formatCurrency(appointment.priceCents)}
+                    {precoPublico(appointment.priceCents)}
                   </span>
                   {appointment.depositCents > 0 && (
                     <span className="cl-pt-hint">

@@ -566,6 +566,28 @@ export function openDatabase(dbPath = process.env.PULSO_DB_PATH || DEFAULT_DB_PA
   ensureColumn(db, "patients", "address_json", "TEXT NOT NULL DEFAULT '{}'");
   ensureColumn(db, "patients", "emergency_contact_json", "TEXT NOT NULL DEFAULT '{}'");
   ensurePatientIdentityGuards(db);
+  // Salas, equipamentos e o cadastro completo do serviço (ver recursos.mjs).
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS resources (
+      id TEXT PRIMARY KEY,
+      clinic_id TEXT NOT NULL REFERENCES clinics(id) ON DELETE CASCADE,
+      kind TEXT NOT NULL,
+      name TEXT NOT NULL,
+      exclusive INTEGER NOT NULL DEFAULT 1,
+      active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_resources ON resources(clinic_id, kind);
+  `);
+  ensureColumn(db, "services", "color", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "services", "cost_cents", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn(db, "services", "commission_pct", "REAL DEFAULT NULL");
+  ensureColumn(db, "services", "room_id", "TEXT DEFAULT NULL");
+  ensureColumn(db, "services", "equipment_id", "TEXT DEFAULT NULL");
+  ensureColumn(db, "services", "hide_price", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn(db, "services", "online_professionals_json", "TEXT NOT NULL DEFAULT '[]'");
+  ensureColumn(db, "appointments", "room_id", "TEXT DEFAULT NULL");
+  ensureColumn(db, "appointments", "equipment_id", "TEXT DEFAULT NULL");
   ensureColumn(db, "clinics", "cnes", "TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, "clinics", "cnpj", "TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, "clinics", "professional_scope", "TEXT NOT NULL DEFAULT 'clinic'");

@@ -16,6 +16,7 @@ import { createAutomacoes } from "./automacoes.mjs";
 import { createFotos } from "./fotos.mjs";
 import { createClientesRouter, sinaisDosPacientes } from "./clientes.mjs";
 import { createEstoqueRouter } from "./estoque.mjs";
+import { createRecursosRouter } from "./recursos.mjs";
 import { createInjetaveisRouter } from "./injetaveis.mjs";
 import { createModelosRouter } from "./modelos.mjs";
 import { createCaixaRouter } from "./caixa.mjs";
@@ -133,6 +134,7 @@ export function createApp({
   app.use("/api/admin/fotos", fotos.router);
   app.use("/api/admin/clientes", createClientesRouter(db));
   app.use("/api/admin/estoque", createEstoqueRouter(db));
+  app.use("/api/admin/recursos", createRecursosRouter(db));
   app.use("/api/admin/injetaveis", createInjetaveisRouter(db));
   app.use("/api/admin/automacoes", automacoes.router);
   app.use("/api/admin/primeiro-acesso", createPrimeiroAcessoRouter(db));

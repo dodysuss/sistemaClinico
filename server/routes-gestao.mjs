@@ -114,10 +114,12 @@ export function buildMonthReport(db, clinicId, month) {
 
   const tx = db
     .prepare(`
-      SELECT type, status, category, amount_cents, professional_id, due_date, paid_at
-      FROM transactions
-      WHERE clinic_id = ? AND status != 'cancelled'
-        AND (substr(COALESCE(paid_at, due_date), 1, 7) = ? OR (status = 'pending' AND substr(due_date, 1, 7) <= ?))
+      SELECT t.type, t.status, t.category, t.amount_cents, t.professional_id, t.due_date, t.paid_at, sv.commission_pct
+      FROM transactions t
+      LEFT JOIN appointments ap ON ap.id = t.appointment_id
+      LEFT JOIN services sv ON sv.id = ap.service_id
+      WHERE t.clinic_id = ? AND t.status != 'cancelled'
+        AND (substr(COALESCE(t.paid_at, t.due_date), 1, 7) = ? OR (t.status = 'pending' AND substr(t.due_date, 1, 7) <= ?))
     `)
     .all(clinicId, month, month);
 
@@ -201,7 +203,12 @@ export function buildMonthReport(db, clinicId, month) {
       if (t.status === "paid" && when === month) {
         s.receivedCents += amt;
         const p = t.professional_id && byProf.get(t.professional_id);
-        if (p) p.receivedCents += amt;
+        if (p) {
+          p.receivedCents += amt;
+          // Serviço com comissão própria vale mais que o padrão do profissional.
+          p.payoutCents += amt * (t.commission_pct ?? p.commissionPct);
+          if (t.commission_pct !== null) p.commissionVaries = true;
+        }
       } else if (t.status === "pending") {
         const due = String(t.due_date || "").slice(0, 10);
         if (due.slice(0, 7) === month) s.receivablePendingCents += amt;
@@ -214,7 +221,7 @@ export function buildMonthReport(db, clinicId, month) {
   }
 
   for (const p of byProf.values()) {
-    p.payoutCents = Math.round((p.receivedCents * p.commissionPct) / 100);
+    p.payoutCents = Math.round(p.payoutCents / 100);
     s.payoutCents += p.payoutCents;
   }
 

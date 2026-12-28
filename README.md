@@ -73,6 +73,7 @@ Quer só dar uma olhada antes? Rode `npm run demo` no lugar de `npm start`, abra
 
 ## Atualizações
 
+- **28/12/2026 · Serviços.** Cor na agenda, custo, comissão própria, quem atende pelo link, preço escondido, alteração em massa e planilha. **Sala e equipamento “um por vez” só recebem um atendimento por horário**, na agenda e no link.
 - **28/12/2026 · Estoque.** Produtos, fornecedores, lotes com validade, aviso de produto acabando ou vencendo, saída por uso ou perda, contagem e histórico. **Aplicar um injetável no mapa dá baixa no lote escolhido**, e a gestão vê quais pacientes receberam cada lote.
 - **28/12/2026 · Agenda e caixa no celular.** Agenda em **Lista, Dia, Semana e Mês** com faixa de dias, a hora de agora e os **horários livres** prontos para agendar. **Caixa** com abertura, entradas, despesas, sangria, reforço e fechamento conferindo a gaveta. Financeiro por **dia, semana e mês** com os serviços que mais venderam. No celular, **barra de atalhos** e **instalação na tela inicial** (precisa de HTTPS). **Ajuda guiada** em cada tela.
 - **28/12/2026 · O Pulso agora é da estética.** Anamnese clínica, facial, capilar e corporal com **campos da própria clínica**, **fotos de antes e depois** cifradas, **mapa de injetáveis em 3D** (rosto e corpo, com produto, dose, lote e validade), **planos e pacotes** com controle de sessões, **vouchers** de desconto, procedimento e presente, **modelos** de contratos e termos de consentimento, e **mensagens automáticas** no WhatsApp (vêm desligadas). Tudo do paciente em uma ficha só. **Biomédicos, enfermeiros e esteticistas** entram no cadastro de profissionais. **Saíram:** CID-10, problemas/diagnósticos, painéis de cardiologia, odontologia e fisioterapia, fila com chamada, TV e classificação de risco. Os registros antigos continuam no banco, só não aparecem mais.
@@ -98,6 +99,7 @@ Sistema de gestão para clínicas de estética. Junta o site que agenda sozinho,
 - **Anamnese e prontuário:** modelos clínico, facial, capilar e corporal que a clínica edita, alertas na ficha, evolução e fotos de antes e depois com comparação.
 - **Mapa de injetáveis:** planejador facial e corporal em 3D, com produto, quantidade, lote e validade por ponto e os totais somados.
 - **Pacientes:** importação de planilha (.xlsx ou .csv) com conferência antes de gravar, união de cadastros repetidos, etiquetas, filtros e bloqueio do agendamento pelo link por pessoa.
+- **Serviços:** preço, custo, comissão, cor, sala, equipamento e o que aparece no link de agendamento.
 - **Estoque:** produtos, lotes, validade, fornecedores e estoque mínimo, com baixa automática pelo mapa de injetáveis.
 - **Planos e vouchers:** pacotes com sessões, validade e parcelas; cupons de desconto, de procedimento e vales-presente.
 - **Mensagens automáticas:** agendamento, confirmação, aniversário, pós-atendimento, retorno e cobrança pelo WhatsApp. Na API oficial da Meta, fora da janela de 24 horas só passam modelos aprovados por ela.

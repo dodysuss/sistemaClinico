@@ -13,6 +13,7 @@ import path from "node:path";
 import { hasAccess, hasClinicalAccess, parseAccesses, ACCESSES } from "./auth.mjs";
 import { hashPassword, makeId, normalizePhoneDigits, safeJsonParse } from "./db.mjs";
 import { ensurePlanosSchema, sessaoDisponivel, sessaoUsada } from "./planos.mjs";
+import { gravarRecursos, recursosDe } from "./recursos.mjs";
 import { audit } from "./security.mjs";
 import { generatePixQr, makePixTxid } from "./pix.mjs";
 import { addDaysToDateStr, getSaoPauloTodayDateStr, toSaoPauloIso } from "./routes-public.mjs";
@@ -377,6 +378,7 @@ export function createDiaRouter(db, { requireAuth, activeClinic, examesDir, ai =
       ts,
       ts,
     );
+    gravarRecursos(db, id, recursosDe(service));
     return res.status(201).json({ item: formatDia(diaRow(id), req) });
   });
 

@@ -7,6 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { createActiveClinicMiddleware, createRequireAuth, hasAccess, hasClinicalAccess, listClinicsForUser } from "./auth.mjs";
 import { CLINICAL_PATIENT_BODY_FIELDS } from "./dia.mjs";
+import { extrasDoServico, gravarRecursos, lerRecursos, listarRecursos, recursoOcupado, recursosDe } from "./recursos.mjs";
 import {
   makeId,
   makeToken,
@@ -349,6 +350,7 @@ function formatService(srv) {
     featured: Boolean(srv.featured),
     active: Boolean(srv.active),
     sortOrder: srv.sort_order,
+    ...extrasDoServico(srv),
   };
 }
 
@@ -496,6 +498,8 @@ function formatAppointmentRow(row, baseOrigin = "", clinicName = "") {
     patientId: row.patient_id || null,
     professionalId: row.professional_id,
     serviceId: row.service_id || null,
+    roomId: row.room_id || null,
+    equipmentId: row.equipment_id || null,
     contractId: row.contract_id || null,
     kind: row.kind,
     title: row.title,
@@ -1259,6 +1263,7 @@ export function createAdminRouter(db, { aoApagarPaciente, sinaisDosPacientes } =
       appointments,
       professionals,
       services,
+      recursos: listarRecursos(db, clinic.id),
     });
   });
 
@@ -1285,7 +1290,7 @@ export function createAdminRouter(db, { aoApagarPaciente, sinaisDosPacientes } =
     const professionalId = String(req.query.professionalId || "");
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !professionalId) return res.status(400).json({ error: "Escolha o dia e o profissional.", code: "INVALID_RANGE" });
     if (isRestrictedToOwnProfessional(req) && professionalId !== req.professionalId) return res.status(403).json({ error: "Esta agenda não é sua.", code: "ROLE_FORBIDDEN" });
-    const { slots } = computeAvailableSlots(db, req.clinic, { date, professionalId, durationMin: Number(req.query.durationMin) || 45 });
+    const { slots } = computeAvailableSlots(db, req.clinic, { date, professionalId, durationMin: Number(req.query.durationMin) || 45, recursos: { roomId: String(req.query.roomId || "") || null, equipmentId: String(req.query.equipmentId || "") || null } });
     return res.json({ horarios: slots.map((s) => s.time) });
   });
 
@@ -1402,7 +1407,15 @@ export function createAdminRouter(db, { aoApagarPaciente, sinaisDosPacientes } =
         });
       }
 
+      const recursos = kind === "block" ? { roomId: null, equipmentId: null } : lerRecursos(db, clinic.id, body, recursosDe(service));
       if (!allowOverlap) {
+        const uso = recursoOcupado(db, clinic.id, recursos, startsIso, endsIso);
+        if (uso) {
+          return res.status(409).json({
+            error: `${uso.recurso} já está em uso das ${formatTimeFromIso(uso.startsAt)} às ${formatTimeFromIso(uso.endsAt)}. Escolha outro horário ou outro recurso.`,
+            code: "RESOURCE_CONFLICT",
+          });
+        }
         const check = findAppointmentConflict(db, clinic.id, professional.id, startsIso, endsIso);
         if (check.conflict) {
           return res.status(409).json({
@@ -1578,6 +1591,8 @@ export function createAdminRouter(db, { aoApagarPaciente, sinaisDosPacientes } =
         nowIso,
       );
 
+      gravarRecursos(db, apptId, recursos);
+
       // Quem paga: o convênio escolhido ou, sem escolha, o convênio padrão do paciente.
       // A recepção troca em "Pago por".
       {
@@ -1718,6 +1733,22 @@ export function createAdminRouter(db, { aoApagarPaciente, sinaisDosPacientes } =
       nextEndsIso !== current.ends_at ||
       nextProfessionalId !== current.professional_id;
 
+    const antes = recursosDe(current);
+    let recursos;
+    try {
+      recursos = lerRecursos(db, clinic.id, body, antes);
+    } catch (e) {
+      return res.status(e.status || 500).json({ error: e.message, code: e.code });
+    }
+    if ((timeChanged || recursos.roomId !== antes.roomId || recursos.equipmentId !== antes.equipmentId) && !body.allowOverlap) {
+      const uso = recursoOcupado(db, clinic.id, recursos, nextStartsIso, nextEndsIso, current.id);
+      if (uso) {
+        return res.status(409).json({
+          error: `${uso.recurso} já está em uso das ${formatTimeFromIso(uso.startsAt)} às ${formatTimeFromIso(uso.endsAt)}.`,
+          code: "RESOURCE_CONFLICT",
+        });
+      }
+    }
     if (timeChanged && !body.allowOverlap) {
       const check = findAppointmentConflict(
         db,
@@ -1795,6 +1826,7 @@ export function createAdminRouter(db, { aoApagarPaciente, sinaisDosPacientes } =
       current.id,
       clinic.id,
     );
+    gravarRecursos(db, current.id, recursos);
 
     if (current.patient_id) {
       if (nextStatus === "completed") {

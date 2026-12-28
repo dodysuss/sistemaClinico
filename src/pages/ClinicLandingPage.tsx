@@ -19,6 +19,7 @@ import {
 import {
   api,
   formatCurrency,
+  precoPublico,
   formatDateBr,
   formatNumberBr,
   type ClinicBrief,
@@ -543,7 +544,7 @@ export const ClinicLandingPage: React.FC<ClinicLandingPageProps> = ({
                       <div className="cl-card-precos">
                         <div className="cl-card-preco-item">
                           <span>Consulta</span>
-                          <strong>{formatCurrency(service.priceCents)}</strong>
+                          <strong>{precoPublico(service.priceCents)}</strong>
                         </div>
                         <div className="cl-card-preco-item">
                           <span>Sinal Pix (abatido)</span>
