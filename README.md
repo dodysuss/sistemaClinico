@@ -73,6 +73,7 @@ Quer só dar uma olhada antes? Rode `npm run demo` no lugar de `npm start`, abra
 
 ## Atualizações
 
+- **28/12/2026 · Venda de produtos.** O caixa vende **produtos e kits** com desconto, pagamento dividido, troco e leitor de código de barras, e o estoque baixa sozinho. Cada serviço pode ter os **materiais que gasta**: concluir o atendimento dá a baixa.
 - **28/12/2026 · Agenda.** Vários serviços seguidos na mesma visita, **repetição com conferência de cada data** (e outro horário sugerido quando está ocupado), arrastar para remarcar com o mouse e impressão do dia, da semana ou do mês.
 - **28/12/2026 · Serviços.** Cor na agenda, custo, comissão própria, quem atende pelo link, preço escondido, alteração em massa e planilha. **Sala e equipamento “um por vez” só recebem um atendimento por horário**, na agenda e no link.
 - **28/12/2026 · Estoque.** Produtos, fornecedores, lotes com validade, aviso de produto acabando ou vencendo, saída por uso ou perda, contagem e histórico. **Aplicar um injetável no mapa dá baixa no lote escolhido**, e a gestão vê quais pacientes receberam cada lote.
@@ -101,7 +102,7 @@ Sistema de gestão para clínicas de estética. Junta o site que agenda sozinho,
 - **Mapa de injetáveis:** planejador facial e corporal em 3D, com produto, quantidade, lote e validade por ponto e os totais somados.
 - **Pacientes:** importação de planilha (.xlsx ou .csv) com conferência antes de gravar, união de cadastros repetidos, etiquetas, filtros e bloqueio do agendamento pelo link por pessoa.
 - **Serviços:** preço, custo, comissão, cor, sala, equipamento e o que aparece no link de agendamento.
-- **Estoque:** produtos, lotes, validade, fornecedores e estoque mínimo, com baixa automática pelo mapa de injetáveis.
+- **Estoque:** produtos, lotes, validade, fornecedores e estoque mínimo, com baixa automática pela venda no caixa, pelo serviço concluído e pelo mapa de injetáveis.
 - **Planos e vouchers:** pacotes com sessões, validade e parcelas; cupons de desconto, de procedimento e vales-presente.
 - **Mensagens automáticas:** agendamento, confirmação, aniversário, pós-atendimento, retorno e cobrança pelo WhatsApp. Na API oficial da Meta, fora da janela de 24 horas só passam modelos aprovados por ela.
 - **Documentos para assinar:** o paciente recebe o link no WhatsApp, confirma quem é, lê, assina e tira a selfie. A clínica guarda o comprovante com data, IP, aparelho e a conferência de que nada mudou.

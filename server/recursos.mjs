@@ -8,6 +8,7 @@ import { createActiveClinicMiddleware, createRequireAuth, hasAccess } from "./au
 import { makeId, safeJsonParse } from "./db.mjs";
 import { agoraIso, comErro, falha, limpo } from "./rotas-util.mjs";
 import { audit } from "./security.mjs";
+import { salvarMateriais } from "./vendas.mjs";
 
 const COLUNA = { sala: "room_id", equipamento: "equipment_id" };
 
@@ -93,6 +94,8 @@ export function salvarExtras(db, clinicId, servico, body) {
   }
   db.prepare("UPDATE services SET color = ?, cost_cents = ?, commission_pct = ?, room_id = ?, equipment_id = ?, hide_price = ?, online_professionals_json = ? WHERE id = ?")
     .run(cor, custo, comissao, novo.roomId, novo.equipmentId, body.hidePrice === undefined ? servico.hide_price : body.hidePrice ? 1 : 0, online, servico.id);
+
+  if (body.materiais !== undefined) salvarMateriais(db, clinicId, servico.id, body.materiais);
 
   const agora = agoraIso();
   const mudou = new Set();

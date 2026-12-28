@@ -10,6 +10,7 @@ import { CLINICAL_PATIENT_BODY_FIELDS } from "./dia.mjs";
 import { alcanceDoCancelamento, avisoDoHorario, encadear, grupoDe, lerPedido } from "./agenda-serie.mjs";
 import { falha, transacao } from "./rotas-util.mjs";
 import { extrasDoServico, gravarRecursos, lerRecursos, listarRecursos, recursoOcupado, recursosDe } from "./recursos.mjs";
+import { acertarMateriais } from "./vendas.mjs";
 import {
   makeId,
   makeToken,
@@ -1953,6 +1954,7 @@ export function createAdminRouter(db, { aoApagarPaciente, sinaisDosPacientes } =
       clinic.id,
     );
     gravarRecursos(db, current.id, recursos);
+    if (nextStatus !== current.status) acertarMateriais(db, req, current.id);
 
     if (current.patient_id) {
       if (nextStatus === "completed") {
@@ -2036,6 +2038,7 @@ export function createAdminRouter(db, { aoApagarPaciente, sinaisDosPacientes } =
       nowIso,
       current.id,
     );
+    acertarMateriais(db, req, current.id);
     dispatchWebhookEvent(db, clinic.id, "appointment.cancelled", {
       appointmentId: current.id,
       patientId: current.patient_id,
@@ -2070,6 +2073,7 @@ export function createAdminRouter(db, { aoApagarPaciente, sinaisDosPacientes } =
       SET status = ?, confirmed_at = ?, checked_in_at = ?, updated_at = ?
       WHERE id = ?
     `).run(status, confirmedAt, checkedInAt, nowIso, current.id);
+    if (status !== current.status) acertarMateriais(db, req, current.id);
 
     if (current.patient_id) {
       if (status === "completed") {
@@ -2133,6 +2137,7 @@ export function createAdminRouter(db, { aoApagarPaciente, sinaisDosPacientes } =
       SET status = 'waiting', checked_in_at = ?, confirmed_at = COALESCE(confirmed_at, ?), updated_at = ?
       WHERE id = ?
     `).run(nowIso, nowIso, nowIso, current.id);
+    acertarMateriais(db, req, current.id);
 
     if (current.patient_id) {
       promotePatientStage(db, current.patient_id, "confirmado", "Check-in na recepcao", req.user?.name || "admin");
@@ -2294,7 +2299,7 @@ export function createAdminRouter(db, { aoApagarPaciente, sinaisDosPacientes } =
     const stageFilter = String(req.query.stage || "").trim();
     const sourceFilter = String(req.query.source || "").trim().toLowerCase();
     const tagFilter = String(req.query.tag || "").trim().toLowerCase();
-    const search = String(req.query.search || "").trim().toLowerCase();
+    const search = String(req.query.search || req.query.q || "").trim().toLowerCase();
     const sort = String(req.query.sort || "updated").trim();
 
     const rows = db
@@ -3440,6 +3445,7 @@ export function createAdminRouter(db, { aoApagarPaciente, sinaisDosPacientes } =
       consentimentos: todos("SELECT * FROM patient_consents WHERE patient_id = ? AND clinic_id = ? ORDER BY recorded_at DESC", patient.id, clinic.id),
       documentos_para_assinar: todos("SELECT * FROM signature_requests WHERE patient_id = ? AND clinic_id = ? ORDER BY created_at", patient.id, clinic.id),
       propostas: todos("SELECT * FROM proposals WHERE patient_id = ?", patient.id),
+      compras_de_produtos: todos("SELECT s.created_at, i.name, i.qty, i.net_cents, s.undone_at FROM sale_items i JOIN sales s ON s.id = i.sale_id WHERE s.patient_id = ? AND s.clinic_id = ? ORDER BY s.created_at", patient.id, clinic.id),
       pagamentos: todos("SELECT * FROM transactions WHERE patient_id = ? AND clinic_id = ?", patient.id, clinic.id),
       whatsapp: contatos.map((c) => ({
         contato: c,

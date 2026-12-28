@@ -819,7 +819,7 @@ export function ensureAuditHashChain(db) {
   `);
 }
 
-function ensureColumn(db, tableName, columnName, columnDef) {
+export function ensureColumn(db, tableName, columnName, columnDef) {
   const cols = db.prepare(`PRAGMA table_info(${tableName})`).all();
   if (!cols.some((c) => c.name === columnName)) {
     db.exec(`ALTER TABLE ${tableName} ADD COLUMN ${columnName} ${columnDef}`);

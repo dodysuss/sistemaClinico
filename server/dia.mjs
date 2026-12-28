@@ -14,6 +14,7 @@ import { hasAccess, hasClinicalAccess, parseAccesses, ACCESSES } from "./auth.mj
 import { hashPassword, makeId, normalizePhoneDigits, safeJsonParse } from "./db.mjs";
 import { ensurePlanosSchema, sessaoDisponivel, sessaoUsada } from "./planos.mjs";
 import { gravarRecursos, recursosDe } from "./recursos.mjs";
+import { acertarMateriais } from "./vendas.mjs";
 import { audit } from "./security.mjs";
 import { generatePixQr, makePixTxid } from "./pix.mjs";
 import { addDaysToDateStr, getSaoPauloTodayDateStr, toSaoPauloIso } from "./routes-public.mjs";
@@ -461,6 +462,7 @@ export function createDiaRouter(db, { requireAuth, activeClinic, examesDir, ai =
     const ts = nowIso();
     const desfecho = { tipo, retornoDias, encaminhamento, recado, por: who(req), em: ts };
     db.prepare("UPDATE appointments SET status = 'completed', finished_at = ?, started_at = COALESCE(started_at, ?), desfecho_json = ?, updated_at = ? WHERE id = ?").run(ts, ts, JSON.stringify(desfecho), ts, a.id);
+    acertarMateriais(db, req, a.id);
     if (a.patient_id) db.prepare("UPDATE patients SET last_visit_at = ?, updated_at = ? WHERE id = ?").run(ts, ts, a.patient_id);
 
     const base = { patientId: a.patient_id, appointmentId: a.id, by: who(req) };

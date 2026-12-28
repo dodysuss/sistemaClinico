@@ -1,14 +1,16 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { ArrowDownToLine, ArrowUpFromLine, Lock, LockOpen, Minus, Plus, Undo2 } from "lucide-react";
+import { ArrowDownToLine, ArrowUpFromLine, Lock, LockOpen, Minus, Plus, ShoppingBag, Undo2 } from "lucide-react";
 import { api, formatCurrency, type CaixaEstado, type CaixaTipo } from "../lib/api";
 import { dataHora, deCentavos, diaBr, erroTexto, paraCentavos } from "../lib/estetica";
 import { FORMAS_PAGAMENTO, nomeDaForma } from "../lib/pagamento";
 import { navigate } from "../lib/router";
 import { Janela } from "../components/Janela";
+import { Venda } from "../components/Venda";
+import "../styles/estoque.css";
 import "../styles/caixa.css";
 
 const TIPO: Record<CaixaTipo, { titulo: string; dica: string; exemplo: string; sinal: "+" | "-"; Icon: typeof Plus }> = {
-  entrada: { titulo: "Entrada", dica: "Dinheiro que entrou fora de um atendimento.", exemplo: "Ex.: venda de protetor solar", sinal: "+", Icon: Plus },
+  entrada: { titulo: "Entrada", dica: "Dinheiro que entrou fora de um atendimento. Produto do estoque se vende em Vender.", exemplo: "Ex.: aluguel da sala", sinal: "+", Icon: Plus },
   despesa: { titulo: "Despesa", dica: "Conta paga pelo caixa. Vai também para o Financeiro.", exemplo: "Ex.: material de limpeza", sinal: "-", Icon: Minus },
   sangria: { titulo: "Sangria", dica: "Dinheiro retirado da gaveta para guardar. Não é despesa.", exemplo: "Ex.: levado para o cofre", sinal: "-", Icon: ArrowUpFromLine },
   reforco: { titulo: "Reforço", dica: "Troco colocado na gaveta. Não é receita.", exemplo: "Ex.: moedas para troco", sinal: "+", Icon: ArrowDownToLine },
@@ -113,7 +115,7 @@ const Fechar: React.FC<{ esperado: number; onClose: () => void; onSalvo: (e: Cai
 export const AdminCaixa: React.FC<{ clinicId?: string; abrir?: string | null }> = ({ clinicId, abrir }) => {
   const [est, setEst] = useState<CaixaEstado | null>(null);
   const [aviso, setAviso] = useState<{ ok: boolean; texto: string } | null>(null);
-  const [janela, setJanela] = useState<CaixaTipo | "fechar" | null>(null);
+  const [janela, setJanela] = useState<CaixaTipo | "fechar" | "vender" | null>(null);
   const [troco, setTroco] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -170,7 +172,8 @@ export const AdminCaixa: React.FC<{ clinicId?: string; abrir?: string | null }> 
         {cx && (
           <div className="page-actions" data-ajuda="caixa-acoes">
             <button type="button" className="btn btn-secondary" onClick={() => setJanela("fechar")}><Lock size={15} /> Fechar caixa</button>
-            <button type="button" className="btn btn-primary" onClick={() => setJanela("entrada")}><Plus size={15} /> Lançar</button>
+            <button type="button" className="btn btn-secondary" onClick={() => setJanela("entrada")}><Plus size={15} /> Lançar</button>
+            <button type="button" className="btn btn-primary" onClick={() => setJanela("vender")}><ShoppingBag size={15} /> Vender</button>
           </div>
         )}
       </div>
@@ -245,11 +248,11 @@ export const AdminCaixa: React.FC<{ clinicId?: string; abrir?: string | null }> 
                       <span className="mono cx-hora">{i.dia !== cx.itens[0].dia ? `${diaBr(i.dia).slice(0, 5)} ` : ""}{i.hora}</span>
                       <span className="cx-quem">
                         <strong>{i.texto}</strong>
-                        <small>{[i.kind === "entrada" && !i.moveId ? "Recebimento" : t.titulo, i.detalhe, t.sinal && (i.kind === "entrada" || i.kind === "despesa") ? nomeDaForma(i.method) : "", i.por].filter(Boolean).join(" · ")}</small>
+                        <small>{[i.vendaId ? "Venda" : i.kind === "entrada" && !i.moveId ? "Recebimento" : t.titulo, i.detalhe, t.sinal && (i.kind === "entrada" || i.kind === "despesa") ? nomeDaForma(i.method) : "", i.por].filter(Boolean).join(" · ")}</small>
                       </span>
                       <strong className={`mono cx-v ${t.sinal === "-" ? "is-sai" : "is-entra"}`}>{t.sinal === "-" ? "−" : "+"} {formatCurrency(i.amountCents)}</strong>
                       {i.moveId ? (
-                        <button type="button" className="pulso-icon-btn" disabled={busy} title="Desfazer" aria-label={`Desfazer ${t.titulo.toLowerCase()} de ${formatCurrency(i.amountCents)}: ${i.texto}`} onClick={() => window.confirm(`Desfazer "${i.texto}"? O valor sai do caixa${i.kind === "entrada" || i.kind === "despesa" ? " e do Financeiro" : ""}.`) && void agir(() => api.caixa.desfazer(i.moveId as string), "Lançamento desfeito.")}>
+                        <button type="button" className="pulso-icon-btn" disabled={busy} title="Desfazer" aria-label={`Desfazer ${t.titulo.toLowerCase()} de ${formatCurrency(i.amountCents)}: ${i.texto}`} onClick={() => window.confirm(i.vendaId ? "Desfazer a venda inteira? Todos os pagamentos dela saem do caixa e os produtos voltam para o estoque." : `Desfazer "${i.texto}"? O valor sai do caixa${i.kind === "entrada" || i.kind === "despesa" ? " e do Financeiro" : ""}.`) && void agir(() => api.caixa.desfazer(i.moveId as string), i.vendaId ? "Venda desfeita. Os produtos voltaram para o estoque." : "Lançamento desfeito.")}>
                           <Undo2 size={16} />
                         </button>
                       ) : <span />}
@@ -281,7 +284,8 @@ export const AdminCaixa: React.FC<{ clinicId?: string; abrir?: string | null }> 
         </section>
       )}
 
-      {cx && janela && janela !== "fechar" && <NovoLancamento inicial={janela} onClose={() => setJanela(null)} onSalvo={pronto} />}
+      {cx && janela && janela !== "fechar" && janela !== "vender" && <NovoLancamento inicial={janela} onClose={() => setJanela(null)} onSalvo={pronto} />}
+      {cx && janela === "vender" && <Venda onClose={() => setJanela(null)} onSalvo={pronto} />}
       {cx && janela === "fechar" && <Fechar esperado={cx.gavetaCents} onClose={() => setJanela(null)} onSalvo={pronto} />}
     </div>
   );

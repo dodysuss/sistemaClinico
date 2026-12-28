@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertCircle, Archive, Clock, DoorOpen, Download, EyeOff, Globe, Loader2, Pencil, Plus, Save, Search, Trash2 } from "lucide-react";
-import { api, ApiError, formatCurrency, type AdminContextResponse, type Recurso } from "../lib/api";
+import { api, ApiError, formatCurrency, type AdminContextResponse, type EstoqueProduto, type Recurso } from "../lib/api";
 import { deCentavos, erroTexto, paraCentavos } from "../lib/estetica";
 import { Janela } from "../components/Janela";
+import { LinhasDeProduto, type LinhaProduto } from "../components/LinhasDeProduto";
 import "../styles/equipes.css";
 import "../styles/whatsapp.css";
 import "../styles/estoque.css";
@@ -28,6 +29,8 @@ interface Servico {
   equipmentId: string | null;
   hidePrice: boolean;
   onlineProfessionalIds: string[];
+  /** O que cada atendimento gasta do estoque. */
+  materiais: { produtoId: string; qty: number }[];
 }
 
 const CATEGORIAS = ["Avaliação", "Facial", "Corporal", "Capilar", "Injetáveis", "Laser", "Depilação", "Consulta", "Procedimento", "Retorno"];
@@ -39,7 +42,7 @@ const soDigitos = (v: string) => v.replace(/\D/g, "").slice(0, 5);
 
 const NOVO: Servico = {
   id: "", name: "", category: "", description: "", durationMin: 60, priceCents: 0, depositCents: 0, returnCycleDays: 180, featured: true, active: true,
-  color: "", costCents: 0, commissionPct: null, roomId: null, equipmentId: null, hidePrice: false, onlineProfessionalIds: [],
+  color: "", costCents: 0, commissionPct: null, roomId: null, equipmentId: null, hidePrice: false, onlineProfessionalIds: [], materiais: [],
 };
 
 const Campo: React.FC<{ id: string; label: string; dica?: string; largo?: boolean; children: React.ReactNode }> = ({ id, label, dica, largo, children }) => (
@@ -55,9 +58,10 @@ const ServicoModal: React.FC<{
   categorias: string[];
   recursos: Recurso[];
   profissionais: { id: string; name: string }[];
+  produtos: EstoqueProduto[];
   onClose: () => void;
   onSaved: (msg: string) => void;
-}> = ({ inicial, categorias, recursos, profissionais, onClose, onSaved }) => {
+}> = ({ inicial, categorias, recursos, profissionais, produtos, onClose, onSaved }) => {
   const [f, setF] = useState(inicial);
   const [dur, setDur] = useState(String(inicial.durationMin));
   const [preco, setPreco] = useState(inicial.priceCents ? deCentavos(inicial.priceCents) : "");
@@ -66,6 +70,7 @@ const ServicoModal: React.FC<{
   const [comissao, setComissao] = useState(inicial.commissionPct === null ? "" : String(inicial.commissionPct).replace(".", ","));
   const [retorno, setRetorno] = useState(String(inicial.returnCycleDays));
   const [todos, setTodos] = useState(!inicial.onlineProfessionalIds.length);
+  const [materiais, setMateriais] = useState<LinhaProduto[]>(inicial.materiais.map((m) => ({ produtoId: m.produtoId, qty: String(m.qty).replace(".", ",") })));
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const set = <K extends keyof Servico>(k: K, v: Servico[K]) => setF((x) => ({ ...x, [k]: v }));
@@ -97,6 +102,8 @@ const ServicoModal: React.FC<{
       onlineProfessionalIds: todos ? [] : f.onlineProfessionalIds,
       featured: f.featured,
       active: f.active,
+      // Se a lista do estoque não carregou, não mexe no que já estava gravado.
+      ...(produtos.length ? { materiais: materiais.filter((m) => m.produtoId) } : {}),
     };
     setBusy(true);
     setErr("");
@@ -172,6 +179,13 @@ const ServicoModal: React.FC<{
             Sobra para a clínica: <strong>{formatCurrency(sobra)}</strong>
             {pct === null && <span> antes da comissão do profissional</span>}
           </p>
+        )}
+
+        <h3 className="sv-secao">Materiais do estoque</h3>
+        {produtos.length > 0 ? (
+          <LinhasDeProduto titulo="Quanto cada atendimento gasta" dica="Ao concluir o atendimento, isso sai do estoque sozinho. Injetável fica de fora: a baixa é pelo mapa do paciente." linhas={materiais} opcoes={produtos.filter((p) => !p.tipo && (p.active || materiais.some((m) => m.produtoId === p.id)))} onMudar={setMateriais} />
+        ) : (
+          <p className="field-hint">Cadastre os produtos em Estoque para o material de cada atendimento baixar sozinho.</p>
         )}
 
         <h3 className="sv-secao">Sala e equipamento</h3>
@@ -294,6 +308,7 @@ function celula(v: string | number) {
 export const AdminServicos: React.FC<{ context: AdminContextResponse }> = ({ context }) => {
   const [list, setList] = useState<Servico[] | null>(null);
   const [recursos, setRecursos] = useState<Recurso[]>([]);
+  const [produtos, setProdutos] = useState<EstoqueProduto[]>([]);
   const [editing, setEditing] = useState<Servico | null>(null);
   const [verRecursos, setVerRecursos] = useState(false);
   const [notice, setNotice] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
@@ -314,6 +329,7 @@ export const AdminServicos: React.FC<{ context: AdminContextResponse }> = ({ con
       const [res, r] = await Promise.all([api.growth.listServices() as unknown as Promise<{ services: Servico[] }>, api.recursos.listar()]);
       setList(res.services);
       setRecursos(r.recursos);
+      api.estoque.ver().then((e) => setProdutos(e.produtos), () => setProdutos([]));
     } catch (e) {
       flash("err", e instanceof ApiError ? e.message : "Não foi possível carregar os serviços.");
       setList([]);
@@ -511,6 +527,7 @@ export const AdminServicos: React.FC<{ context: AdminContextResponse }> = ({ con
           categorias={[...new Set([...usadas, ...CATEGORIAS])]}
           recursos={recursos}
           profissionais={context.professionals.filter((p) => p.active !== false)}
+          produtos={produtos}
           onClose={() => setEditing(null)}
           onSaved={(msg) => {
             setEditing(null);

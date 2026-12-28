@@ -13,6 +13,7 @@ import {
 } from "./auth.mjs";
 import { audit, origemDoPainel } from "./security.mjs";
 import { alterarServicosEmMassa, extrasDoServico, financeiroDoServico, gravarRecursos, recursosDe, salvarExtras } from "./recursos.mjs";
+import { materiaisDe } from "./vendas.mjs";
 import { comErro, transacao } from "./rotas-util.mjs";
 import {
   hashSecret,
@@ -1835,7 +1836,7 @@ export function createGrowthAdminRouter(db) {
       .prepare("SELECT * FROM services WHERE clinic_id = ? ORDER BY active DESC, sort_order ASC, created_at ASC")
       .all(req.clinic.id)
       // Custo e comissão são assunto da gestão; a recepção lê a lista sem eles.
-      .map((s) => ({ ...formatServiceRow(s), ...(req.clinicAccesses?.has("gestao") ? financeiroDoServico(s) : {}) }));
+      .map((s) => ({ ...formatServiceRow(s), ...(req.clinicAccesses?.has("gestao") ? { ...financeiroDoServico(s), materiais: materiaisDe(db, s.id) } : {}) }));
     return res.json({ services });
   });
 
@@ -1882,7 +1883,7 @@ export function createGrowthAdminRouter(db) {
     });
 
     const created = db.prepare("SELECT * FROM services WHERE id = ? LIMIT 1").get(id);
-    return res.status(201).json({ service: { ...formatServiceRow(created), ...financeiroDoServico(created) } });
+    return res.status(201).json({ service: { ...formatServiceRow(created), ...financeiroDoServico(created), materiais: materiaisDe(db, created.id) } });
   }));
 
   function handleUpdateService(req, res) {
@@ -1918,7 +1919,7 @@ export function createGrowthAdminRouter(db) {
     return salvarExtras(db, clinic.id, existing, body);
     });
     const updated = db.prepare("SELECT * FROM services WHERE id = ? LIMIT 1").get(existing.id);
-    return res.json({ service: { ...formatServiceRow(updated), ...financeiroDoServico(updated) }, disputas });
+    return res.json({ service: { ...formatServiceRow(updated), ...financeiroDoServico(updated), materiais: materiaisDe(db, updated.id) }, disputas });
   }
 
   router.put("/studio/services/:id", rotaServico(handleUpdateService));

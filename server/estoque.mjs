@@ -3,14 +3,16 @@
  *
  * Cada compra vira um lote, com validade, custo e fornecedor próprios. O saldo é sempre a soma dos movimentos,
  * na unidade de uso (U, mL, mg, un), guardada em milésimos para não perder casa decimal. Nada é apagado:
- * erro se desfaz ou se corrige com uma contagem. Aplicar um mapa de injetáveis dá baixa no lote escolhido.
+ * erro se desfaz ou se corrige com uma contagem. Aplicar um mapa de injetáveis dá baixa no lote escolhido; a venda e
+ * os materiais do serviço (vendas.mjs) tiram primeiro do lote que vence antes.
  */
 import express from "express";
 import { createActiveClinicMiddleware, createRequireAuth, hasAccess } from "./auth.mjs";
-import { makeId } from "./db.mjs";
+import { ensureColumn, makeId } from "./db.mjs";
 import { agoraIso, autorDe, centavos, comErro, digitos, ehData, falha, limpo, transacao } from "./rotas-util.mjs";
 import { addDaysToDateStr, getSaoPauloTodayDateStr } from "./routes-public.mjs";
 import { audit, isDemoEnabled } from "./security.mjs";
+import { listarKits, salvarKit } from "./vendas.mjs";
 
 const UNIDADES = new Set(["U", "mL", "mg", "un"]);
 const TIPOS = new Set(["toxina", "preenchedor", "bioestimulador", "skinbooster", "lipolitico", "fios", "outro"]);
@@ -74,7 +76,34 @@ export function ensureEstoqueSchema(db) {
     );
     CREATE INDEX IF NOT EXISTS idx_stock_moves_lot ON stock_moves(lot_id);
     CREATE INDEX IF NOT EXISTS idx_stock_moves_clinic ON stock_moves(clinic_id, created_at);
+    CREATE TABLE IF NOT EXISTS sale_kits (
+      id TEXT PRIMARY KEY,
+      clinic_id TEXT NOT NULL REFERENCES clinics(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      price_cents INTEGER NOT NULL,
+      active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS sale_kit_items (
+      kit_id TEXT NOT NULL REFERENCES sale_kits(id) ON DELETE CASCADE,
+      product_id TEXT NOT NULL REFERENCES stock_products(id) ON DELETE CASCADE,
+      qty INTEGER NOT NULL,
+      PRIMARY KEY (kit_id, product_id)
+    );
+    CREATE TABLE IF NOT EXISTS service_materials (
+      service_id TEXT NOT NULL REFERENCES services(id) ON DELETE CASCADE,
+      product_id TEXT NOT NULL REFERENCES stock_products(id) ON DELETE CASCADE,
+      qty_milli INTEGER NOT NULL,
+      PRIMARY KEY (service_id, product_id)
+    );
   `);
+  // Preço de venda no balcão, por item (0 = não é vendido).
+  ensureColumn(db, "stock_products", "sale_cents", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn(db, "stock_products", "barcode", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "stock_moves", "sale_id", "TEXT DEFAULT NULL");
+  ensureColumn(db, "stock_moves", "appointment_id", "TEXT DEFAULT NULL REFERENCES appointments(id) ON DELETE SET NULL");
+  db.exec("CREATE INDEX IF NOT EXISTS idx_stock_moves_sale ON stock_moves(sale_id) WHERE sale_id IS NOT NULL");
+  db.exec("CREATE INDEX IF NOT EXISTS idx_stock_moves_appt ON stock_moves(appointment_id) WHERE appointment_id IS NOT NULL");
 }
 
 /** "2,5" → 2500 milésimos; null se não for número entre 0 e 1 milhão. */
@@ -104,13 +133,52 @@ const SQL_LOTES = `
   LEFT JOIN stock_suppliers s ON s.id = l.supplier_id
 `;
 const loteDaClinica = (db, clinicId, id) => db.prepare(`${SQL_LOTES} WHERE l.id = ? AND l.clinic_id = ?`).get(String(id || ""), clinicId);
-const nomeProduto = (p) => [p.product_name ?? p.name, p.brand].filter(Boolean).join(" · ");
+export const nomeProduto = (p) => [p.product_name ?? p.name, p.brand].filter(Boolean).join(" · ");
 
 function gravarMovimento(db, req, lote, kind, qty, extra = {}) {
   const id = makeId("stm");
-  db.prepare("INSERT INTO stock_moves (id, clinic_id, product_id, lot_id, kind, qty_milli, note, map_id, patient_id, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-    .run(id, lote.clinic_id, lote.product_id, lote.id, kind, qty, extra.note || "", extra.mapId || null, extra.patientId || null, autorDe(req), agoraIso());
+  db.prepare("INSERT INTO stock_moves (id, clinic_id, product_id, lot_id, kind, qty_milli, note, map_id, patient_id, sale_id, appointment_id, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    .run(id, lote.clinic_id, lote.product_id, lote.id, kind, qty, extra.note || "", extra.mapId || null, extra.patientId || null, extra.saleId || null, extra.appointmentId || null, autorDe(req), agoraIso());
   return id;
+}
+
+/* ---------- Baixa sem escolher o lote (venda e materiais do serviço) ---------- */
+const lotesValidos = (db, produtoId) =>
+  db.prepare(`${SQL_LOTES} WHERE l.product_id = ? ORDER BY (l.validade = ''), l.validade, l.created_at`).all(produtoId).filter((l) => situacaoValidade(l.validade) !== "vencido");
+/** Saldo que pode sair, em milésimos: lote vencido não conta. */
+export const disponivelDe = (db, produtoId) => lotesValidos(db, produtoId).reduce((n, l) => n + l.saldo, 0);
+
+/**
+ * Tira do lote que vence primeiro e passa para o próximo. Faltando saldo, recusa; com `podeFaltar`, o que falta deixa
+ * o lote mais novo negativo, para a contagem acertar depois. Chamar dentro de uma transação.
+ */
+export function baixarFefo(db, req, produtoId, qty, kind, { podeFaltar = false, ...extra } = {}) {
+  const lotes = lotesValidos(db, produtoId);
+  const p = db.prepare("SELECT * FROM stock_products WHERE id = ?").get(produtoId);
+  const tem = Math.max(0, lotes.reduce((n, l) => n + l.saldo, 0));
+  if (qty > tem && !podeFaltar) throw falha(409, `${nomeProduto(p)}: o estoque tem ${texto(tem)} e a venda pede ${texto(qty)}.`, "INSUFFICIENT_STOCK");
+  const sai = new Map();
+  let falta = qty;
+  for (const l of lotes) {
+    const tira = Math.min(falta, Math.max(0, l.saldo));
+    if (tira) sai.set(l, tira);
+    falta -= tira;
+  }
+  if (falta > 0) {
+    let l = lotes.reduce((a, b) => (!a || b.created_at > a.created_at ? b : a), null);
+    if (!l) {
+      l = { id: makeId("lot"), clinic_id: p.clinic_id, product_id: p.id };
+      db.prepare("INSERT INTO stock_lots (id, clinic_id, product_id, received_milli, created_at) VALUES (?, ?, ?, 0, ?)").run(l.id, p.clinic_id, p.id, agoraIso());
+    }
+    sai.set(l, (sai.get(l) || 0) + falta);
+  }
+  for (const [l, n] of sai) gravarMovimento(db, req, l, kind, -n, extra);
+}
+
+/** Volta todas as baixas de uma venda ou de um atendimento. */
+export function desfazerMovimentos(db, req, coluna, id) {
+  if (!["sale_id", "appointment_id"].includes(coluna)) throw falha(500);
+  db.prepare(`UPDATE stock_moves SET undone_at = ?, undone_by = ? WHERE ${coluna} = ? AND clinic_id = ? AND undone_at IS NULL`).run(agoraIso(), autorDe(req), id, req.clinic.id);
 }
 
 /* ---------- Ligação com o mapa de injetáveis ---------- */
@@ -158,19 +226,27 @@ function semearExemplo(db) {
   transacao(db, () => {
     const forn = makeId("for");
     db.prepare("INSERT INTO stock_suppliers (id, clinic_id, name, created_at) VALUES (?, ?, 'Distribuidora Exemplo', ?)").run(forn, C, agoraIso());
-    for (const [name, tipo, unit, pack, porPack, min, packs, lote, validade, custo] of [
+    const ids = [];
+    for (const [name, tipo, unit, pack, porPack, min, packs, lote, validade, custo, venda = 0] of [
       ["Toxina botulínica 100 U (exemplo)", "toxina", "U", "frasco", 100, 100, 3, "EX-T01", mes(300), 210000],
       ["Ácido hialurônico 1 mL (exemplo)", "preenchedor", "mL", "seringa", 1, 4, 2, "EX-H07", mes(400), 90000],
       ["Bioestimulador 5 mL (exemplo)", "bioestimulador", "mL", "frasco", 5, 5, 2, "EX-B03", mes(25), 120000],
       ["Luva de procedimento (exemplo)", "", "un", "caixa", 100, 100, 4, "", "", 14000],
+      ["Protetor solar FPS 50 (exemplo)", "", "un", "", 1, 3, 12, "EX-P50", mes(500), 60000, 8900],
+      ["Sabonete facial (exemplo)", "", "un", "", 1, 3, 10, "EX-S01", mes(450), 25000, 4900],
     ]) {
       const pid = makeId("prd");
       const lid = makeId("lot");
       const qty = packs * porPack * 1000;
-      db.prepare("INSERT INTO stock_products (id, clinic_id, name, tipo, unit, pack_name, pack_milli, min_milli, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run(pid, C, name, tipo, unit, pack, porPack * 1000, min * 1000, agoraIso());
+      db.prepare("INSERT INTO stock_products (id, clinic_id, name, tipo, unit, pack_name, pack_milli, min_milli, sale_cents, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(pid, C, name, tipo, unit, pack, porPack * 1000, min * 1000, venda, agoraIso());
+      ids.push(pid);
       db.prepare("INSERT INTO stock_lots (id, clinic_id, product_id, supplier_id, lote, validade, received_milli, cost_cents, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run(lid, C, pid, forn, lote, validade, qty, custo, agoraIso());
       gravarMovimento(db, req, { id: lid, clinic_id: C, product_id: pid }, "entrada", qty);
     }
+    const kit = makeId("kit");
+    db.prepare("INSERT INTO sale_kits (id, clinic_id, name, price_cents, created_at) VALUES (?, ?, 'Kit cuidado diário (exemplo)', 11900, ?)").run(kit, C, agoraIso());
+    for (const p of ids.slice(4)) db.prepare("INSERT INTO sale_kit_items (kit_id, product_id, qty) VALUES (?, ?, 1)").run(kit, p);
+    db.prepare("INSERT INTO service_materials (service_id, product_id, qty_milli) SELECT id, ?, 2000 FROM services WHERE id = 'srv_limpeza_pele' AND clinic_id = ?").run(ids[3], C);
   });
 }
 
@@ -221,6 +297,8 @@ export function createEstoqueRouter(db) {
         packSize: numero(p.pack_milli),
         minimo: numero(p.min_milli),
         active: p.active === 1,
+        precoVenda: p.sale_cents,
+        codigo: p.barcode,
         saldo: numero(saldo),
         baixo: p.active === 1 && p.min_milli > 0 && util <= p.min_milli,
         lotes: meus.map((l) => ({
@@ -237,6 +315,7 @@ export function createEstoqueRouter(db) {
     });
     return {
       produtos,
+      kits: listarKits(db, req.clinic.id),
       fornecedores: db.prepare("SELECT * FROM stock_suppliers WHERE clinic_id = ? ORDER BY active DESC, name COLLATE NOCASE").all(req.clinic.id).map((f) => ({
         id: f.id,
         name: f.name,
@@ -271,7 +350,7 @@ export function createEstoqueRouter(db) {
         em: m.created_at,
         desfeito: Boolean(m.undone_at),
         // Quem recebeu cada lote: serve para avisar os pacientes se o fabricante recolher o produto.
-        ...(gestao ? { paciente: m.patient_name || "", podeDesfazer: !m.undone_at && m.kind !== "aplicacao", ...(m.kind === "entrada" ? { custoCents: m.cost_cents } : {}) } : {}),
+        ...(gestao ? { paciente: m.patient_name || "", podeDesfazer: !m.undone_at && !["aplicacao", "venda"].includes(m.kind), ...(m.kind === "entrada" ? { custoCents: m.cost_cents } : {}) } : {}),
       })),
     });
   }));
@@ -291,23 +370,38 @@ export function createEstoqueRouter(db) {
     if (min === null) throw falha(400, "Confira o estoque mínimo.", "INVALID_MIN");
     const igual = db.prepare("SELECT id FROM stock_products WHERE clinic_id = ? AND lower(name) = lower(?) AND lower(brand) = lower(?) AND id != ?").get(req.clinic.id, name, brand, atual?.id || "");
     if (igual) throw falha(409, "Já existe um produto com este nome e marca.", "PRODUCT_EXISTS");
-    return [name, brand, TIPOS.has(b.tipo) ? b.tipo : "", unit, limpo(b.packName, 30), pack, min, b.active === false ? 0 : 1];
+    const tipo = TIPOS.has(b.tipo) ? b.tipo : "";
+    const venda = b.precoVenda === undefined ? atual?.sale_cents || 0 : centavos(b.precoVenda || 0);
+    if (venda === null) throw falha(400, "Confira o preço de venda.", "INVALID_AMOUNT");
+    if (venda && (tipo || unit !== "un")) throw falha(400, "Só dá para vender produto contado por item (un) e que não é injetável.", "NOT_SELLABLE");
+    const codigo = b.codigo === undefined ? atual?.barcode || "" : limpo(b.codigo, 40);
+    if (codigo && db.prepare("SELECT 1 FROM stock_products WHERE clinic_id = ? AND barcode = ? AND id != ?").get(req.clinic.id, codigo, atual?.id || "")) throw falha(409, "Outro produto já usa este código de barras.", "BARCODE_EXISTS");
+    return [name, brand, tipo, unit, limpo(b.packName, 30), pack, min, venda, codigo, b.active === false ? 0 : 1];
   };
   router.post("/produtos", rota((req, res) => {
     soGestao(req);
     const v = lerProduto(req, null);
     const id = makeId("prd");
-    db.prepare("INSERT INTO stock_products (name, brand, tipo, unit, pack_name, pack_milli, min_milli, active, id, clinic_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(...v, id, req.clinic.id, agoraIso());
+    db.prepare("INSERT INTO stock_products (name, brand, tipo, unit, pack_name, pack_milli, min_milli, sale_cents, barcode, active, id, clinic_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(...v, id, req.clinic.id, agoraIso());
     audit(db, req, "stock.product_created", { meta: { produtoId: id } });
     res.status(201).json({ id, ...estado(req) });
   }));
   router.put("/produtos/:id", rota((req, res) => {
     soGestao(req);
     const p = produtoDe(req, req.params.id);
-    db.prepare("UPDATE stock_products SET name = ?, brand = ?, tipo = ?, unit = ?, pack_name = ?, pack_milli = ?, min_milli = ?, active = ? WHERE id = ?").run(...lerProduto(req, p), p.id);
+    db.prepare("UPDATE stock_products SET name = ?, brand = ?, tipo = ?, unit = ?, pack_name = ?, pack_milli = ?, min_milli = ?, sale_cents = ?, barcode = ?, active = ? WHERE id = ?").run(...lerProduto(req, p), p.id);
     audit(db, req, "stock.product_updated", { meta: { produtoId: p.id } });
     res.json({ id: p.id, ...estado(req) });
   }));
+
+  for (const [metodo, url] of [["post", "/kits"], ["put", "/kits/:id"]]) {
+    router[metodo](url, rota((req, res) => {
+      soGestao(req);
+      const id = salvarKit(db, req.clinic.id, req.params.id, req.body);
+      audit(db, req, "stock.kit_saved", { meta: { kitId: id } });
+      res.status(metodo === "post" ? 201 : 200).json({ id, ...estado(req) });
+    }));
+  }
 
   const lerFornecedor = (b = {}) => {
     const name = limpo(b.name, 120);
@@ -413,6 +507,7 @@ export function createEstoqueRouter(db) {
       const m = db.prepare("SELECT * FROM stock_moves WHERE id = ? AND clinic_id = ? AND undone_at IS NULL").get(req.params.id, req.clinic.id);
       if (!m) throw falha(404, "Movimento não encontrado.", "NOT_FOUND");
       if (m.kind === "aplicacao") throw falha(409, "Esta baixa faz parte do prontuário. Se o saldo está errado, use Contar.", "MAP_APPLIED");
+      if (m.kind === "venda") throw falha(409, "Esta saída é de uma venda. Desfaça a venda no Caixa.", "SALE_MOVE");
       const l = loteDe(req, m.lot_id);
       if (m.kind === "entrada") {
         if (db.prepare("SELECT 1 FROM stock_moves WHERE lot_id = ? AND id != ? AND undone_at IS NULL").get(l.id, m.id)) throw falha(409, "Este lote já foi usado. Corrija o saldo com Contar.", "LOT_IN_USE");

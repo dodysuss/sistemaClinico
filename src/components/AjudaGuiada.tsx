@@ -19,7 +19,7 @@ const PASSOS: Partial<Record<AdminSection, Passo[]>> = {
   caixa: [
     { alvo: "caixa-saldo", titulo: "Comece pelo troco", texto: "Abra o caixa com o dinheiro que já está na gaveta. Depois, este número mostra quanto dinheiro vivo deveria ter nela." },
     { alvo: "caixa-formas", titulo: "O que já entrou", texto: "Tudo o que for recebido nos atendimentos entra aqui sozinho, separado por forma de pagamento." },
-    { alvo: "caixa-acoes", titulo: "Lance e feche", texto: "Lance entradas avulsas, despesas e sangrias. No fim do dia, conte a gaveta e feche: o Pulso mostra se bateu." },
+    { alvo: "caixa-acoes", titulo: "Venda, lance e feche", texto: "Em Vender, escolha o produto ou o kit: o estoque baixa sozinho. Lance entradas avulsas, despesas e sangrias. No fim do dia, conte a gaveta e feche: o Pulso mostra se bateu." },
   ],
   financeiro: [
     { alvo: "fin-periodo", titulo: "Hoje, semana ou mês", texto: "Veja quanto entrou, quanto saiu e quanto sobrou no período, e os serviços que mais venderam." },
@@ -27,7 +27,7 @@ const PASSOS: Partial<Record<AdminSection, Passo[]>> = {
   ],
   estoque: [
     { alvo: "estoque-filtros", titulo: "O que precisa de atenção", texto: "Acabando chegou no mínimo que você definiu. Vencendo são os lotes com até 60 dias de validade." },
-    { alvo: "estoque-lista", titulo: "Produtos e lotes", texto: "Toque em um produto para ver os lotes e dar saída. Ao aplicar um injetável no mapa do paciente, a baixa é automática." },
+    { alvo: "estoque-lista", titulo: "Produtos e lotes", texto: "Toque em um produto para ver os lotes e dar saída. Vender no Caixa, concluir um serviço e aplicar um injetável dão baixa sozinhos." },
   ],
   pacientes: [{ alvo: ".pulso-main input", titulo: "Ache o paciente", texto: "Busque pelo nome ou telefone. Na ficha estão o cadastro, os atendimentos, os planos, os pagamentos e o botão do WhatsApp." }],
   atendimentos: [{ titulo: "O dia da clínica", texto: "Marque quem chegou, comece o atendimento e receba o pagamento. A lista se atualiza sozinha." }],

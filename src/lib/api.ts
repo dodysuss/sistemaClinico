@@ -1424,6 +1424,8 @@ export interface CaixaItem {
   id: string;
   /** Só o que foi lançado aqui no caixa pode ser desfeito aqui. */
   moveId: string | null;
+  /** Pagamento de uma venda de produtos: desfazer volta a venda inteira. */
+  vendaId?: string | null;
   kind: CaixaTipo;
   amountCents: number;
   method: string;
@@ -1433,6 +1435,19 @@ export interface CaixaItem {
   em: string;
   hora: string;
   dia: string;
+}
+/** Preços em centavos; `tem` é quanto dá para vender agora. */
+export interface CaixaCatalogo {
+  produtos: Array<{ id: string; name: string; codigo: string; preco: number; tem: number }>;
+  kits: Array<{ id: string; name: string; preco: number; tem: number; itens: Array<{ produtoId: string; qty: number; nome: string }> }>;
+}
+export interface VendaInput {
+  itens: Array<{ kind: "produto" | "kit"; id: string; qty: number }>;
+  discountCents: number;
+  /** O que apareceu na tela: se o preço mudou, o servidor recusa. */
+  totalCents: number;
+  patientId?: string;
+  pagamentos: Array<{ method: string; amountCents: number }>;
 }
 export interface CaixaEstado {
   caixa: null | {
@@ -1460,6 +1475,7 @@ export interface FinancePeriodo {
   despesaCents: number;
   resultadoCents: number;
   servicos: Array<{ id: string; name: string; cents: number; n: number }>;
+  produtos: Array<{ id: string; name: string; cents: number; n: number }>;
 }
 
 export interface AppointmentsListResponse {
@@ -2582,6 +2598,7 @@ export const api = {
     movimentos: (query: { produtoId?: string; loteId?: string }) => request<{ movimentos: EstoqueMovimento[] }>("/api/admin/estoque/movimentos", { query }),
     criarProduto: (body: EstoqueProdutoInput) => request<EstoqueEstado>("/api/admin/estoque/produtos", { method: "POST", body }),
     salvarProduto: (id: string, body: EstoqueProdutoInput) => request<EstoqueEstado>(`/api/admin/estoque/produtos/${encodeURIComponent(id)}`, { method: "PUT", body }),
+    salvarKit: (id: string, body: Omit<EstoqueKit, "id" | "itens"> & { itens: Array<{ produtoId: string; qty: number }> }) => request<EstoqueEstado>(`/api/admin/estoque/kits${id ? `/${encodeURIComponent(id)}` : ""}`, { method: id ? "PUT" : "POST", body }),
     criarFornecedor: (body: Omit<EstoqueFornecedor, "id">) => request<EstoqueEstado>("/api/admin/estoque/fornecedores", { method: "POST", body }),
     salvarFornecedor: (id: string, body: Omit<EstoqueFornecedor, "id">) => request<EstoqueEstado>(`/api/admin/estoque/fornecedores/${encodeURIComponent(id)}`, { method: "PUT", body }),
     entrada: (body: { produtoId: string; embalagens: string; lote: string; validade: string; fornecedorId?: string; totalCents?: number; pagamento?: { pago: boolean; method: string; vence: string } }) => request<EstoqueEstado>("/api/admin/estoque/entradas", { method: "POST", body }),
@@ -2596,6 +2613,8 @@ export const api = {
     abrir: (body: { openingCents: number }) => request<CaixaEstado>("/api/admin/caixa/abrir", { method: "POST", body }),
     lancar: (body: { kind: CaixaTipo; amountCents: number; method?: string; description?: string }) => request<CaixaEstado>("/api/admin/caixa/movimentos", { method: "POST", body }),
     desfazer: (id: string) => request<CaixaEstado>(`/api/admin/caixa/movimentos/${encodeURIComponent(id)}/desfazer`, { method: "POST", body: {} }),
+    catalogo: () => request<CaixaCatalogo>("/api/admin/caixa/catalogo"),
+    vender: (body: VendaInput) => request<CaixaEstado>("/api/admin/caixa/vendas", { method: "POST", body }),
     fechar: (body: { countedCents: number; note?: string }) => request<CaixaEstado>("/api/admin/caixa/fechar", { method: "POST", body }),
   },
 
@@ -2726,12 +2745,15 @@ export interface EstoqueProduto {
   packSize: number;
   minimo: number;
   active: boolean;
+  /** Centavos por item no balcão; 0 = não é vendido. */
+  precoVenda: number;
+  codigo: string;
   saldo: number;
   baixo: boolean;
   lotes: EstoqueLote[];
   valorCents?: number;
 }
-export type EstoqueProdutoInput = Pick<EstoqueProduto, "name" | "brand" | "tipo" | "unit" | "packName" | "active"> & { packSize: string; minimo: string };
+export type EstoqueProdutoInput = Pick<EstoqueProduto, "name" | "brand" | "tipo" | "unit" | "packName" | "active" | "precoVenda" | "codigo"> & { packSize: string; minimo: string };
 export interface EstoqueFornecedor {
   id: string;
   name: string;
@@ -2741,14 +2763,23 @@ export interface EstoqueFornecedor {
   email?: string;
   note?: string;
 }
+export interface EstoqueKit {
+  id: string;
+  name: string;
+  /** Centavos. */
+  preco: number;
+  active: boolean;
+  itens: Array<{ produtoId: string; qty: number; nome: string; emUso: boolean }>;
+}
 export interface EstoqueEstado {
   produtos: EstoqueProduto[];
+  kits: EstoqueKit[];
   fornecedores: EstoqueFornecedor[];
   valorCents?: number;
 }
 export interface EstoqueMovimento {
   id: string;
-  kind: "entrada" | "uso" | "perda" | "contagem" | "aplicacao";
+  kind: "entrada" | "uso" | "perda" | "contagem" | "aplicacao" | "venda" | "servico";
   qty: number;
   unit: string;
   produto: string;

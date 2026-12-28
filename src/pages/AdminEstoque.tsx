@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowDownToLine, ChevronDown, History, Loader2, Minus, PackagePlus, Pencil, Plus, Save, Search, Truck, Undo2 } from "lucide-react";
-import { api, formatCurrency, type EstoqueEstado, type EstoqueFornecedor, type EstoqueLote, type EstoqueMovimento, type EstoqueProduto, type PontoTipo, type PontoUnidade } from "../lib/api";
-import { PONTO_TIPOS, dataHora, erroTexto, numeroBr, paraCentavos } from "../lib/estetica";
+import { ArrowDownToLine, ChevronDown, Gift, History, Loader2, Minus, PackagePlus, Pencil, Plus, Save, Search, Truck, Undo2 } from "lucide-react";
+import { api, formatCurrency, type EstoqueEstado, type EstoqueFornecedor, type EstoqueKit, type EstoqueLote, type EstoqueMovimento, type EstoqueProduto, type PontoTipo, type PontoUnidade } from "../lib/api";
+import { PONTO_TIPOS, dataHora, deCentavos, erroTexto, numeroBr, paraCentavos } from "../lib/estetica";
 import { nomeDaForma } from "../lib/pagamento";
 import type { Access } from "../lib/spaces";
 import { Janela } from "../components/Janela";
+import { LinhasDeProduto, type LinhaProduto } from "../components/LinhasDeProduto";
 import "../styles/estoque.css";
 
 type Salvo = (e: EstoqueEstado, aviso: string) => void;
@@ -15,7 +16,7 @@ const UNIDADES: Array<{ id: PontoUnidade; label: string }> = [
   { id: "mg", label: "Miligramas (mg)" },
   { id: "un", label: "Itens (un)" },
 ];
-const TIPO_MOV: Record<EstoqueMovimento["kind"], string> = { entrada: "Entrada", uso: "Uso", perda: "Perda", contagem: "Contagem", aplicacao: "Aplicação em paciente" };
+const TIPO_MOV: Record<EstoqueMovimento["kind"], string> = { entrada: "Entrada", uso: "Uso", perda: "Perda", contagem: "Contagem", aplicacao: "Aplicação em paciente", venda: "Venda", servico: "Usado em serviço" };
 const nomeDe = (p: Pick<EstoqueProduto, "name" | "brand">) => [p.name, p.brand].filter(Boolean).join(" · ");
 const mesBr = (v: string) => v.split("-").reverse().join("/");
 const loteNome = (l: EstoqueLote) => (l.lote ? `Lote ${l.lote}` : "Sem lote");
@@ -61,10 +62,12 @@ const Campo: React.FC<{ id: string; label: string; dica?: string; largo?: boolea
 );
 
 const FormProduto: React.FC<{ p: EstoqueProduto | null; onClose: () => void; onSalvo: Salvo }> = ({ p, onClose, onSalvo }) => {
-  const [f, setF] = useState({ name: p?.name || "", brand: p?.brand || "", tipo: (p?.tipo || "") as PontoTipo | "", unit: (p?.unit || "un") as PontoUnidade, packName: p?.packName || "", packSize: numeroBr(p?.packSize || 1).replace(/\./g, ""), minimo: p?.minimo ? numeroBr(p.minimo).replace(/\./g, "") : "", active: p?.active ?? true });
+  const [f, setF] = useState({ name: p?.name || "", brand: p?.brand || "", tipo: (p?.tipo || "") as PontoTipo | "", unit: (p?.unit || "un") as PontoUnidade, packName: p?.packName || "", packSize: numeroBr(p?.packSize || 1).replace(/\./g, ""), minimo: p?.minimo ? numeroBr(p.minimo).replace(/\./g, "") : "", active: p?.active ?? true, venda: deCentavos(p?.precoVenda || 0), codigo: p?.codigo || "" });
   const set = (x: Partial<typeof f>) => setF((v) => ({ ...v, ...x }));
+  const vendavel = !f.tipo && f.unit === "un";
+  const body = { ...f, precoVenda: vendavel ? paraCentavos(f.venda) : 0 };
   return (
-    <Formulario titulo={p ? "Editar produto" : "Novo produto"} larga botao="Salvar" onClose={onClose} enviar={async () => onSalvo(p ? await api.estoque.salvarProduto(p.id, f) : await api.estoque.criarProduto(f), "Produto salvo.")}>
+    <Formulario titulo={p ? "Editar produto" : "Novo produto"} larga botao="Salvar" onClose={onClose} enviar={async () => onSalvo(p ? await api.estoque.salvarProduto(p.id, body) : await api.estoque.criarProduto(body), "Produto salvo.")}>
       <Campo id="et-nome" label="Nome"><input id="et-nome" className="input" required maxLength={100} value={f.name} onChange={(e) => set({ name: e.target.value })} placeholder="Ex.: Toxina botulínica 100 U" /></Campo>
       <Campo id="et-marca" label="Marca (opcional)"><input id="et-marca" className="input" maxLength={60} value={f.brand} onChange={(e) => set({ brand: e.target.value })} /></Campo>
       <Campo id="et-tipo" label="É injetável?" dica="Injetável aparece no mapa e pede lote e validade.">
@@ -77,6 +80,8 @@ const FormProduto: React.FC<{ p: EstoqueProduto | null; onClose: () => void; onS
       <Campo id="et-emb" label="Embalagem"><input id="et-emb" className="input" maxLength={30} value={f.packName} onChange={(e) => set({ packName: e.target.value })} placeholder="Ex.: frasco, seringa, caixa" /></Campo>
       <Campo id="et-porem" label={`Quanto vem em cada (${f.unit})`}><input id="et-porem" className="input mono" inputMode="decimal" required value={f.packSize} onChange={(e) => set({ packSize: soNumero(e.target.value) })} /></Campo>
       <Campo id="et-min" label={`Avisar quando chegar a (${f.unit})`} dica="Vazio = sem aviso."><input id="et-min" className="input mono" inputMode="decimal" value={f.minimo} onChange={(e) => set({ minimo: soNumero(e.target.value) })} /></Campo>
+      {vendavel && <Campo id="et-venda" label="Preço de venda por item (R$)" dica="Vazio = não é vendido no Caixa."><input id="et-venda" className="input mono" inputMode="decimal" placeholder="0,00" value={f.venda} onChange={(e) => set({ venda: e.target.value })} /></Campo>}
+      {vendavel && <Campo id="et-cod" label="Código de barras (opcional)" dica="Use o leitor ou digite."><input id="et-cod" className="input mono" maxLength={40} value={f.codigo} onChange={(e) => set({ codigo: e.target.value })} onKeyDown={(e) => e.key === "Enter" && e.preventDefault()} /></Campo>}
       {p && <label className="et-check"><input type="checkbox" checked={f.active} onChange={(e) => set({ active: e.target.checked })} /> Produto em uso</label>}
     </Formulario>
   );
@@ -183,6 +188,51 @@ const FormFornecedor: React.FC<{ f: EstoqueFornecedor | null; onClose: () => voi
   );
 };
 
+const Kits: React.FC<{ estado: EstoqueEstado; onClose: () => void; onSalvo: Salvo }> = ({ estado, onClose, onSalvo }) => {
+  const [ed, setEd] = useState<EstoqueKit | "novo" | null>(null);
+  if (ed) return <FormKit k={ed === "novo" ? null : ed} produtos={estado.produtos} onClose={() => setEd(null)} onSalvo={(e, a) => { onSalvo(e, a); setEd(null); }} />;
+  return (
+    <Janela titulo="Kits" sub="Produtos vendidos juntos no Caixa, por um preço só." onClose={onClose}>
+      <div className="at-modal-body">
+        {estado.kits.length === 0 ? <p className="asp-vazio">Nenhum kit ainda.</p> : (
+          <ul className="es-linhas">
+            {estado.kits.map((k) => (
+              <li key={k.id}>
+                <span>
+                  <strong>{k.name}</strong> · <b className="mono">{formatCurrency(k.preco)}</b>{!k.active && " (fora de venda)"}
+                  {k.active && k.itens.some((i) => !i.emUso) && <> <span className="badge badge-warn">Tem produto fora de uso</span></>}
+                  <br /><span className="es-fraco">{k.itens.map((i) => `${i.qty}x ${i.nome}`).join(" + ")}</span>
+                </span>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEd(k)}><Pencil size={14} /> Editar</button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <footer className="at-modal-foot"><button type="button" className="btn btn-primary" onClick={() => setEd("novo")}><Plus size={16} /> Novo kit</button></footer>
+      </div>
+    </Janela>
+  );
+};
+const FormKit: React.FC<{ k: EstoqueKit | null; produtos: EstoqueProduto[]; onClose: () => void; onSalvo: Salvo }> = ({ k, produtos, onClose, onSalvo }) => {
+  const [name, setName] = useState(k?.name || "");
+  const [preco, setPreco] = useState(deCentavos(k?.preco || 0));
+  const [active, setActive] = useState(k?.active ?? true);
+  const [itens, setItens] = useState<LinhaProduto[]>(k ? k.itens.map((i) => ({ produtoId: i.produtoId, qty: String(i.qty) })) : [{ produtoId: "", qty: "1" }]);
+  // Só compara quando todos os itens têm preço próprio.
+  const comPreco = itens.every((i) => !i.produtoId || produtos.find((p) => p.id === i.produtoId)?.precoVenda);
+  const separado = !comPreco ? 0 : itens.reduce((n, i) => n + (produtos.find((p) => p.id === i.produtoId)?.precoVenda || 0) * (Number(i.qty) || 0), 0);
+  const enviar = async () =>
+    onSalvo(await api.estoque.salvarKit(k?.id || "", { name, preco: paraCentavos(preco), active, itens: itens.filter((i) => i.produtoId).map((i) => ({ produtoId: i.produtoId, qty: Number(i.qty) })) }), "Kit salvo.");
+  return (
+    <Formulario titulo={k ? "Editar kit" : "Novo kit"} larga botao="Salvar kit" onClose={onClose} enviar={enviar}>
+      <Campo id="kt-nome" label="Nome"><input id="kt-nome" className="input" required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} placeholder="Ex.: Kit pós-peeling" /></Campo>
+      <Campo id="kt-preco" label="Preço do kit (R$)" dica={separado > 0 ? `Separado sairia por ${formatCurrency(separado)}.` : undefined}><input id="kt-preco" className="input mono" inputMode="decimal" required placeholder="0,00" value={preco} onChange={(e) => setPreco(e.target.value)} /></Campo>
+      <div className="es-largo"><LinhasDeProduto titulo="Produtos do kit" linhas={itens} opcoes={produtos.filter((p) => (p.active && p.unit === "un" && !p.tipo) || itens.some((i) => i.produtoId === p.id))} inteiro onMudar={setItens} /></div>
+      {k && <label className="et-check"><input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} /> Kit à venda</label>}
+    </Formulario>
+  );
+};
+
 const Historico: React.FC<{ titulo: string; produtoId?: string; loteId?: string; onClose: () => void; onMudou: Salvo }> = ({ titulo, produtoId, loteId, onClose, onMudou }) => {
   const [movs, setMovs] = useState<EstoqueMovimento[] | null>(null);
   const [err, setErr] = useState("");
@@ -228,7 +278,8 @@ type Aberta =
   | { t: "entrada"; id: string }
   | { t: "lote"; p: EstoqueProduto; l: EstoqueLote; modo: "saida" | "contar" }
   | { t: "historico"; titulo: string; produtoId?: string; loteId?: string }
-  | { t: "fornecedores" };
+  | { t: "fornecedores" }
+  | { t: "kits" };
 
 /** Produtos, lotes, validade e movimentos do estoque. */
 export const AdminEstoque: React.FC<{ accesses: Access[] }> = ({ accesses }) => {
@@ -267,10 +318,11 @@ export const AdminEstoque: React.FC<{ accesses: Access[] }> = ({ accesses }) => 
       <div className="page-head">
         <div className="page-head-copy">
           <h1 className="page-title">Estoque</h1>
-          <p className="page-sub">Aplicar um injetável no mapa do paciente dá baixa no lote sozinho.{gestao && e?.valorCents ? ` Você tem ${formatCurrency(e.valorCents)} em estoque.` : ""}</p>
+          <p className="page-sub">A baixa é automática ao vender no Caixa, concluir um serviço ou aplicar um injetável.{gestao && e?.valorCents ? ` Você tem ${formatCurrency(e.valorCents)} em estoque.` : ""}</p>
         </div>
         <div className="page-actions">
           {gestao && <button type="button" className="btn btn-secondary" onClick={() => setJanela({ t: "fornecedores" })}><Truck size={16} /> Fornecedores</button>}
+          {gestao && <button type="button" className="btn btn-secondary" onClick={() => setJanela({ t: "kits" })}><Gift size={16} /> Kits</button>}
           {gestao && <button type="button" className="btn btn-secondary" onClick={() => setJanela({ t: "produto", p: null })}><PackagePlus size={16} /> Produto</button>}
           {recebe && Boolean(e?.produtos.some((p) => p.active)) && <button type="button" className="btn btn-primary" onClick={() => setJanela({ t: "entrada", id: "" })}><ArrowDownToLine size={16} /> Entrada</button>}
         </div>
@@ -299,6 +351,7 @@ export const AdminEstoque: React.FC<{ accesses: Access[] }> = ({ accesses }) => 
                     <strong>{nomeDe(p)}</strong>
                     <span className="et-selos">
                       {!p.active && <span className="badge badge-neutral">Fora de uso</span>}
+                      {p.precoVenda > 0 && <span className="badge badge-neutral">À venda por {formatCurrency(p.precoVenda)}</span>}
                       {p.baixo && <span className="badge badge-warn">Acabando</span>}
                       {tem(p, "vencido") && <span className="badge badge-err">Tem lote vencido</span>}
                       {tem(p, "vencendo") && <span className="badge badge-warn">Vence em breve</span>}
@@ -346,6 +399,7 @@ export const AdminEstoque: React.FC<{ accesses: Access[] }> = ({ accesses }) => 
       {janela?.t === "entrada" && e && <FormEntrada estado={e} inicial={janela.id} gestao={gestao} onClose={fechar} onSalvo={salvoFecha} />}
       {janela?.t === "lote" && <FormLote p={janela.p} l={janela.l} modo={janela.modo} onClose={fechar} onSalvo={salvoFecha} />}
       {janela?.t === "historico" && <Historico {...janela} onClose={fechar} onMudou={salvo} />}
+      {janela?.t === "kits" && e && <Kits estado={e} onClose={fechar} onSalvo={salvo} />}
       {janela?.t === "fornecedores" && e && <Fornecedores lista={e.fornecedores} onClose={fechar} onSalvo={salvo} />}
     </div>
   );

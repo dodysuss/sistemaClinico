@@ -20,7 +20,27 @@ function periodo(modo: Modo): { de: string; ate: string } {
   return { de: `${h.slice(0, 7)}-01`, ate: h };
 }
 
-/** Entrou, saiu e sobrou no dia, na semana ou no mês, com os serviços que mais venderam. */
+const Ranking: React.FC<{ titulo: string; vazio: string; itens: Dados["servicos"]; unidade: [string, string] }> = ({ titulo, vazio, itens, unidade }) => {
+  const maior = Math.max(1, ...itens.map((s) => s.cents));
+  return (
+    <>
+      <h3>{titulo}</h3>
+      {itens.length === 0 ? <p>{vazio}</p> : (
+        <ol>
+          {itens.map((s) => (
+            <li key={s.id}>
+              <span>{s.name} <small>{s.n} {s.n === 1 ? unidade[0] : unidade[1]}</small></span>
+              <b className="mono">{formatCurrency(s.cents)}</b>
+              <i aria-hidden="true"><em style={{ width: `${(s.cents / maior) * 100}%` }} /></i>
+            </li>
+          ))}
+        </ol>
+      )}
+    </>
+  );
+};
+
+/** Entrou, saiu e sobrou no dia, na semana ou no mês, com os serviços e os produtos que mais venderam. */
 export const FinancePeriodo: React.FC<{ versao: unknown }> = ({ versao }) => {
   const [modo, setModo] = useState<Modo>("dia");
   const [d, setD] = useState<Dados | null>(null);
@@ -39,7 +59,6 @@ export const FinancePeriodo: React.FC<{ versao: unknown }> = ({ versao }) => {
       vivo = false;
     };
   }, [modo, versao]);
-  const maior = Math.max(1, ...(d?.servicos.map((s) => s.cents) || []));
 
   return (
     <section className="panel fpe" aria-label="Resumo por período" data-ajuda="fin-periodo">
@@ -65,20 +84,8 @@ export const FinancePeriodo: React.FC<{ versao: unknown }> = ({ versao }) => {
             <div><dt>Lucro líquido</dt><dd className={`mono ${d.resultadoCents < 0 ? "is-neg" : "is-pos"}`}>{formatCurrency(d.resultadoCents)}</dd></div>
           </dl>
           <div>
-            <h3>Serviços que mais venderam</h3>
-            {d.servicos.length === 0 ? (
-              <p>Nenhum serviço recebido neste período.</p>
-            ) : (
-              <ol>
-                {d.servicos.map((s) => (
-                  <li key={s.id}>
-                    <span>{s.name} <small>{s.n} {s.n === 1 ? "recebimento" : "recebimentos"}</small></span>
-                    <b className="mono">{formatCurrency(s.cents)}</b>
-                    <i aria-hidden="true"><em style={{ width: `${(s.cents / maior) * 100}%` }} /></i>
-                  </li>
-                ))}
-              </ol>
-            )}
+            <Ranking titulo="Serviços que mais venderam" vazio="Nenhum serviço recebido neste período." itens={d.servicos} unidade={["recebimento", "recebimentos"]} />
+            {d.produtos.length > 0 && <Ranking titulo="Produtos que mais venderam" vazio="" itens={d.produtos} unidade={["vendido", "vendidos"]} />}
           </div>
         </div>
       )}

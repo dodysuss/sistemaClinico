@@ -600,6 +600,111 @@ try {
     assert.equal((await dono("GET", `/finance/periodo?de=${hoje}&ate=2020-01-01`)).status, 400);
   });
 
+  await test("Venda no caixa: produto e kit, desconto, pagamento dividido, lote que vence antes e desfazer tudo", async () => {
+    const ano = Number(hoje.slice(0, 4));
+    const cad = (name, extra = {}) => dono("POST", "/estoque/produtos", { name, unit: "un", packSize: 1, ...extra });
+    assert.equal((await cad("Ampola à venda", { tipo: "toxina", precoVenda: 100 })).code, "NOT_SELLABLE");
+    const creme = (await cad("Creme Venda", { precoVenda: 5000, codigo: "789000001" })).json.id;
+    const gel = (await cad("Gel Venda", { precoVenda: 3000 })).json.id;
+    assert.equal((await cad("Outro Creme", { codigo: "789000001" })).code, "BARCODE_EXISTS");
+    const entrada = (produtoId, embalagens, lote, validade) => dono("POST", "/estoque/entradas", { produtoId, embalagens, lote, validade });
+    await entrada(creme, 5, "NOVO", `${ano + 2}-01`);
+    await entrada(creme, 2, "VELHO", `${ano + 1}-01`);
+    await entrada(creme, 9, "VENCIDO", `${ano - 1}-01`);
+    await entrada(gel, 4, "", "");
+    const kitBase = { name: "Kit Venda", preco: 7000, itens: [{ produtoId: creme, qty: 1 }, { produtoId: gel, qty: 2 }] };
+    assert.equal((await rec("POST", "/estoque/kits", kitBase)).status, 403);
+    assert.equal((await dono("POST", "/estoque/kits", { ...kitBase, itens: [] })).code, "INVALID_ITEMS");
+    const kit = (await dono("POST", "/estoque/kits", kitBase)).json.id;
+
+    assert.equal((await med("GET", "/caixa/catalogo")).status, 403);
+    const cat = (await rec("GET", "/caixa/catalogo")).json;
+    assert.deepEqual([cat.produtos.find((p) => p.id === creme).tem, cat.kits.find((k) => k.id === kit).tem], [7, 2], "vencido não conta");
+    const saldo = async (id) => Object.fromEntries((await dono("GET", "/estoque")).json.produtos.find((p) => p.id === id).lotes.map((l) => [l.lote, l.saldo]));
+    const pid = await paciente("Compra Teste");
+    assert.deepEqual((await rec("GET", "/patients?q=compra%20tes&limit=6")).json.patients.map((p) => p.id), [pid], "a busca filtra pelo texto digitado");
+    // 3 cremes + 1 kit = 220,00; menos 20,00.
+    const itens = [{ kind: "produto", id: creme, qty: 3 }, { kind: "kit", id: kit, qty: 1 }];
+    const venda = { itens, discountCents: 2000, totalCents: 20000, patientId: pid, pagamentos: [{ method: "dinheiro", amountCents: 5000 }, { method: "pix", amountCents: 15000 }] };
+    const conta = () => ["sales", "transactions", "cash_moves", "stock_moves"].map((x) => db.prepare(`SELECT COUNT(*) AS n FROM ${x}`).get().n).join();
+    const antes = conta();
+    const caixaAntes = (await rec("GET", "/caixa")).json.caixa;
+    for (const [muda, code] of [
+      [{ totalCents: 19000 }, "PRICE_CHANGED"],
+      [{ pagamentos: [{ method: "pix", amountCents: 19999 }] }, "PAYMENT_MISMATCH"],
+      [{ pagamentos: [{ method: "fiado", amountCents: 20000 }] }, "INVALID_METHOD"],
+      [{ discountCents: 22000 }, "INVALID_DISCOUNT"],
+      [{ itens: [{ kind: "produto", id: creme, qty: 1.5 }] }, "INVALID_QTY"],
+      [{ itens: [{ kind: "produto", id: "nao_existe", qty: 1 }] }, "ITEM_UNAVAILABLE"],
+      [{ itens: [{ kind: "produto", id: creme, qty: 7 }, { kind: "kit", id: kit, qty: 1 }], discountCents: 0, totalCents: 42000, pagamentos: [{ method: "pix", amountCents: 42000 }] }, "INSUFFICIENT_STOCK"],
+    ]) assert.equal((await rec("POST", "/caixa/vendas", { ...venda, ...muda })).code, code);
+    assert.equal(conta(), antes, "venda recusada não grava nada");
+    assert.equal((await med("POST", "/caixa/vendas", venda)).status, 403);
+
+    const r = await rec("POST", "/caixa/vendas", venda);
+    assert.equal(r.status, 201, JSON.stringify(r.json));
+    assert.deepEqual(await saldo(creme), { NOVO: 3, VENCIDO: 9 }, "sai primeiro o que vence antes");
+    assert.deepEqual(await saldo(gel), { "": 2 });
+    assert.equal(r.json.caixa.gavetaCents - caixaAntes.gavetaCents, 5000);
+    assert.equal(r.json.caixa.entradasCents - caixaAntes.entradasCents, 20000);
+    const linha = r.json.caixa.itens.find((i) => i.vendaId === r.json.venda.id && i.method === "pix");
+    assert.deepEqual([linha.texto, linha.detalhe], ["Compra Teste", "3x Creme Venda, Kit Venda"]);
+    const doDia = async () => (await dono("GET", `/finance/periodo?de=${hoje}&ate=${hoje}`)).json.produtos.filter((p) => [creme, kit].includes(p.id));
+    assert.deepEqual((await doDia()).map((p) => [p.name, p.n, p.cents]), [["Creme Venda", 3, 13636], ["Kit Venda", 1, 6364]], "desconto dividido, sem perder centavo");
+
+    // Pelo Estoque não se desfaz só a metade.
+    const mov = (await dono("GET", `/estoque/movimentos?produtoId=${gel}`)).json.movimentos.find((m) => m.kind === "venda");
+    assert.equal(mov.podeDesfazer, false);
+    assert.equal((await dono("POST", `/estoque/movimentos/${mov.id}/desfazer`)).code, "SALE_MOVE");
+    const volta = await rec("POST", `/caixa/movimentos/${linha.moveId}/desfazer`);
+    assert.equal(volta.json.caixa.gavetaCents, caixaAntes.gavetaCents);
+    assert.equal(volta.json.caixa.entradasCents, caixaAntes.entradasCents);
+    assert.deepEqual(await saldo(creme), { NOVO: 5, VELHO: 2, VENCIDO: 9 });
+    assert.deepEqual(await saldo(gel), { "": 4 });
+    assert.deepEqual(await doDia(), []);
+
+    // Fora de uso sai da venda, sozinho e dentro do kit.
+    await dono("PUT", `/estoque/produtos/${gel}`, { name: "Gel Venda", unit: "un", packSize: 1, active: false });
+    const depois = (await rec("GET", "/caixa/catalogo")).json;
+    assert.ok(!depois.kits.some((k) => k.id === kit) && !depois.produtos.some((p) => p.id === gel));
+  });
+
+  await test("Materiais do serviço: concluir baixa uma vez, reabrir devolve, falta de saldo não segura o atendimento", async () => {
+    const produto = async (name, extra = {}) => (await dono("POST", "/estoque/produtos", { name, unit: "un", packSize: 1, ...extra })).json.id;
+    const gaze = await produto("Gaze Serviço");
+    const cera = await produto("Cera Serviço", { unit: "mg" });
+    const toxina = await produto("Toxina Serviço", { tipo: "toxina", unit: "U" });
+    await dono("POST", "/estoque/entradas", { produtoId: gaze, embalagens: 5 });
+    const base = { name: "Serviço com material", category: "Facial", durationMin: 30, priceCents: 10000 };
+    assert.equal((await dono("POST", "/studio/services", { ...base, materiais: [{ produtoId: toxina, qty: 1 }] })).code, "INJECTABLE_MATERIAL");
+    assert.ok(!db.prepare("SELECT 1 FROM services WHERE name = ?").get(base.name), "erro no material não cria o serviço");
+    const srv = (await dono("POST", "/studio/services", { ...base, materiais: [{ produtoId: gaze, qty: 2 }, { produtoId: cera, qty: "1,5" }] })).json.service;
+    assert.deepEqual(srv.materiais, [{ produtoId: gaze, qty: 2 }, { produtoId: cera, qty: 1.5 }]);
+    assert.ok(!(await rec("GET", "/studio/services")).buf.toString().includes("materiais"));
+    await dono("PATCH", `/studio/services/${srv.id}`, { featured: false });
+    const saldo = async (id) => (await dono("GET", "/estoque")).json.produtos.find((p) => p.id === id).saldo;
+    const pid = await paciente("Material Teste");
+    const marcar = () => {
+      const id = `apt_mat_${Math.random().toString(36).slice(2)}`;
+      db.prepare("INSERT INTO appointments (id, clinic_id, patient_id, professional_id, service_id, kind, title, starts_at, ends_at, duration_min, status, confirm_token, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'consultation', 'Serviço com material', ?, ?, 30, 'in_progress', ?, ?, ?)").run(id, C, pid, prof, srv.id, toSaoPauloIso(agora()), toSaoPauloIso(new Date(Date.now() + 30 * 60e3)), id, agora(), agora());
+      return id;
+    };
+    const a = marcar();
+    assert.equal((await med("POST", `/dia/${a}/finalizar`, { tipo: "liberar" })).status, 200);
+    assert.deepEqual([await saldo(gaze), await saldo(cera)], [3, -1.5], "sem saldo fica negativo para contar");
+    assert.equal((await rec("PATCH", `/appointments/${a}`, { notes: "Só uma observação" })).status, 200);
+    assert.equal((await rec("POST", `/appointments/${a}/status`, { status: "completed" })).status, 200);
+    assert.equal(await saldo(gaze), 3, "não baixa duas vezes");
+    await rec("POST", `/appointments/${a}/status`, { status: "in_progress" });
+    assert.deepEqual([await saldo(gaze), await saldo(cera)], [5, 0]);
+    await rec("PATCH", `/appointments/${a}`, { status: "completed" });
+    await rec("POST", `/appointments/${marcar()}/status`, { status: "completed" });
+    await rec("POST", `/appointments/${marcar()}/status`, { status: "completed" });
+    assert.deepEqual([await saldo(gaze), await saldo(cera)], [-1, -4.5]);
+    const m = (await dono("GET", `/estoque/movimentos?produtoId=${gaze}`)).json.movimentos[0];
+    assert.deepEqual([m.kind, m.paciente, m.note], ["servico", "Material Teste", "Serviço com material"]);
+  });
+
   await test("Agenda: expediente por dia, pontos na faixa de dias e horários livres sugeridos", async () => {
     let dia = addDaysToDateStr(hoje, 30);
     while (new Date(`${dia}T12:00:00Z`).getUTCDay() !== 3) dia = addDaysToDateStr(dia, 1);

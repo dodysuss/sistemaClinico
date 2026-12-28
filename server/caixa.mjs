@@ -11,6 +11,7 @@ import { makeId } from "./db.mjs";
 import { agoraIso, autorDe, centavos, comErro, ehData, falha, limpo, transacao } from "./rotas-util.mjs";
 import { addDaysToDateStr, getSaoPauloTodayDateStr, toSaoPauloIso } from "./routes-public.mjs";
 import { audit } from "./security.mjs";
+import { catalogo, desfazerVenda, ensureVendasSchema, produtosVendidos, vender } from "./vendas.mjs";
 
 const METODOS = new Set(["pix", "dinheiro", "cartao_credito", "cartao_debito", "transferencia"]);
 /** entrada e despesa geram lançamento no financeiro; sangria e reforço, não. */
@@ -48,6 +49,7 @@ export function ensureCaixaSchema(db) {
     );
     CREATE INDEX IF NOT EXISTS idx_cash_moves ON cash_moves(session_id);
   `);
+  ensureVendasSchema(db);
 }
 
 const diaSp = (iso) => (toSaoPauloIso(iso) || "").slice(0, 10);
@@ -86,11 +88,12 @@ function resumoDoCaixa(db, sessao) {
     ...recebidos.map((t) => ({
       id: t.id,
       moveId: porTx.get(t.id)?.id || null,
+      vendaId: porTx.get(t.id)?.sale_id || null,
       kind: "entrada",
       amountCents: t.amount_cents,
       method: t.method,
       texto: t.patient_name || t.description || "Entrada",
-      detalhe: t.patient_name ? t.service_name || (t.category === "sinal_pix" ? "Sinal" : "") : "",
+      detalhe: t.patient_name ? t.service_name || (t.category === "sinal_pix" ? "Sinal" : t.category === "produto" ? t.description.replace(/^Venda: /, "") : "") : "",
       por: porTx.get(t.id)?.created_by || "",
       em: new Date(t.paid_at).toISOString(),
       hora: horaSp(t.paid_at),
@@ -200,12 +203,25 @@ export function createCaixaRouter(db) {
     res.status(201).json(estado(req));
   }));
 
+  router.get("/caixa/catalogo", rota((req, res) => {
+    exige(req);
+    res.json(catalogo(db, req.clinic.id));
+  }));
+
+  router.post("/caixa/vendas", rota((req, res) => {
+    exige(req);
+    const v = vender(db, req, exigeAberto(req), req.body);
+    audit(db, req, "caixa.venda", { meta: { vendaId: v.id, amountCents: v.totalCents, discountCents: Number(req.body.discountCents) || 0 } });
+    res.status(201).json({ ...estado(req), venda: v });
+  }));
+
   router.post("/caixa/movimentos/:id/desfazer", rota((req, res) => {
     exige(req);
     const s = exigeAberto(req);
     const m = db.prepare("SELECT * FROM cash_moves WHERE id = ? AND session_id = ? AND undone_at IS NULL").get(req.params.id, s.id);
     if (!m) throw falha(404, "Lançamento não encontrado neste caixa.", "NOT_FOUND");
     transacao(db, () => {
+      if (m.sale_id) return desfazerVenda(db, req, m.sale_id);
       db.prepare("UPDATE cash_moves SET undone_at = ?, undone_by = ? WHERE id = ?").run(agoraIso(), autorDe(req), m.id);
       if (m.transaction_id) db.prepare("UPDATE transactions SET status = 'cancelled' WHERE id = ? AND clinic_id = ?").run(m.transaction_id, req.clinic.id);
     });
@@ -248,7 +264,7 @@ export function createCaixaRouter(db) {
       s.n += 1;
       servicos.set(t.service_id, s);
     }
-    res.json({ de, ate, receitaCents: receita, despesaCents: despesa, resultadoCents: receita - despesa, servicos: [...servicos.values()].sort((a, b) => b.cents - a.cents).slice(0, 6) });
+    res.json({ de, ate, receitaCents: receita, despesaCents: despesa, resultadoCents: receita - despesa, servicos: [...servicos.values()].sort((a, b) => b.cents - a.cents).slice(0, 6), produtos: produtosVendidos(db, req.clinic.id, de, ate) });
   }));
 
   return router;
