@@ -2014,20 +2014,20 @@ try {
     assert.equal(rec.status, 201);
     assert.equal(rec.json.professionalId, null);
 
-    // Cadastro profissional: só CBO da lista liberada (médicos, dentistas, fisioterapeutas, farmacêuticos) + CPF/conselho.
+    // Cadastro profissional: só CBO da lista liberada + CPF/conselho.
     const cbos = await httpJson("/api/admin/cbos", { headers: H });
     assert.equal(cbos.status, 200);
-    assert.deepEqual(cbos.json.grupos.map((g) => g.id), ["medico", "dentista", "fisio", "farmaceutico"]);
-    assert.equal(cbos.json.grupos.reduce((n, g) => n + g.cbos.length, 0), 106);
+    assert.deepEqual(cbos.json.grupos.map((g) => g.id), ["medico", "dentista", "fisio", "farmaceutico", "biomedico", "enfermeiro", "esteticista"]);
+    assert.equal(cbos.json.grupos.reduce((n, g) => n + g.cbos.length, 0), 111);
     assert.ok(cbos.json.grupos[1].cbos.some((c) => c.codigo === "2232B1"), "CBO com letra");
     const novoProf = (extra) => httpJson("/api/admin/acessos", {
       method: "POST",
       headers: H,
       body: JSON.stringify({ name: "Dr. Teste CBO", email: `cbo-${Math.random().toString(36).slice(2)}@clinica-a.com`, password: "senha-inicial-forte", accesses: ["profissional"], ...extra }),
     });
-    const enfermeiro = await novoProf({ cboCode: "2235-05" });
-    assert.equal(enfermeiro.status, 400, "enfermeiro ainda não entra");
-    assert.equal(enfermeiro.json.code, "CBO_NOT_ALLOWED");
+    const tecnico = await novoProf({ cboCode: "3222-05" });
+    assert.equal(tecnico.status, 400, "técnico de enfermagem fica fora da lista");
+    assert.equal(tecnico.json.code, "CBO_NOT_ALLOWED");
     assert.equal((await novoProf({ cboCode: "2232-08", cpf: "529.982.247-24" })).json.code, "INVALID_CPF");
     assert.equal((await novoProf({ cboCode: "2232-08", councilUf: "XX" })).json.code, "INVALID_UF");
     const dentista = await novoProf({ cboCode: "2232-08", cpf: "529.982.247-25", councilUf: "mg", councilNumber: "12345" });
@@ -2066,6 +2066,20 @@ try {
     assert.equal(far.registry, "CRF-SP 54321");
     assert.equal(far.active, 1);
     assert.equal(cbos.json.grupos[3].cbos.length, 8);
+    // Biomédico (CRBM), enfermeiro (COREN) e esteticista (sem conselho).
+    for (const [cboCode, council] of [["2212-05", "CRBM"], ["2235-05", "COREN"]]) {
+      const r = await novoProf({ cboCode, council, councilUf: "SP", councilNumber: "77001" });
+      assert.equal(r.status, 201, JSON.stringify(r.json));
+      assert.equal(db.prepare("SELECT registry FROM professionals WHERE id = ?").get(r.json.professionalId).registry, `${council}-SP 77001`);
+      // Virou esteticista: o registro da profissão anterior sai.
+      const troca = await httpJson(`/api/admin/profissionais/${r.json.professionalId}/dados`, { method: "PUT", headers: H, body: JSON.stringify({ cboCode: "3221-30", council, councilUf: "SP", councilNumber: "77001" }) });
+      assert.equal(troca.status, 200, JSON.stringify(troca.json));
+      assert.equal(troca.json.professional.council, "");
+      assert.equal(troca.json.professional.registry, "");
+    }
+    const este = await novoProf({ cboCode: "3221-30" });
+    assert.equal(este.status, 201, JSON.stringify(este.json));
+    assert.equal(db.prepare("SELECT role FROM professionals WHERE id = ?").get(este.json.professionalId).role, "Esteticista");
     // Recepção não mexe em dados de profissional.
     const ruiLogin = await loginAs("rui@clinica-a.com", "senha-inicial-forte");
     const negado = await httpJson(`/api/admin/profissionais/${den.id}/dados`, { method: "PUT", headers: { "Content-Type": "application/json", Cookie: ruiLogin.cookie }, body: JSON.stringify({ cpf: "" }) });

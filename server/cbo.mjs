@@ -9,6 +9,10 @@ export const CBO_GRUPOS = [
   { id: "dentista", label: "Dentistas", conselho: "CRO" },
   { id: "fisio", label: "Fisioterapeutas", conselho: "CREFITO" },
   { id: "farmaceutico", label: "Farmacêuticos", conselho: "CRF" },
+  { id: "biomedico", label: "Biomédicos", conselho: "CRBM" },
+  { id: "enfermeiro", label: "Enfermeiros", conselho: "COREN" },
+  // A profissão é regulamentada (Lei 13.643/2018), mas não tem conselho.
+  { id: "esteticista", label: "Esteticistas", conselho: "" },
 ];
 
 const LIBERADOS = new Map(CBOS_LIBERADOS.map(([codigo, descricao, grupo]) => [codigo, { codigo, descricao, grupo }]));
@@ -24,7 +28,7 @@ export function isOfficialCbo(value) {
   return Boolean(normalizeCbo(value));
 }
 
-/** Só os CBOs liberados no cadastro (médicos, dentistas, fisioterapeutas e farmacêuticos). */
+/** Só os CBOs liberados no cadastro. */
 export function isAllowedCbo(value) {
   return LIBERADOS.has(normalizeCbo(value));
 }
@@ -44,7 +48,7 @@ export function listarCbosLiberados() {
 }
 
 export const CBO_FORA_DA_LISTA =
-  "Por enquanto o Pulso cadastra médicos, dentistas, fisioterapeutas e farmacêuticos. Escolha o CBO na lista.";
+  "Esta profissão ainda não está no cadastro do Pulso. Escolha o CBO na lista.";
 
 export function formatCbo(value) {
   const code = normalizeCbo(value);

@@ -2716,10 +2716,10 @@ export interface AssinarInfo {
 }
 
 export interface CboGrupo {
-  id: "medico" | "dentista" | "fisio" | "farmaceutico";
+  id: "medico" | "dentista" | "fisio" | "farmaceutico" | "biomedico" | "enfermeiro" | "esteticista";
   label: string;
+  /** Vazio = profissão sem conselho (esteticista). */
   conselho: string;
-  prontuario: string;
   cbos: Array<{ codigo: string; formatado: string; descricao: string }>;
 }
 

@@ -842,7 +842,7 @@ export function createDiaRouter(db, { requireAuth, activeClinic, examesDir, ai =
   // ------------------------------------------------------------------ Acessos da equipe
 
   const UFS = ["AC", "AL", "AM", "AP", "BA", "CE", "DF", "ES", "GO", "MA", "MG", "MS", "MT", "PA", "PB", "PE", "PI", "PR", "RJ", "RN", "RO", "RR", "RS", "SC", "SE", "SP", "TO"];
-  const CONSELHOS = ["CRM", "CRO", "CREFITO", "CRF"];
+  const CONSELHOS = ["CRM", "CRO", "CREFITO", "CRF", "CRBM", "COREN"];
 
   /**
    * Dados do profissional para agenda e prontuário: CBO (só os liberados),
@@ -851,18 +851,20 @@ export function createDiaRouter(db, { requireAuth, activeClinic, examesDir, ai =
    */
   function lerDadosProfissional(body, { exigirCbo = false } = {}) {
     const set = {};
+    let semConselho = false;
     const has = (k) => body && Object.prototype.hasOwnProperty.call(body, k) && body[k] !== undefined && body[k] !== null;
     if (has("cboCode") && String(body.cboCode).trim()) {
       const info = cboInfo(body.cboCode);
       if (!info) return { error: CBO_FORA_DA_LISTA, code: "CBO_NOT_ALLOWED" };
       set.cbo_code = formatCbo(info.codigo);
+      semConselho = !info.conselho;
       if (!has("council")) set.council = info.conselho;
     } else if (exigirCbo) {
       return { error: "Selecione o CBO do profissional.", code: "CBO_REQUIRED" };
     }
     if (has("council")) {
       const c = String(body.council).trim().toUpperCase();
-      if (c && !CONSELHOS.includes(c)) return { error: "Conselho inválido (CRM, CRO, CREFITO ou CRF).", code: "INVALID_COUNCIL" };
+      if (c && !CONSELHOS.includes(c)) return { error: "Conselho inválido (CRM, CRO, CREFITO, CRF, CRBM ou COREN).", code: "INVALID_COUNCIL" };
       set.council = c;
     }
     if (has("councilUf")) {
@@ -881,6 +883,8 @@ export function createDiaRouter(db, { requireAuth, activeClinic, examesDir, ai =
       set.cpf = cpf;
     }
     if (has("professionalRole") && String(body.professionalRole).trim()) set.role = String(body.professionalRole).trim().slice(0, 120);
+    // Esteticista não tem conselho: não guarda o número de uma profissão anterior.
+    if (semConselho) Object.assign(set, { council: "", council_uf: "", council_number: "" });
     return { set };
   }
 
@@ -893,6 +897,8 @@ export function createDiaRouter(db, { requireAuth, activeClinic, examesDir, ai =
     };
     const conflict = dup("cpf", set.cpf, "CPF");
     if (conflict) return conflict;
+    const antes = db.prepare("SELECT council FROM professionals WHERE id = ?").get(profId);
+    if (antes?.council && set.council === "" && set.council_number === "") set = { ...set, registry: "" };
     const cols = Object.keys(set);
     if (cols.length) {
       db.prepare(`UPDATE professionals SET ${cols.map((c) => `${c} = ?`).join(", ")} WHERE id = ? AND clinic_id = ?`)

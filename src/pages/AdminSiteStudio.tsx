@@ -383,7 +383,7 @@ export const AdminSiteStudio: React.FC<{
                   />
                   <input
                     className="input mono"
-                    placeholder="CRM / CRO"
+                    placeholder="CRM, CRBM, COREN…"
                     value={newProf.councilCode}
                     onChange={(e) => setNewProf({ ...newProf, councilCode: e.target.value })}
                   />

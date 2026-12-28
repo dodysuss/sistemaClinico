@@ -3,7 +3,7 @@ import type { DadosProfissionalInput, ProfissionalDados } from "../lib/api";
 import { CboPicker } from "./CboPicker";
 
 export const UFS = ["AC", "AL", "AM", "AP", "BA", "CE", "DF", "ES", "GO", "MA", "MG", "MS", "MT", "PA", "PB", "PE", "PI", "PR", "RJ", "RN", "RO", "RR", "RS", "SC", "SE", "SP", "TO"];
-const CONSELHOS = ["CRM", "CRO", "CREFITO", "CRF"];
+const CONSELHOS = ["CRM", "CRO", "CREFITO", "CRF", "CRBM", "COREN"];
 
 export const dadosVazios = (): DadosProfissionalInput => ({
   cboCode: "",
@@ -51,6 +51,8 @@ export const DadosProfissional: React.FC<{
   idPrefix: string;
 }> = ({ value: d, onChange, idPrefix }) => {
   const set = (patch: Partial<DadosProfissionalInput>) => onChange({ ...d, ...patch });
+  // Esteticista (família 3221) não tem conselho profissional.
+  const semConselho = so(d.cboCode).startsWith("3221");
   const cpfErro = d.cpf && so(d.cpf).length === 11 && !cpfValido(d.cpf);
 
   return (
@@ -65,7 +67,8 @@ export const DadosProfissional: React.FC<{
             onChange={(cboCode, info) =>
               set({
                 cboCode,
-                council: info?.grupo.conselho || d.council,
+                council: info ? info.grupo.conselho : d.council,
+                ...(info && !info.grupo.conselho ? { councilUf: "", councilNumber: "" } : {}),
                 professionalRole: d.professionalRole || info?.descricao || "",
               })
             }
@@ -73,8 +76,9 @@ export const DadosProfissional: React.FC<{
         </div>
         <div className="field dp-wide">
           <label className="field-label" htmlFor={`${idPrefix}-esp`}>Como aparece na agenda e no site</label>
-          <input id={`${idPrefix}-esp`} className="input" placeholder="Ex.: Clínica médica e longevidade" maxLength={120} value={d.professionalRole} onChange={(e) => set({ professionalRole: e.target.value })} />
+          <input id={`${idPrefix}-esp`} className="input" placeholder="Ex.: Estética facial e corporal" maxLength={120} value={d.professionalRole} onChange={(e) => set({ professionalRole: e.target.value })} />
         </div>
+        {!semConselho && <>
         <div className="field">
           <label className="field-label" htmlFor={`${idPrefix}-cons`}>Conselho</label>
           <select id={`${idPrefix}-cons`} className="select" value={d.council} onChange={(e) => set({ council: e.target.value })}>
@@ -93,6 +97,7 @@ export const DadosProfissional: React.FC<{
           <label className="field-label" htmlFor={`${idPrefix}-num`}>Nº no conselho</label>
           <input id={`${idPrefix}-num`} className="input mono" maxLength={15} placeholder="123456" value={d.councilNumber} onChange={(e) => set({ councilNumber: e.target.value.toUpperCase() })} />
         </div>
+        </>}
         <div className="field">
           <label className="field-label" htmlFor={`${idPrefix}-cpf`}>CPF <small>(opcional)</small></label>
           <input id={`${idPrefix}-cpf`} className={`input mono${cpfErro ? " is-invalid" : ""}`} inputMode="numeric" placeholder="000.000.000-00" value={fmtCpf(d.cpf)} onChange={(e) => set({ cpf: so(e.target.value).slice(0, 11) })} aria-invalid={Boolean(cpfErro)} />

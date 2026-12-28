@@ -4,7 +4,7 @@ import { api, type CboGrupo } from "../lib/api";
 import "../styles/cbo-picker.css";
 
 let cache: Promise<CboGrupo[]> | null = null;
-/** Lista de CBOs liberados (médicos, dentistas, fisioterapeutas e farmacêuticos), carregada uma vez. */
+/** Lista de CBOs liberados, carregada uma vez. */
 export function loadCbos(): Promise<CboGrupo[]> {
   if (!cache) {
     cache = api.dia.cbos().then((r) => r.grupos).catch((err) => {
@@ -95,7 +95,7 @@ export const CboPicker: React.FC<{
       </button>
       {/* Campo escondido só para o "obrigatório" do formulário funcionar. */}
       {required && <input className="cbo-pick-req" tabIndex={-1} aria-hidden="true" required value={chosen ? chosen.codigo : ""} onChange={() => undefined} />}
-      {chosen && <span className="field-hint">Abre: {chosen.grupo.prontuario}</span>}
+      {chosen && !chosen.grupo.conselho && <span className="field-hint">Profissão sem conselho: não precisa de registro.</span>}
       {legado && <span className="field-hint">Escolha um CBO da lista para trocar.</span>}
       {erro && <span className="field-hint cbo-pick-err">{erro}</span>}
 
@@ -110,7 +110,7 @@ export const CboPicker: React.FC<{
           </div>
           <label className="cbo-pick-search">
             <Search size={14} />
-            <input autoFocus placeholder="Buscar: pediatra, 2251-25, ortodontista…" value={q} onChange={(e) => setQ(e.target.value)} />
+            <input autoFocus placeholder="Buscar: dermatologista, 2251-25…" value={q} onChange={(e) => setQ(e.target.value)} />
           </label>
           <ul role="listbox" className="cbo-pick-list">
             {list.map((c) => {
@@ -138,7 +138,6 @@ export const CboPicker: React.FC<{
             })}
             {!list.length && <li className="cbo-pick-empty">Nada com esse nome neste grupo.</li>}
           </ul>
-          <p className="cbo-pick-foot">Por enquanto: médicos, dentistas, fisioterapeutas e farmacêuticos.</p>
         </div>
       )}
     </div>

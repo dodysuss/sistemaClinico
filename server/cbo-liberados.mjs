@@ -1,10 +1,9 @@
 /**
- * CBOs liberados no cadastro de profissional (por enquanto: médicos, dentistas,
- * fisioterapeutas e farmacêuticos), com os nomes completos da Classificação
- * Brasileira de Ocupações.
+ * CBOs liberados no cadastro de profissional, com os nomes completos da
+ * Classificação Brasileira de Ocupações.
  *
  * Para liberar outra profissão: acrescente o grupo em CBO_GRUPOS (cbo.mjs) e os
- * códigos aqui, depois de o prontuário dela estar pronto.
+ * códigos aqui.
  */
 export const CBOS_LIBERADOS = [
   // Médicos (família 225): prontuário médico
@@ -120,4 +119,15 @@ export const CBOS_LIBERADOS = [
   ["223435", "Farmacêutico industrial", "farmaceutico"],
   ["223440", "Farmacêutico toxicologista", "farmaceutico"],
   ["223445", "Farmacêutico hospitalar e clínico", "farmaceutico"],
+
+  // Biomédicos (família 2212): a habilitação em estética não tem CBO próprio
+  ["221205", "Biomédico", "biomedico"],
+
+  // Enfermeiros (família 2235): a especialidade em estética não tem CBO próprio
+  ["223505", "Enfermeiro", "enfermeiro"],
+  ["223565", "Enfermeiro da estratégia de saúde da família", "enfermeiro"],
+  ["223580", "Enfermeiro estomaterapeuta", "enfermeiro"],
+
+  // Esteticistas (família 3221): sem conselho profissional
+  ["322130", "Esteticista", "esteticista"],
 ];
