@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Loader2, Pencil, Plus, Trash2, X } from "lucide-react";
+import { Loader2, Pencil, Plus, Syringe, Trash2, X } from "lucide-react";
 import { api, type Planejamento3d } from "../../lib/api";
 import { dataHora, erroTexto } from "../../lib/estetica";
 
@@ -117,7 +117,7 @@ const Editor: React.FC<{ aberto: Aberto; patientId: string; patientName: string;
 };
 
 /** Planejamentos faciais do paciente: a lista na ficha e a ferramenta 3D em tela cheia. */
-export const Planejamento3dPanel: React.FC<{ patientId: string; patientName: string }> = ({ patientId, patientName }) => {
+export const Planejamento3dPanel: React.FC<{ patientId: string; patientName: string; appointmentId?: string; onInjetaveis: (m: { id: string; fora: number }) => void }> = ({ patientId, patientName, appointmentId, onInjetaveis }) => {
   const [lista, setLista] = useState<Planejamento3d[] | null>(null);
   const [rostoEm, setRostoEm] = useState<string | null>(null);
   const [aberto, setAberto] = useState<Aberto | null>(null);
@@ -150,6 +150,17 @@ export const Planejamento3dPanel: React.FC<{ patientId: string; patientName: str
     setAberto({ plan: r.planejamento, plano: r.plano, profissional: r.profissional, temRosto: Boolean(l.rostoEm) });
   };
 
+  const levar = async (p: Planejamento3d) => {
+    let outro = false;
+    if (p.mapa) {
+      const aplicado = p.mapa.status === "aplicado";
+      outro = window.confirm(aplicado ? `Este planejamento já foi aplicado em ${dataHora(p.mapa.appliedAt)}. Registrar uma nova aplicação?` : "Este planejamento já está em Injetáveis.\n\nOK: criar outro com as marcações de agora.\nCancelar: abrir o que já existe.");
+      if (!outro) return aplicado ? undefined : onInjetaveis({ id: p.mapa.id, fora: 0 });
+    }
+    const r = await api.planejamento3d.levarParaInjetaveis(p.id, { appointmentId, outro });
+    onInjetaveis({ id: r.mapaId, fora: r.fora });
+  };
+
   return (
     <section className="p360-section" aria-label="Planejamento 3D">
       <div className="asp-topo">
@@ -179,9 +190,11 @@ export const Planejamento3dPanel: React.FC<{ patientId: string; patientName: str
               <span className="es-card-nome">
                 <strong>{p.title || "Planejamento sem nome"}</strong>
                 <span>{p.marcas} {p.marcas === 1 ? "marcação" : "marcações"} · {dataHora(p.updatedAt)} · {p.updatedBy}</span>
+                {p.mapa && <span>{p.mapa.status === "aplicado" ? `Aplicado em ${dataHora(p.mapa.appliedAt)}` : "Em Injetáveis, falta aplicar"}</span>}
               </span>
               <span className="asp-linha">
                 <button type="button" className="btn btn-secondary btn-sm" disabled={Boolean(busy)} onClick={() => void fazer(p.id, () => abrir(p.id))}>{busy === p.id ? <Loader2 size={14} className="wa-spin" /> : <Pencil size={14} />} Abrir</button>
+                {p.marcas > 0 && <button type="button" className="btn btn-secondary btn-sm" disabled={Boolean(busy)} onClick={() => void fazer(`i${p.id}`, () => levar(p))}><Syringe size={14} /> Registrar aplicação</button>}
                 <button type="button" className="btn btn-ghost btn-sm" disabled={Boolean(busy)} onClick={() => { if (window.confirm(`Apagar “${p.title || "Planejamento sem nome"}”?`)) void fazer(`x${p.id}`, async () => { await api.planejamento3d.apagar(p.id); await load(); }); }}><Trash2 size={14} /> Apagar</button>
               </span>
             </li>

@@ -35,6 +35,8 @@ function ensureSchema(db) {
     );
     CREATE INDEX IF NOT EXISTS idx_injectable_maps ON injectable_maps(clinic_id, patient_id, created_at);
   `);
+  // Mapa que veio de um planejamento 3D (planejamento3d.mjs).
+  if (!db.prepare("PRAGMA table_info(injectable_maps)").all().some((c) => c.name === "face_plan_id")) db.exec("ALTER TABLE injectable_maps ADD COLUMN face_plan_id TEXT DEFAULT NULL");
 }
 
 const coord = (v) => {
@@ -66,9 +68,24 @@ function limparPontos(raw) {
       lote: limpo(p.lote, 60),
       validade: /^\d{4}-(0[1-9]|1[0-2])$/.test(String(p.validade || "")) ? p.validade : "",
       nota: limpo(p.nota, 300),
+      ...(p.previsto ? { previsto: limpo(p.previsto, 120) } : {}),
       ...(p.loteId ? { loteId: limpo(p.loteId, 80) } : {}),
     };
   });
+}
+
+/** Mapa planejado novo. Os pontos já chegam conferidos contra o estoque ou sem lote. */
+export function criarMapa(db, req, { patientId, appointmentId = null, area, title, notes, pontos, planoId = null }) {
+  const lista = completarComEstoque(db, req.clinic.id, limparPontos(pontos));
+  if (!lista.length) throw falha(400, "Marque ao menos um ponto.", "EMPTY_MAP");
+  const id = makeId("inj");
+  const agora = agoraIso();
+  db.prepare(`
+    INSERT INTO injectable_maps (id, clinic_id, patient_id, appointment_id, area, title, notes, points_json, created_by, created_at, updated_at, face_plan_id)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(id, req.clinic.id, patientId, appointmentId, area, limpo(title, 140), limpo(notes, 2000), JSON.stringify(lista), autorDe(req), agora, agora, planoId);
+  audit(db, req, "injectable.created", { meta: { mapaId: id, patientId, pontos: lista.length, ...(planoId ? { planoId } : {}) } });
+  return id;
 }
 
 /** Total por produto e unidade (o que foi gasto no atendimento). */
@@ -133,15 +150,7 @@ export function createInjetaveisRouter(db) {
     const p = pacienteDe(db, req, b.patientId);
     const a = atendimentoDe(db, req, b.appointmentId, p.id);
     if (!AREAS.has(b.area)) throw falha(400, "Escolha rosto ou corpo.", "INVALID_AREA");
-    const pontos = completarComEstoque(db, req.clinic.id, limparPontos(b.pontos));
-    if (!pontos.length) throw falha(400, "Marque ao menos um ponto.", "EMPTY_MAP");
-    const id = makeId("inj");
-    const agora = agoraIso();
-    db.prepare(`
-      INSERT INTO injectable_maps (id, clinic_id, patient_id, appointment_id, area, title, notes, points_json, created_by, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(id, req.clinic.id, p.id, a?.id || null, b.area, limpo(b.title, 140), limpo(b.notes, 2000), JSON.stringify(pontos), autorDe(req), agora, agora);
-    audit(db, req, "injectable.created", { meta: { mapaId: id, patientId: p.id, pontos: pontos.length } });
+    const id = criarMapa(db, req, { patientId: p.id, appointmentId: a?.id || null, area: b.area, title: b.title, notes: b.notes, pontos: b.pontos });
     res.status(201).json({ mapa: formatar(db.prepare("SELECT * FROM injectable_maps WHERE id = ?").get(id)) });
   }));
 

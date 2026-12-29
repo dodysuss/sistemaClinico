@@ -1979,6 +1979,54 @@ try {
     assert.equal(guardados().length, 0, "o rosto sai do disco junto");
   });
 
+  await test("Planejamento 3D → Injetáveis: cada ponto no lado e na região certos, produto e lote de uma vez, baixa no estoque", async () => {
+    const { ZONAS, paraModelo } = await import("../server/plano-para-injetaveis.mjs");
+    for (const [z, [, c]] of Object.entries(ZONAS)) {
+      const q = paraModelo(c);
+      assert.ok(q.every(Number.isFinite) && (c[0] ? q[0] > 0.015 : Math.abs(q[0]) < 0.01), `${z}: lado trocado (${q})`);
+    }
+    const pid = await paciente("Leva Tresde");
+    const m = (x) => ({ id: crypto.randomUUID().slice(0, 8), tipo: "punto", producto: "toxina", cantidad: 4, zona: "frente", puntos: [0.2, 0.62, 0.44], normales: [0, 0, 1], espejo: false, ...x });
+    const criar = async (marcas) => {
+      const p = (await med("POST", "/planejamento3d", { patientId: pid, title: "Rosto todo" })).json.planejamento;
+      assert.equal((await med("PUT", `/planejamento3d/${p.id}`, { version: 1, plano: { datos: { notas: "Rever" }, marcas, envases: {} } })).status, 200);
+      return p.id;
+    };
+    const plano = await criar([
+      m({ espejo: true }),
+      m({ zona: "maseteros", tipo: "zona", cantidad: 15, puntos: [], normales: [] }),
+      m({ zona: "labios", producto: "hialuronico", tipo: "linea", cantidad: 0.3, puntos: [-0.08, 0, 0.45, 0, 0, 0.48, 0.08, 0, 0.45], normales: [] }),
+      m({ producto: "laser", cantidad: null }),
+    ]);
+    assert.equal((await rec("POST", `/planejamento3d/${plano}/injetaveis`, {})).status, 403);
+    const l = await med("POST", `/planejamento3d/${plano}/injetaveis`, {});
+    assert.equal(l.status, 201, JSON.stringify(l.json));
+    assert.deepEqual([l.json.pontos, l.json.fora], [5, 1]);
+    const achar = async () => (await med("GET", `/injetaveis?patientId=${pid}`)).json.mapas.find((x) => x.id === l.json.mapaId);
+    const mapa = await achar();
+    assert.deepEqual(mapa.pontos.map((p) => [p.label, p.dose, p.unidade]), [
+      ["Testa · lado esquerdo", 4, "U"], ["Testa · lado direito", 4, "U"],
+      ["Masseter · lado esquerdo", 7.5, "U"], ["Masseter · lado direito", 7.5, "U"], ["Lábios", 0.3, "mL"],
+    ]);
+    assert.ok(mapa.pontos[0].x > 0 && mapa.pontos[1].x < 0);
+    assert.equal(mapa.notes, "Rever");
+    assert.equal((await med("POST", `/planejamento3d/${plano}/injetaveis`, {})).code, "PLAN_LINKED");
+    assert.equal((await med("POST", `/injetaveis/${mapa.id}/aplicar`, {})).code, "INCOMPLETE_POINT", "sem marca não aplica");
+    const lotes = db.prepare("SELECT l.id, p.tipo FROM stock_lots l JOIN stock_products p ON p.id = l.product_id WHERE l.clinic_id = ? AND p.name LIKE '%(exemplo)'").all(C);
+    const usado = (id) => db.prepare("SELECT COALESCE(SUM(qty_milli), 0) AS n FROM stock_moves WHERE lot_id = ?").get(id).n;
+    const tox = lotes.find((x) => x.tipo === "toxina").id;
+    const antes = usado(tox);
+    const pontos = mapa.pontos.map((p) => ({ ...p, loteId: lotes.find((x) => x.tipo === p.tipo).id }));
+    assert.equal((await med("PUT", `/injetaveis/${mapa.id}`, { title: mapa.title, notes: "", pontos })).status, 200);
+    const ap = await med("POST", `/injetaveis/${mapa.id}/aplicar`, { confirmarEstoque: true });
+    assert.equal(ap.status, 200, JSON.stringify(ap.json));
+    assert.equal(antes - usado(tox), 23000, "4 + 4 + 15 U");
+    assert.equal((await med("GET", `/planejamento3d?patientId=${pid}`)).json.planejamentos[0].mapa.status, "aplicado");
+    assert.equal((await med("POST", `/planejamento3d/${plano}/injetaveis`, { outro: true })).status, 201, "nova sessão do mesmo plano");
+    const soLaser = await criar([m({ producto: "laser", cantidad: null })]);
+    assert.equal((await med("POST", `/planejamento3d/${soLaser}/injetaveis`, {})).code, "EMPTY_MAP");
+  });
+
   await test("LGPD: a exportação leva tudo e apagar limpa só quem nunca foi atendido", async () => {
     const pid = db.prepare("SELECT id FROM patients WHERE name = 'Paula Plano'").get().id;
     const ex = (await dono("GET", `/patients/${pid}/export`)).json;

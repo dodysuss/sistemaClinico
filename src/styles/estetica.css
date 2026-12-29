@@ -179,3 +179,6 @@
 /* A lista de pacientes não pode alargar a tela do celular. */
 .wa-page.pc-page { grid-template-columns: minmax(0, 1fr); }
 @media (max-width: 640px) { .pc-table th, .pc-table td { padding-left: 10px; padding-right: 10px; } .pc-table td .btn-sm { padding-inline: 10px; } }
+
+.inj-grupo + .inj-grupo { margin-top: 8px; }
+.inj-grupo legend { padding: 0 0 6px; font-size: 13.5px; font-weight: 650; color: var(--tinta-1); }

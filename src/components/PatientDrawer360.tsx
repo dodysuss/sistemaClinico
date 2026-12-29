@@ -251,6 +251,7 @@ export const PatientDrawer360: React.FC<{
   }, [patientId]);
   const [loading, setLoading] = useState(false);
   const [tab, setTab] = useState<DrawerTab>("resumo");
+  const [mapaInicial, setMapaInicial] = useState<{ id: string; fora: number } | null>(null);
   const [desfecho, setDesfecho] = useState<{ open: boolean; tipo: DesfechoTipo; retornoDias: string; encaminhamento: string; recado: string; busy: boolean }>({
     open: false,
     tipo: "liberar",
@@ -1008,8 +1009,8 @@ export const PatientDrawer360: React.FC<{
 
                 {tab === "anamnese" && patient && clinical && <FichasPanel patientId={patient.id} appointmentId={atendimento?.appointmentId} onEnviar={() => { setEnviarFicha(true); setTab("assinaturas"); }} />}
                 {tab === "fotos" && patient && clinical && <FotosPanel patientId={patient.id} appointmentId={atendimento?.appointmentId} />}
-                {tab === "planejamento" && patient && clinical && <Planejamento3dPanel patientId={patient.id} patientName={patient.name} />}
-                {tab === "injetaveis" && patient && clinical && <InjetaveisPanel patientId={patient.id} appointmentId={atendimento?.appointmentId} />}
+                {tab === "planejamento" && patient && clinical && <Planejamento3dPanel patientId={patient.id} patientName={patient.name} appointmentId={atendimento?.appointmentId} onInjetaveis={(m) => { setMapaInicial(m); setTab("injetaveis"); }} />}
+                {tab === "injetaveis" && patient && clinical && <InjetaveisPanel patientId={patient.id} appointmentId={atendimento?.appointmentId} inicial={mapaInicial} onInicial={() => setMapaInicial(null)} />}
                 {tab === "planos" && patient && (
                   <PlanosPanel
                     patientId={patient.id}

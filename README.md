@@ -73,6 +73,7 @@ Quer só dar uma olhada antes? Rode `npm run demo` no lugar de `npm start`, abra
 
 ## Atualizações
 
+- **29/12/2026 · Do planejamento 3D para Injetáveis.** O botão **Registrar aplicação** leva os pontos e as quantidades para o mapa de injetáveis. Lá, produto e lote são escolhidos uma vez para cada item, e registrar como aplicado dá baixa no estoque.
 - **29/12/2026 · Planejamento facial em 3D.** Nova aba na ficha: marque pontos, linhas e regiões no rosto em 3D, com produto e dose, e baixe o PDF para assinar. Dá para montar o rosto do próprio paciente com a câmera, fotos ou vídeo: as imagens não saem do aparelho, e só o rosto pronto fica guardado, criptografado, na ficha.
 - **29/12/2026 · Condições do orçamento.** Parcelas sem juros, desconto à vista e retorno incluso viraram caixas de seleção, com o número ajustável. Sem marcar, o orçamento não promete nada disso ao paciente.
 - **29/12/2026 · Recibo de pagamento.** Na ficha do paciente, em Financeiro, cada pagamento abre uma janela para baixar o recibo em PDF ou enviar pelo WhatsApp. O recibo usa os dados de Configurações > Empresa e não substitui a nota fiscal.

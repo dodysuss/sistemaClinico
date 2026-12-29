@@ -5,7 +5,9 @@
 import express from "express";
 import { createActiveClinicMiddleware, createRequireAuth } from "./auth.mjs";
 import { makeId, safeJsonParse } from "./db.mjs";
-import { agoraIso, autorDe, cofre, comErro, ehData, falha, limpo, mandarArquivo, pacienteDe } from "./rotas-util.mjs";
+import { criarMapa } from "./injetaveis.mjs";
+import { pontosDoPlano } from "./plano-para-injetaveis.mjs";
+import { agoraIso, atendimentoDe, autorDe, cofre, comErro, ehData, falha, limpo, mandarArquivo, pacienteDe } from "./rotas-util.mjs";
 import { audit } from "./security.mjs";
 
 const MAX_MARCAS = 400;
@@ -125,7 +127,9 @@ export function createPlanejamento3d(db, { dir }) {
   router.get("/", rota((req, res) => {
     const p = pacienteDe(db, req, req.query.patientId);
     const rows = db.prepare("SELECT * FROM face_plans WHERE clinic_id = ? AND patient_id = ? ORDER BY updated_at DESC LIMIT 200").all(req.clinic.id, p.id);
-    res.json({ planejamentos: rows.map(formatar), rostoEm: rostosDe(req.clinic.id, p.id)[0]?.created_at || null });
+    // O mapa mais recente que saiu de cada planejamento.
+    const mapas = new Map(db.prepare("SELECT face_plan_id, id, status, applied_at AS appliedAt FROM injectable_maps WHERE clinic_id = ? AND patient_id = ? AND face_plan_id IS NOT NULL ORDER BY created_at, rowid").all(req.clinic.id, p.id).map(({ face_plan_id: k, ...m }) => [k, m]));
+    res.json({ planejamentos: rows.map((r) => ({ ...formatar(r), mapa: mapas.get(r.id) || null })), rostoEm: rostosDe(req.clinic.id, p.id)[0]?.created_at || null });
   }));
 
   router.post("/", rota((req, res) => {
@@ -154,6 +158,19 @@ export function createPlanejamento3d(db, { dir }) {
     const titulo = b.title === undefined ? r.title : limpo(b.title, 140);
     db.prepare("UPDATE face_plans SET title = ?, plan_json = ?, version = version + 1, updated_by = ?, updated_at = ? WHERE id = ?").run(titulo, plano, autorDe(req), agoraIso(), r.id);
     res.json({ planejamento: formatar(planoDe(req)) });
+  }));
+
+  /** Vira um mapa planejado em Injetáveis: lá entram a marca e o lote, e a aplicação dá baixa no estoque. */
+  router.post("/:id/injetaveis", rota((req, res) => {
+    const r = planoDe(req);
+    const a = atendimentoDe(db, req, req.body?.appointmentId, r.patient_id);
+    const antes = db.prepare("SELECT status FROM injectable_maps WHERE face_plan_id = ? AND clinic_id = ? ORDER BY created_at DESC, rowid DESC").get(r.id, req.clinic.id);
+    if (antes && req.body?.outro !== true) throw falha(409, antes.status === "aplicado" ? "Este planejamento já foi aplicado." : "Este planejamento já está em Injetáveis.", "PLAN_LINKED");
+    const plano = safeJsonParse(r.plan_json, null);
+    const { pontos, fora } = pontosDoPlano(plano);
+    if (!pontos.length) throw falha(400, fora ? "Este planejamento só tem laser, radiofrequência, peeling ou anotações. Marque ao menos um injetável." : "Marque ao menos um ponto no planejamento.", "EMPTY_MAP");
+    const mapaId = criarMapa(db, req, { patientId: r.patient_id, appointmentId: a?.id || null, area: "facial", title: r.title || "Planejamento 3D", notes: plano.datos?.notas, pontos, planoId: r.id });
+    res.status(201).json({ mapaId, pontos: pontos.length, fora });
   }));
 
   router.delete("/:id", rota((req, res) => {

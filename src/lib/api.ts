@@ -1098,6 +1098,8 @@ export interface Planejamento3d {
   createdAt: string;
   updatedBy: string;
   updatedAt: string;
+  /** Mapa de injetáveis mais recente que saiu dele. */
+  mapa?: { id: string; status: "planejado" | "aplicado"; appliedAt: string | null } | null;
 }
 
 /* ================= WHATSAPP (CONVERSAS + CONEXOES) ================= */
@@ -2923,6 +2925,7 @@ export const api = {
     abrir: (id: string) => request<{ planejamento: Planejamento3d; plano: unknown; profissional: string }>(`/api/admin/planejamento3d/${encodeURIComponent(id)}`),
     salvar: (id: string, body: { version: number; title?: string; plano?: unknown }) => request<{ planejamento: Planejamento3d }>(`/api/admin/planejamento3d/${encodeURIComponent(id)}`, { method: "PUT", body }),
     apagar: (id: string) => request<{ ok: boolean }>(`/api/admin/planejamento3d/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    levarParaInjetaveis: (id: string, body: { appointmentId?: string; outro?: boolean }) => request<{ mapaId: string; pontos: number; fora: number }>(`/api/admin/planejamento3d/${encodeURIComponent(id)}/injetaveis`, { method: "POST", body }),
     lerRosto: (patientId: string) => {
       const clinicId = getStoredClinicId();
       return baixarArquivo(`/api/admin/planejamento3d/rosto/${encodeURIComponent(patientId)}`, clinicId ? { "X-Clinic-Id": clinicId } : {});
@@ -3192,6 +3195,8 @@ export interface PontoInjetavel {
   nota: string;
   /** Lote do estoque: aplicar o mapa dá baixa nele. */
   loteId?: string;
+  /** O que o planejamento 3D previa (sem marca). */
+  previsto?: string;
 }
 export interface EstoqueLote {
   id: string;
