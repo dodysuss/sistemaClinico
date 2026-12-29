@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Cadastros, EscolherDaLista } from "../components/Cadastros";
 import { AlertCircle, Archive, Clock, DoorOpen, Download, EyeOff, Globe, Loader2, Pencil, Plus, Save, Search, Tags, Trash2 } from "lucide-react";
 import { api, ApiError, formatCurrency, type AdminContextResponse, type EstoqueProduto, type Recurso } from "../lib/api";
-import { deCentavos, erroTexto, paraCentavos } from "../lib/estetica";
+import { PONTO_TIPOS, deCentavos, erroTexto, paraCentavos } from "../lib/estetica";
 import { Janela } from "../components/Janela";
 import { LinhasDeProduto, type LinhaProduto } from "../components/LinhasDeProduto";
 import "../styles/equipes.css";
@@ -29,6 +29,8 @@ interface Servico {
   roomId: string | null;
   equipmentId: string | null;
   hidePrice: boolean;
+  /** Tipo no planejamento 3D: vazio = pelo nome. */
+  planTipo: string;
   onlineProfessionalIds: string[];
   /** O que cada atendimento gasta do estoque. */
   materiais: { produtoId: string; qty: number }[];
@@ -42,7 +44,7 @@ const soDigitos = (v: string) => v.replace(/\D/g, "").slice(0, 5);
 
 const NOVO: Servico = {
   id: "", name: "", category: "", description: "", durationMin: 60, priceCents: 0, depositCents: 0, returnCycleDays: 180, featured: true, active: true,
-  color: "", costCents: 0, commissionPct: null, roomId: null, equipmentId: null, hidePrice: false, onlineProfessionalIds: [], materiais: [],
+  color: "", costCents: 0, commissionPct: null, roomId: null, equipmentId: null, hidePrice: false, planTipo: "", onlineProfessionalIds: [], materiais: [],
 };
 
 const Campo: React.FC<{ id: string; label: string; dica?: string; largo?: boolean; children: React.ReactNode }> = ({ id, label, dica, largo, children }) => (
@@ -98,6 +100,7 @@ const ServicoModal: React.FC<{
       roomId: f.roomId,
       equipmentId: f.equipmentId,
       hidePrice: f.hidePrice,
+      planTipo: f.planTipo,
       onlineProfessionalIds: todos ? [] : f.onlineProfessionalIds,
       featured: f.featured,
       active: f.active,
@@ -178,6 +181,17 @@ const ServicoModal: React.FC<{
             {pct === null && <span> antes da comissão do profissional</span>}
           </p>
         )}
+
+        <h3 className="sv-secao">Planejamento 3D</h3>
+        <div className="es-campos">
+          <Campo id="sv-plano" label="No planejamento 3D" dica="Todo serviço ativo aparece lá. O tipo define a unidade e se ele vai para Injetáveis." largo>
+            <select id="sv-plano" className="input" value={f.planTipo} onChange={(e) => set("planTipo", e.target.value)}>
+              <option value="">Descobrir pelo nome</option>
+              <option value="nenhum">Não é injetável (marca só o lugar)</option>
+              {PONTO_TIPOS.map((t) => <option key={t.id} value={t.id}>{t.id === "outro" ? "Outro injetável" : t.label} ({t.unidade})</option>)}
+            </select>
+          </Campo>
+        </div>
 
         <h3 className="sv-secao">Materiais do estoque</h3>
         {produtos.length > 0 ? (

@@ -77,7 +77,7 @@ export const ZONAS = {
   cuello: ["Pescoço", [0, -0.5, 0.05]],
 };
 
-/** Produto do planejamento → tipo do mapa. Laser, radiofrequência, peeling e anotação não são injetáveis. */
+/** Produto do planejamento → tipo do mapa. */
 const PRODUTOS = {
   toxina: ["Toxina botulínica", "toxina", "U"],
   hialuronico: ["Ácido hialurônico", "preenchedor", "mL"],
@@ -90,6 +90,17 @@ const PRODUTOS = {
   hilos: ["Fios de sustentação", "fios", "un"],
 };
 
+/** Marcam só o lugar: não são injetáveis. */
+const SEM_QUANTIDADE = new Set(["laser", "radiofrecuencia", "peeling", "nota"]);
+export const produtoGeral = (id) => Object.hasOwn(PRODUTOS, id) || SEM_QUANTIDADE.has(id);
+
+/** Produto geral ou serviço da clínica (guardado no planejamento com o nome e o produto que dá a unidade). */
+function produtoDe(plano, id) {
+  if (Object.hasOwn(PRODUTOS, id)) return PRODUTOS[id];
+  const s = Object.hasOwn(plano.servicos || {}, id) ? plano.servicos[id] : null;
+  return s?.base ? [s.nome, ...PRODUTOS[s.base].slice(1)] : null;
+}
+
 const mil = (n) => Math.round(n * 1000) / 1000;
 const lado = (x) => (Math.abs(x) < 0.02 ? "" : x > 0 ? " · lado esquerdo" : " · lado direito");
 const espelhar = ([x, y, z]) => [-x, y, z];
@@ -99,7 +110,7 @@ export function pontosDoPlano(plano) {
   const pontos = [];
   let fora = 0;
   for (const m of plano?.marcas || []) {
-    const pr = Object.hasOwn(PRODUTOS, m.producto) ? PRODUTOS[m.producto] : null;
+    const pr = produtoDe(plano, m.producto);
     const zona = Object.hasOwn(ZONAS, m.zona || "") ? ZONAS[m.zona] : null;
     if (!pr || (m.tipo === "zona" ? !zona : m.puntos.length < 3)) {
       fora += 1;

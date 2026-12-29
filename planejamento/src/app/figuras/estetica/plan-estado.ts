@@ -5,6 +5,7 @@ import {
   nuevoId,
   numeros,
   planVacio,
+  productoInicial,
   redondear,
   totales,
   type DatosPlan,
@@ -26,7 +27,7 @@ export interface Sitio {
 export class PlanEstado {
   readonly plan: ReturnType<typeof signal<Plan>>;
   readonly herramienta = signal<Herramienta>('punto');
-  readonly producto = signal('toxina');
+  readonly producto = signal(productoInicial());
   /** las marcas nuevas, también en el otro lado de la cara */
   readonly espejo = signal(true);
   /** la cantidad de las marcas nuevas, si se ha cambiado la de serie (por producto y tipo) */

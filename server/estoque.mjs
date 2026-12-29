@@ -445,11 +445,11 @@ export function createEstoqueRouter(db) {
     res.json({ id: f.id, ...estado(req) });
   }));
 
+  // Lote e validade são opcionais, também nos injetáveis. Sem validade, o sistema não tem como avisar do vencimento.
   const lerLote = (p, b) => {
     const lote = limpo(b.lote, 60);
     const validade = String(b.validade || "");
     if (validade && !mesValido(validade)) throw falha(400, `${nomeProduto(p)}: confira o mês e o ano da validade.`, "INVALID_EXPIRY");
-    if (p.tipo && (!lote || !validade)) throw falha(400, `${nomeProduto(p)}: injetável precisa de lote e validade.`, "LOT_REQUIRED");
     return { lote, validade };
   };
   montarCompras(router, db, { rota, soGestao, produtoDe, fornecedorDe, estado, milli, lerLote, gravarMovimento, nomeProduto });

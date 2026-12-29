@@ -18,6 +18,10 @@ export interface Producto {
   /** el envase habitual, para contar cuántos hacen falta (se puede cambiar en el plan) */
   envase?: { cantidad: number; nombre: string };
   paso: number;
+  /** é um serviço cadastrado pela clínica */
+  servicio?: boolean;
+  /** serviço desativado: vale nas marcações antigas, mas não é oferecido */
+  oculto?: boolean;
 }
 
 const p = (x: Producto): Producto => x;
@@ -29,7 +33,7 @@ export const PRODUCTOS: Producto[] = [
   p({ id: 'polilactico', nombre: 'Ácido polilático', color: '#a26bff', unidad: 'mL', dosis: { punto: 0.2, linea: 0.5, zona: 2 }, envase: { cantidad: 8, nombre: 'frasco reconstituído' }, paso: 0.1 }),
   p({ id: 'polinucleotidos', nombre: 'Polinucleotídeos', color: '#14b8a6', unidad: 'mL', dosis: { punto: 0.05, linea: 0.1, zona: 1 }, envase: { cantidad: 2, nombre: 'seringa' }, paso: 0.05 }),
   p({ id: 'mesoterapia', nombre: 'Mesoterapia / skinbooster', color: '#4cc45a', unidad: 'mL', dosis: { punto: 0.05, linea: 0.1, zona: 1 }, envase: { cantidad: 2, nombre: 'frasco' }, paso: 0.05 }),
-  p({ id: 'prp', nombre: 'Plasma rico en plaquetas', color: '#d32f2f', unidad: 'mL', dosis: { punto: 0.1, linea: 0.2, zona: 2 }, paso: 0.1 }),
+  p({ id: 'prp', nombre: 'Plasma rico em plaquetas', color: '#d32f2f', unidad: 'mL', dosis: { punto: 0.1, linea: 0.2, zona: 2 }, paso: 0.1 }),
   p({ id: 'desoxicolico', nombre: 'Ácido desoxicólico', color: '#b8962e', unidad: 'mL', dosis: { punto: 0.2, linea: 0.2, zona: 2 }, envase: { cantidad: 2, nombre: 'frasco' }, paso: 0.1 }),
   p({ id: 'hilos', nombre: 'Fios de sustentação', color: '#ff7a1a', unidad: 'fios', dosis: { punto: 1, linea: 1, zona: 4 }, paso: 1 }),
   p({ id: 'laser', nombre: 'Laser', color: '#e040c8', unidad: null, dosis: {}, paso: 1 }),
@@ -39,6 +43,36 @@ export const PRODUCTOS: Producto[] = [
 ];
 
 export const PRODUCTO: Record<string, Producto> = Object.fromEntries(PRODUCTOS.map((x) => [x.id, x]));
+
+export interface Servicio {
+  id: string;
+  nome: string;
+  cor: string;
+  ativo: boolean;
+  /** o produto geral que dá a unidade e a quantidade inicial; null = marca só o lugar */
+  base: string | null;
+}
+
+/** Junta os serviços da clínica às opções. */
+export function registrarServicios(lista: Servicio[]): void {
+  for (const s of lista) {
+    if (PRODUCTO[s.id]) continue;
+    const base = s.base ? PRODUCTO[s.base] : null;
+    const x: Producto = {
+      ...(base ?? { unidad: null, dosis: {}, paso: 1 }),
+      id: s.id,
+      nombre: s.nome,
+      color: s.cor,
+      servicio: true,
+      oculto: !s.ativo,
+    };
+    PRODUCTOS.push(x);
+    PRODUCTO[s.id] = x;
+  }
+}
+
+/** com o que se começa a marcar: o primeiro serviço injetável da clínica ou a toxina */
+export const productoInicial = (): string => PRODUCTOS.find((x) => x.servicio && !x.oculto && x.unidad)?.id ?? 'toxina';
 
 export interface MarcaPlan {
   id: string;

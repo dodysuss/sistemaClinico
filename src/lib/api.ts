@@ -208,6 +208,7 @@ export interface ServiceItem {
   roomId?: string | null;
   equipmentId?: string | null;
   hidePrice?: boolean;
+  planTipo?: string;
 }
 
 /** Sala ou equipamento. `exclusive` = um atendimento por vez. */
@@ -2922,7 +2923,7 @@ export const api = {
   planejamento3d: {
     listar: (patientId: string) => request<{ planejamentos: Planejamento3d[]; rostoEm: string | null }>("/api/admin/planejamento3d", { query: { patientId } }),
     criar: (patientId: string, title: string) => request<{ planejamento: Planejamento3d }>("/api/admin/planejamento3d", { method: "POST", body: { patientId, title } }),
-    abrir: (id: string) => request<{ planejamento: Planejamento3d; plano: unknown; profissional: string }>(`/api/admin/planejamento3d/${encodeURIComponent(id)}`),
+    abrir: (id: string) => request<{ planejamento: Planejamento3d; plano: unknown; profissional: string; servicos: unknown[] }>(`/api/admin/planejamento3d/${encodeURIComponent(id)}`),
     salvar: (id: string, body: { version: number; title?: string; plano?: unknown }) => request<{ planejamento: Planejamento3d }>(`/api/admin/planejamento3d/${encodeURIComponent(id)}`, { method: "PUT", body }),
     apagar: (id: string) => request<{ ok: boolean }>(`/api/admin/planejamento3d/${encodeURIComponent(id)}`, { method: "DELETE" }),
     levarParaInjetaveis: (id: string, body: { appointmentId?: string; outro?: boolean }) => request<{ mapaId: string; pontos: number; fora: number }>(`/api/admin/planejamento3d/${encodeURIComponent(id)}/injetaveis`, { method: "POST", body }),

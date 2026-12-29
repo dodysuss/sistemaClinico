@@ -1,8 +1,9 @@
-import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core';
 import { ICONO_GIRAR } from '../comun';
 import { plural, tipoTexto } from './informe';
 import { PRODUCTO, PRODUCTOS, cantidadTexto, type Herramienta, type MarcaPlan } from './plan';
 import type { PlanEstado } from './plan-estado';
+import { sinTildes } from './busqueda';
 import { ZONAS } from './zonas-catalogo';
 
 const HERRAMIENTAS: { id: Herramienta; nombre: string; icono: string; pista: string }[] = [
@@ -42,7 +43,7 @@ const HERRAMIENTAS: { id: Herramienta; nombre: string; icono: string; pista: str
   template: `
     <header>
       <h3>Desenhe o planejamento</h3>
-      <p class="suave">Escolha o produto e a ferramenta e marque sobre o rosto. Salva sozinho na ficha do paciente.</p>
+      <p class="suave">Escolha o procedimento e a ferramenta e marque sobre o rosto. Salva sozinho na ficha do paciente.</p>
     </header>
 
     <section class="bloque">
@@ -69,14 +70,22 @@ const HERRAMIENTAS: { id: Herramienta; nombre: string; icono: string; pista: str
     </section>
 
     <section class="bloque">
-      <h4>Produto</h4>
-      <div class="productos" role="group" aria-label="Produto das próximas marcações">
-        @for (p of productos; track p.id) {
-          <button type="button" [attr.aria-pressed]="e().producto() === p.id" (click)="e().producto.set(p.id)">
-            <i [style.background]="p.color" aria-hidden="true"></i>{{ p.nombre }}
-          </button>
-        }
-      </div>
+      <h4>Procedimento ou produto</h4>
+      @if (opciones.length > 18) {
+        <input class="filtro" type="search" placeholder="Buscar procedimento" aria-label="Buscar procedimento ou produto" [value]="filtro()" (input)="filtro.set(valor($event))" />
+      }
+      @for (g of grupos(); track g.nombre) {
+        <h5>{{ g.nombre }}</h5>
+        <div class="productos" role="group" [attr.aria-label]="g.nombre">
+          @for (p of g.lista; track p.id) {
+            <button type="button" [attr.aria-pressed]="e().producto() === p.id" (click)="e().producto.set(p.id)">
+              <i [style.background]="p.color" aria-hidden="true"></i><span>{{ p.nombre }}</span>
+            </button>
+          }
+        </div>
+      } @empty {
+        <p class="suave">Nada encontrado. Tente outra palavra.</p>
+      }
       @if (producto().unidad; as u) {
         <div class="dosis">
           <span>Cada nova marcação:</span>
@@ -200,7 +209,16 @@ export class PlanPanel {
   readonly pdf = output<void>();
 
   protected readonly herramientas = HERRAMIENTAS;
-  protected readonly productos = PRODUCTOS;
+  protected readonly opciones = PRODUCTOS.filter((x) => !x.oculto);
+  protected readonly filtro = signal('');
+  protected readonly grupos = computed(() => {
+    const q = sinTildes(this.filtro());
+    const lista = this.opciones.filter((x) => sinTildes(x.nombre).includes(q));
+    return [
+      { nombre: 'Procedimentos da clínica', lista: lista.filter((x) => x.servicio) },
+      { nombre: 'Produtos gerais', lista: lista.filter((x) => !x.servicio) },
+    ].filter((g) => g.lista.length);
+  });
   protected readonly tipos: { id: MarcaPlan['tipo']; nombre: string }[] = [
     { id: 'punto', nombre: 'ponto' },
     { id: 'linea', nombre: 'linha' },

@@ -6,14 +6,15 @@ import express from "express";
 import { createActiveClinicMiddleware, createRequireAuth } from "./auth.mjs";
 import { makeId, safeJsonParse } from "./db.mjs";
 import { criarMapa } from "./injetaveis.mjs";
-import { pontosDoPlano } from "./plano-para-injetaveis.mjs";
+import { pontosDoPlano, produtoGeral } from "./plano-para-injetaveis.mjs";
+import { guardarServicos, servicosDoPlano } from "./servicos-no-plano.mjs";
 import { agoraIso, atendimentoDe, autorDe, cofre, comErro, ehData, falha, limpo, mandarArquivo, pacienteDe } from "./rotas-util.mjs";
 import { audit } from "./security.mjs";
 
 const MAX_MARCAS = 400;
 const MAX_ROSTO = 24 * 1024 * 1024;
 const TIPOS = new Set(["punto", "linea", "zona"]);
-const nome = (v) => (/^[a-z0-9-]{1,40}$/.test(String(v || "")) ? String(v) : null);
+const nome = (v) => (/^[a-zA-Z0-9_-]{1,80}$/.test(String(v || "")) ? String(v) : null);
 
 function ensureSchema(db) {
   db.exec(`
@@ -146,7 +147,8 @@ export function createPlanejamento3d(db, { dir }) {
   router.get("/:id", rota((req, res) => {
     const r = planoDe(req);
     const prof = req.professionalId ? db.prepare("SELECT name, registry FROM professionals WHERE id = ? AND clinic_id = ?").get(req.professionalId, req.clinic.id) : null;
-    res.json({ planejamento: formatar(r), plano: safeJsonParse(r.plan_json, null), profissional: prof ? [prof.name, prof.registry].filter(Boolean).join(" · ") : autorDe(req) });
+    const plano = safeJsonParse(r.plan_json, null);
+    res.json({ planejamento: formatar(r), plano, servicos: servicosDoPlano(db, req.clinic.id, plano), profissional: prof ? [prof.name, prof.registry].filter(Boolean).join(" · ") : autorDe(req) });
   }));
 
   router.put("/:id", rota((req, res) => {
@@ -154,7 +156,12 @@ export function createPlanejamento3d(db, { dir }) {
     const b = req.body || {};
     // Aberto em dois lugares: quem salva por último não apaga o trabalho do outro sem saber.
     if (Number(b.version) !== r.version) throw falha(409, "Este planejamento foi mudado em outra tela. Feche e abra de novo para ver a versão atual.", "PLAN_CHANGED");
-    const plano = b.plano === undefined ? r.plan_json : JSON.stringify(limparPlano(b.plano));
+    let plano = r.plan_json;
+    if (b.plano !== undefined) {
+      const novo = limparPlano(b.plano);
+      const usados = new Set(novo.marcas.map((m) => m.producto).filter((id) => !produtoGeral(id)));
+      plano = JSON.stringify({ ...novo, servicos: guardarServicos(db, req.clinic.id, usados, safeJsonParse(r.plan_json, null)?.servicos) });
+    }
     const titulo = b.title === undefined ? r.title : limpo(b.title, 140);
     db.prepare("UPDATE face_plans SET title = ?, plan_json = ?, version = version + 1, updated_by = ?, updated_at = ? WHERE id = ?").run(titulo, plano, autorDe(req), agoraIso(), r.id);
     res.json({ planejamento: formatar(planoDe(req)) });
@@ -168,7 +175,7 @@ export function createPlanejamento3d(db, { dir }) {
     if (antes && req.body?.outro !== true) throw falha(409, antes.status === "aplicado" ? "Este planejamento já foi aplicado." : "Este planejamento já está em Injetáveis.", "PLAN_LINKED");
     const plano = safeJsonParse(r.plan_json, null);
     const { pontos, fora } = pontosDoPlano(plano);
-    if (!pontos.length) throw falha(400, fora ? "Este planejamento só tem laser, radiofrequência, peeling ou anotações. Marque ao menos um injetável." : "Marque ao menos um ponto no planejamento.", "EMPTY_MAP");
+    if (!pontos.length) throw falha(400, fora ? "Nada neste planejamento é injetável. Se um procedimento for, escolha o tipo dele em Serviços, no campo “No planejamento 3D”." : "Marque ao menos um ponto no planejamento.", "EMPTY_MAP");
     const mapaId = criarMapa(db, req, { patientId: r.patient_id, appointmentId: a?.id || null, area: "facial", title: r.title || "Planejamento 3D", notes: plano.datos?.notas, pontos, planoId: r.id });
     res.status(201).json({ mapaId, pontos: pontos.length, fora });
   }));

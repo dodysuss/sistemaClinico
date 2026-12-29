@@ -11,6 +11,7 @@ interface Ponte {
   profissional: string;
   plano: unknown;
   temRosto: boolean;
+  servicos: unknown[];
   salvarPlano: (p: unknown) => void;
   lerRosto: () => Promise<ArrayBuffer>;
   salvarRosto: (b: Uint8Array) => Promise<void>;
@@ -22,7 +23,7 @@ declare global {
   }
 }
 
-type Aberto = { plan: Planejamento3d; plano: unknown; profissional: string; temRosto: boolean };
+type Aberto = { plan: Planejamento3d; plano: unknown; profissional: string; temRosto: boolean; servicos: unknown[] };
 
 const Editor: React.FC<{ aberto: Aberto; patientId: string; patientName: string; onClose: () => void }> = ({ aberto, patientId, patientName, onClose }) => {
   const [titulo, setTitulo] = useState(aberto.plan.title);
@@ -70,6 +71,7 @@ const Editor: React.FC<{ aberto: Aberto; patientId: string; patientName: string;
       profissional: aberto.profissional,
       plano: aberto.plano,
       temRosto: aberto.temRosto,
+      servicos: aberto.servicos,
       salvarPlano: (plano) => mudou({ plano }),
       lerRosto: async () => (await api.planejamento3d.lerRosto(patientId)).arrayBuffer(),
       salvarRosto: (b) => api.planejamento3d.salvarRosto(patientId, b),
@@ -147,7 +149,7 @@ export const Planejamento3dPanel: React.FC<{ patientId: string; patientName: str
   };
   const abrir = async (id: string) => {
     const [r, l] = await Promise.all([api.planejamento3d.abrir(id), load()]);
-    setAberto({ plan: r.planejamento, plano: r.plano, profissional: r.profissional, temRosto: Boolean(l.rostoEm) });
+    setAberto({ plan: r.planejamento, plano: r.plano, profissional: r.profissional, temRosto: Boolean(l.rostoEm), servicos: r.servicos });
   };
 
   const levar = async (p: Planejamento3d) => {

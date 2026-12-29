@@ -1,6 +1,6 @@
-import { cantidadMarca, informe, plural } from './informe';
+import { cantidadMarca, informe, plural, recortar } from './informe';
 import { Pdf, medir, partir, winAnsi } from './pdf';
-import { PRODUCTO, PRODUCTOS, leerPlan, planVacio, reflejar, totales, type MarcaPlan, type Plan } from './plan';
+import { PRODUCTO, PRODUCTOS, leerPlan, planVacio, productoInicial, reflejar, registrarServicios, totales, type MarcaPlan, type Plan } from './plan';
 import { ZONAS } from './zonas-catalogo';
 
 const marca = (x: Partial<MarcaPlan>): MarcaPlan => ({
@@ -52,6 +52,20 @@ describe('el plan de tratamiento', () => {
     const t = totales(conMarcas(marca({ producto: 'laser', cantidad: null, tipo: 'zona' })));
     expect(t[0].total).toBeNull();
     expect(t[0].envases).toBeNull();
+  });
+
+  it('os serviços da clínica viram opções, com a unidade do produto de base, e valem em planejamentos salvos', () => {
+    registrarServicios([
+      { id: 'srv_t', nome: 'Toxina terço superior', cor: '#112233', ativo: true, base: 'toxina' },
+      { id: 'srv_l', nome: 'Limpeza de pele', cor: '#445566', ativo: false, base: null },
+    ]);
+    expect(productoInicial()).toBe('srv_t');
+    const lido = leerPlan({ marcas: [marca({ producto: 'srv_t' }), marca({ producto: 'srv_l', cantidad: null }), marca({ producto: 'srv_x' })] });
+    expect(lido.marcas.length).toBe(2);
+    const t = totales(lido);
+    expect(t.map((x) => [x.producto.nombre, x.total])).toEqual([['Toxina terço superior', 4], ['Limpeza de pele', null]]);
+    expect(PRODUCTO['srv_l'].oculto).toBe(true);
+    expect(medir(recortar('Um nome de serviço muito comprido mesmo para a coluna', 9.5, 154), 9.5)).toBeLessThanOrEqual(154);
   });
 
   it('reflejar cambia de lado solo la x', () => {

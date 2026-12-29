@@ -131,6 +131,27 @@ button:disabled {
   color: var(--texto);
   font-size: 14px;
 }
+.productos button {
+  padding-block: 8px;
+  text-align: left;
+}
+h5 {
+  margin: 14px 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--soft);
+}
+.filtro {
+  width: 100%;
+  min-height: 40px;
+  padding: 0 14px;
+  box-sizing: border-box;
+  border: 0;
+  border-radius: 12px;
+  background: var(--tarjeta-2);
+  color: var(--texto);
+  font: inherit;
+}
 .productos button[aria-pressed='true'] {
   background: var(--texto);
   color: var(--fondo);

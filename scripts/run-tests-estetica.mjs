@@ -157,7 +157,6 @@ try {
     const produtoId = (await dono("POST", "/estoque/produtos", cad)).json.id;
     assert.equal((await dono("POST", "/estoque/produtos", { ...cad, name: "TOXINA ESTOQUE" })).code, "PRODUCT_EXISTS");
     const ent = { produtoId, embalagens: 2, lote: "L1", validade: `${Number(hoje.slice(0, 4)) + 2}-05`, fornecedorId: f.id };
-    assert.equal((await dono("POST", "/estoque/entradas", { ...ent, lote: "" })).code, "LOT_REQUIRED");
     assert.equal((await dono("POST", "/estoque/entradas", { ...ent, embalagens: 0 })).code, "INVALID_QTY");
     assert.equal((await rec("POST", "/estoque/entradas", { ...ent, totalCents: 100 })).status, 403);
     const e1 = await dono("POST", "/estoque/entradas", { ...ent, totalCents: 150000, pagamento: { pago: false, vence: addDaysToDateStr(hoje, 10), method: "pix" } });
@@ -1286,7 +1285,6 @@ try {
     assert.equal((await rec("POST", "/estoque/compras", compra)).status, 403);
     assert.equal((await rec("GET", "/estoque/compras")).status, 403);
     assert.equal((await dono("POST", "/estoque/compras", { ...compra, itens: [] })).code, "NO_ITEMS");
-    assert.equal((await dono("POST", "/estoque/compras", { ...compra, itens: [{ produtoId: toxina, embalagens: 1, valorCents: 1 }] })).code, "LOT_REQUIRED");
     assert.equal((await dono("POST", "/estoque/compras", { ...compra, descontoCents: 0 })).code, "INSTALLMENTS_MISMATCH");
     assert.equal((await dono("POST", "/estoque/compras", { ...compra, emitidaEm: addDaysToDateStr(hoje, 1) })).code, "INVALID_DATE");
     const r = await dono("POST", "/estoque/compras", compra);
@@ -2025,6 +2023,53 @@ try {
     assert.equal((await med("POST", `/planejamento3d/${plano}/injetaveis`, { outro: true })).status, 201, "nova sessão do mesmo plano");
     const soLaser = await criar([m({ producto: "laser", cantidad: null })]);
     assert.equal((await med("POST", `/planejamento3d/${soLaser}/injetaveis`, {})).code, "EMPTY_MAP");
+  });
+
+  await test("Lote e validade são opcionais: entra, aplica e baixa sem eles", async () => {
+    const produtoId = (await dono("POST", "/estoque/produtos", { name: "Toxina Sem Lote", tipo: "toxina", unit: "U", packName: "frasco", packSize: 100 })).json.id;
+    const e = await dono("POST", "/estoque/entradas", { produtoId, embalagens: 1, lote: "", validade: "" });
+    assert.equal(e.status, 201, JSON.stringify(e.json));
+    assert.equal((await dono("POST", "/estoque/entradas", { produtoId, embalagens: 1, validade: "2027-13" })).code, "INVALID_EXPIRY", "se preencher, precisa estar certo");
+    const c = await dono("POST", "/estoque/compras", { fornecedorId: (await dono("POST", "/estoque/fornecedores", { name: "Forn Sem Lote" })).json.id, itens: [{ produtoId, embalagens: 1, valorCents: 1000 }], pagamento: null });
+    assert.equal(c.status, 201, JSON.stringify(c.json));
+    const l = e.json.produtos.find((p) => p.id === produtoId).lotes[0];
+    const pid = await paciente("Sem Lote Teste");
+    const ponto = { x: 0, y: 0.8, z: 0.08, label: "Testa", tipo: "toxina", produto: "Toxina X", dose: 4, unidade: "U" };
+    const m = (await med("POST", "/injetaveis", { patientId: pid, area: "facial", pontos: [ponto, { ...ponto, loteId: l.id }] })).json.mapa;
+    const ap = await med("POST", `/injetaveis/${m.id}/aplicar`, {});
+    assert.equal(ap.status, 200, JSON.stringify(ap.json));
+    assert.equal((await dono("GET", "/estoque")).json.produtos.find((p) => p.id === produtoId).lotes.find((x) => x.id === l.id).saldo, 96);
+  });
+
+  await test("Planejamento 3D: todos os serviços ativos são opção; o tipo vem do nome ou do cadastro", async () => {
+    const base = { category: "Facial", durationMin: 30, priceCents: 0 };
+    const novo = async (name, extra = {}) => { const r = await dono("POST", "/studio/services", { ...base, name, ...extra }); assert.ok(r.status < 300, JSON.stringify(r.json)); return db.prepare("SELECT id FROM services WHERE clinic_id = ? AND name = ?").get(C, name).id; };
+    const harmo = await novo("Harmonização Full Face Teste", { planTipo: "preenchedor" });
+    const botox = await novo("Botox Testa Teste");
+    const drena = await novo("Drenagem Teste");
+    assert.equal((await dono("PUT", `/studio/services/${drena}`, { planTipo: "xx" })).code, "INVALID_PLAN_TYPE");
+    const pid = await paciente("Servico Tresde");
+    const { id } = (await med("POST", "/planejamento3d", { patientId: pid, title: "S" })).json.planejamento;
+    const ver = async () => (await med("GET", `/planejamento3d/${id}`)).json;
+    const lista = (await ver()).servicos;
+    const ativos = db.prepare("SELECT id FROM services WHERE clinic_id = ? AND active = 1").all(C).map((s) => s.id);
+    assert.deepEqual(lista.map((s) => s.id).sort(), ativos.sort());
+    const b = (x) => lista.find((s) => s.id === x).base;
+    assert.deepEqual([b(harmo), b(botox), b(drena)], ["hialuronico", "toxina", null]);
+    const m = (producto, cantidad) => ({ id: producto.slice(-8), tipo: "punto", producto, cantidad, zona: "frente", puntos: [0.2, 0.62, 0.44], normales: [0, 0, 1], espejo: false });
+    const salvar = (version, marcas) => med("PUT", `/planejamento3d/${id}`, { version, plano: { datos: {}, marcas, envases: {} } });
+    assert.equal((await salvar(1, [m("srv_de_outra_clinica", 1)])).code, "INVALID_SERVICE");
+    const marcas = [m(harmo, 1), m(botox, 8), m(drena, null)];
+    assert.equal((await salvar(1, marcas)).status, 200);
+    // Renomear, desativar ou mudar o tipo depois não reescreve nem quebra o que já foi planejado.
+    db.prepare("UPDATE services SET name = 'Outro nome', active = 0, plan_tipo = 'nenhum' WHERE id = ?").run(botox);
+    assert.equal((await salvar(2, marcas)).status, 200);
+    const depois = (await ver()).servicos.find((s) => s.id === botox);
+    assert.deepEqual([depois.nome, depois.base, depois.ativo], ["Botox Testa Teste", "toxina", false]);
+    const l = (await med("POST", `/planejamento3d/${id}/injetaveis`, {})).json;
+    assert.deepEqual([l.pontos, l.fora], [2, 1]);
+    const mapa = (await med("GET", `/injetaveis?patientId=${pid}`)).json.mapas[0];
+    assert.deepEqual(mapa.pontos.map((p) => [p.previsto, p.tipo, p.dose, p.unidade]), [["Harmonização Full Face Teste", "preenchedor", 1, "mL"], ["Botox Testa Teste", "toxina", 8, "U"]]);
   });
 
   await test("LGPD: a exportação leva tudo e apagar limpa só quem nunca foi atendido", async () => {

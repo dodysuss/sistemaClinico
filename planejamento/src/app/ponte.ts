@@ -1,6 +1,6 @@
 import type { EntornoEstetica } from './figuras/estetica/entorno';
 import { desembalar, embalar } from './figuras/estetica/busto/embalar';
-import { leerPlan, type Plan } from './figuras/estetica/plan';
+import { leerPlan, registrarServicios, type Plan, type Servicio } from './figuras/estetica/plan';
 
 /**
  * A ligação com a ficha do paciente (src/components/ficha/Planejamento3D.tsx, no sistema). A ferramenta abre dentro dela,
@@ -12,6 +12,8 @@ export interface Ponte {
   profissional: string;
   plano: unknown;
   temRosto: boolean;
+  /** os serviços da clínica, que também são opções de marcação */
+  servicos: Servicio[];
   salvarPlano(p: Plan): void;
   lerRosto(): Promise<ArrayBuffer>;
   salvarRosto(b: Uint8Array): Promise<void>;
@@ -26,7 +28,10 @@ export function lerPonte(): Ponte | null {
   }
 }
 
-export const entornoDaFicha = (p: Ponte): EntornoEstetica => ({
+export const entornoDaFicha = (p: Ponte): EntornoEstetica => {
+  // antes de ler o planejamento: as marcações deles só valem com os serviços já conhecidos
+  registrarServicios(p.servicos ?? []);
+  return {
   relieve: '',
   fotos: '',
   privacidad:
@@ -38,4 +43,5 @@ export const entornoDaFicha = (p: Ponte): EntornoEstetica => ({
     await p.salvarRosto(await embalar(b));
   },
   borrar: () => p.apagarRosto(),
-});
+  };
+};

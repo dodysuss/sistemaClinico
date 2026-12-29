@@ -1,4 +1,4 @@
-import { A4, Pdf, partir } from './pdf';
+import { A4, Pdf, medir, partir } from './pdf';
 import { PRODUCTO, cantidadTexto, numeros, totales, type MarcaPlan, type Plan } from './plan';
 import type { ZonaId } from './zonas-ids';
 
@@ -27,6 +27,14 @@ const fechaTexto = (f: string): string => {
   return a && m && d ? `${d}/${m}/${a}` : f;
 };
 /** «vial» → «viales», «jeringa» → «jeringas», «vial reconstituido» → «viales reconstituidos» */
+/** o nome cortado para não invadir a coluna do lado (os serviços da clínica podem ter nome comprido) */
+export function recortar(s: string, tam: number, ancho: number, negrita = false): string {
+  if (medir(s, tam, negrita) <= ancho) return s;
+  let t = s;
+  while (t && medir(`${t}...`, tam, negrita) > ancho) t = t.slice(0, -1);
+  return `${t.trimEnd()}...`;
+}
+
 export const plural = (s: string, n: number): string =>
   n === 1 ? s : s.split(' ').map((w) => (/[aeiouáéíóú]$/i.test(w) ? `${w}s` : `${w}es`)).join(' ');
 
@@ -96,7 +104,7 @@ export function informe(
   let y = y0 + grande + 28;
 
   // —— lo que suma cada producto ——
-  pdf.texto(M, y, 'Produtos', { tam: 12, negrita: true });
+  pdf.texto(M, y, 'Procedimentos e produtos', { tam: 12, negrita: true });
   y += 8;
   if (!tot.length) {
     y += 14;
@@ -105,7 +113,7 @@ export function informe(
   for (const t of tot) {
     y += 18;
     pdf.circulo(M + 4, y - 3.5, 4, { relleno: t.producto.color });
-    pdf.texto(M + 14, y, t.producto.nombre, { tam: 10, negrita: true });
+    pdf.texto(M + 14, y, recortar(t.producto.nombre, 10, 180, true), { tam: 10, negrita: true });
     const partes: string[] = [];
     const suyas = plan.marcas.filter((m) => m.producto === t.producto.id);
     const cuenta = (tipo: MarcaPlan['tipo']): number =>
@@ -135,7 +143,7 @@ export function informe(
     pdf.rect(M, y - 11, DER - M, 16, { relleno: '#f1efeb' });
     const e = { tam: 8.5, negrita: true, color: SUAVE };
     pdf.texto(cols.n + 4, y, 'Nº', e);
-    pdf.texto(cols.prod, y, 'Produto', e);
+    pdf.texto(cols.prod, y, 'Procedimento', e);
     pdf.texto(cols.zona, y, 'Região', e);
     pdf.texto(cols.tipo, y, 'Marcação', e);
     pdf.texto(cols.cant - 4, y, 'Quantidade', { ...e, alinear: 'der' });
@@ -153,7 +161,7 @@ export function informe(
     const pr = PRODUCTO[m.producto];
     pdf.circulo(cols.n + 9, y - 3.5, 7.5, { relleno: '#ffffff', borde: pr.color, grosor: 1.4 });
     pdf.texto(cols.n + 9, y, String(nums.get(m.id)), { tam: 7.5, negrita: true, alinear: 'centro' });
-    pdf.texto(cols.prod, y, pr.nombre, { tam: 9.5 });
+    pdf.texto(cols.prod, y, recortar(pr.nombre, 9.5, 154), { tam: 9.5 });
     pdf.texto(cols.zona, y, m.zona ? nombreZona(m.zona) : '—', { tam: 9.5 });
     pdf.texto(cols.tipo, y, tipoTexto(m), { tam: 9.5, color: SUAVE });
     pdf.texto(cols.cant - 4, y, cantidadMarca(m), { tam: 9.5, alinear: 'der' });
