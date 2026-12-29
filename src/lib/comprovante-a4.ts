@@ -42,7 +42,7 @@ export function buildComprovanteHtml(c: AssinaturaComprovante): string {
   <figure><img src="${e(c.signatureImage)}" alt="Assinatura"><figcaption>Assinatura</figcaption></figure>
   <figure><img src="${e(c.selfieImage)}" alt="Selfie"><figcaption>Selfie</figcaption></figure>
 </div>
-${c.text ? `<h2>Texto assinado</h2><div class="texto">${e(c.text)}</div>` : ""}
+${c.text ? `<h2>Texto assinado</h2><div class="texto">${e(c.text).replace(/\*\*([\s\S]+?)\*\*/g, "<strong>$1</strong>")}</div>` : ""}
 <p class="rodape">Assinatura eletrônica com registro de provas (Lei 14.063/2020 e MP 2.200-2/2001, art. 10, § 2º). Não usa certificado ICP-Brasil.</p>
 </body></html>`;
 }

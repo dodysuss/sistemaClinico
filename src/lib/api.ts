@@ -1053,7 +1053,7 @@ export interface ContratoPadrao {
 
 export interface ContractDetail extends Contract {
   clausulas: Clausula[];
-  patient: { id: string; name: string; cpf: string; phone: string; email: string } | null;
+  patient: { id: string; name: string; cpf: string; phone: string; email: string; birthDate?: string; address?: string } | null;
   schedule: { id: string; description: string; amountCents: number; dueDate: string; status: string; paidAt: string | null }[];
   production: ContractProduction | null;
 }
@@ -1065,6 +1065,10 @@ export interface ContractClinic {
   state: string;
   phone: string;
   email: string;
+  cnpj?: string;
+  razaoSocial?: string;
+  responsavel?: string;
+  responsavelRegistro?: string;
 }
 
 export interface ContractPayer {
@@ -2959,7 +2963,7 @@ export const api = {
     assinar: (
       token: string,
       chave: string,
-      body: { nome: string; cpf: string; relacao: "paciente" | "responsavel"; assinatura: string; selfie: string; aceiteDocumento: boolean; aceiteSelfie: boolean; respostas?: Record<string, unknown> },
+      body: { nome: string; cpf: string; relacao: "paciente" | "responsavel"; assinatura: string; selfie: string; aceiteDocumento: boolean; aceiteSelfie: boolean; respostas?: Record<string, unknown>; escolhas?: number[] },
     ) =>
       request<{ ok: boolean; signedAt: string; codigo: string }>(`/api/public/assinar/${encodeURIComponent(token)}/assinar`, {
         method: "POST",

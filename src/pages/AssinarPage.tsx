@@ -6,6 +6,7 @@ import { FichaPerguntas, FichaRespostas, problemaNaFicha } from "../components/F
 import { problemaNosTermos, TermosPerguntas, TermosRespostas } from "../components/TermosCelular";
 import { api, ApiError, type AssinarInfo, type CampoModelo, type TermoDoLink } from "../lib/api";
 import "../styles/estetica.css";
+import { quantasEscolhas, TextoDoDocumento } from "../components/TextoDoDocumento";
 import "../styles/assinar.css";
 
 type Doc = { title: string; kind: "pdf" | "texto" | "ficha" | "termos"; text: string; campos?: CampoModelo[]; termos?: TermoDoLink[] };
@@ -261,6 +262,7 @@ export const AssinarPage: React.FC<{ token: string }> = ({ token }) => {
   const [pdf, setPdf] = useState<Blob | null>(null);
   // Fica na memória da página, e só nela: se a confirmação vencer no meio, as respostas continuam aqui.
   const [respostas, setRespostas] = useState<Record<string, unknown>>({});
+  const [escolhas, setEscolhas] = useState<number[]>([]);
   const [leu, setLeu] = useState(false);
 
   const [passo, setPasso] = useState<Passo>("ler");
@@ -326,7 +328,7 @@ export const AssinarPage: React.FC<{ token: string }> = ({ token }) => {
     setMsg("");
     try {
       const r = await api.assinar.assinar(token, chave, {
-        nome, cpf, relacao, assinatura: semPrefixo(assinatura), selfie: semPrefixo(selfie), aceiteDocumento: aceiteDoc, aceiteSelfie, respostas: responde ? respostas : undefined,
+        nome, cpf, relacao, assinatura: semPrefixo(assinatura), selfie: semPrefixo(selfie), aceiteDocumento: aceiteDoc, aceiteSelfie, respostas: responde ? respostas : undefined, escolhas: doc?.kind === "texto" ? escolhas : undefined,
       });
       setFim({ tipo: "assinado", codigo: r.codigo });
       window.scrollTo({ top: 0 });
@@ -456,11 +458,17 @@ export const AssinarPage: React.FC<{ token: string }> = ({ token }) => {
         {passo === "ler" && !responde && (
           <>
             <h1 className="cl-pt-sec-title">{doc.title}</h1>
-            <div className="as-doc">{doc.kind === "texto" ? <p className="as-texto">{doc.text}</p> : pdf && <PdfVisor dados={pdf} onPronto={pdfPronto} />}</div>
+            <div className="as-doc">{doc.kind === "texto" ? <TextoDoDocumento texto={doc.text} escolhas={escolhas} onEscolher={(n, v) => setEscolhas((l) => { const r = [...l]; r[n] = v; return r; })} /> : pdf && <PdfVisor dados={pdf} onPronto={pdfPronto} />}</div>
             <button type="button" className="cl-sec" onClick={baixar}>
               <Download size={17} /> <span>Baixar o documento</span>
             </button>
-            <button type="button" className="cl-cta" disabled={!leu} onClick={() => irPara("assinar")}>
+            <button type="button" className="cl-cta" disabled={!leu} onClick={() => {
+              const total = doc.kind === "texto" ? quantasEscolhas(doc.text) : 0;
+              const falta = Array.from({ length: total }, (_, n) => n).find((n) => escolhas[n] === undefined);
+              if (falta === undefined) return irPara("assinar");
+              setMsg("Falta marcar a sua escolha no documento.");
+              document.getElementById(`as-escolha-${falta}`)?.scrollIntoView({ block: "center" });
+            }}>
               <span>Li, quero assinar</span> <ArrowRight size={18} />
             </button>
           </>

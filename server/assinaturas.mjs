@@ -18,6 +18,7 @@
 import crypto from "node:crypto";
 import express from "express";
 import { createActiveClinicMiddleware, createRequireAuth, hasClinicalAccess } from "./auth.mjs";
+import { marcarEscolhas } from "./contrato-texto.mjs";
 import { makeId, safeJsonParse } from "./db.mjs";
 import { validCpf } from "./documentos-br.mjs";
 import { camposDoPaciente, guardarFichaDoPaciente, limparRespostas, textoDaFicha } from "./modelos.mjs";
@@ -434,6 +435,10 @@ export function createAssinaturas(db, { dir, wa, team }) {
       ({ termos } = JSON.parse(doc.toString("utf8")));
       respostas = limparDecisoes(termos, b.respostas);
       final = Buffer.from(textoDosTermos(termos, respostas), "utf8");
+    } else if (r.doc_kind === "texto") {
+      const cru = doc.toString("utf8");
+      const marcado = marcarEscolhas(cru, b.escolhas);
+      if (marcado !== cru) final = Buffer.from(marcado, "utf8");
     }
 
     const f = {

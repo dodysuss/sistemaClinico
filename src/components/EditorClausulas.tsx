@@ -3,7 +3,7 @@ import { ArrowDown, ArrowUp, ChevronDown, Loader2, Plus, RotateCcw, Save, Trash2
 import type { Clausula } from "../lib/api";
 import { erroTexto } from "../lib/estetica";
 
-const QUADROS = [["servicos", "Quadro dos serviços"], ["pagamentos", "Quadro dos pagamentos"]] as const;
+const QUADROS = [["servicos", "Quadro dos serviços"], ["pagamentos", "Quadro dos pagamentos"], ["riscos", "Riscos dos procedimentos"]] as const;
 const DADOS = [["contrato", "Nome do contrato"], ["paciente", "Paciente"], ["clinica", "Clínica"], ["total", "Valor total"], ["vigencia", "Vigência"], ["pagamento", "Como paga"], ["sessoes", "Total de sessões"]] as const;
 const CONVENIO = [["servicos", "Tabela de preços"], ["contrato", "Nome do contrato"], ["clinica", "Clínica"], ["vigencia", "Vigência"], ["teto", "Teto do mês"], ["dia", "Dia do pagamento"]] as const;
 /** Campos que dá para pôr no texto: só os quadros (contrato pronto) ou também os dados que mudam. */

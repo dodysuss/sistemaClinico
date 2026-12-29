@@ -8,6 +8,8 @@
 .as-passos li.is-agora { color: var(--tinta-1); }
 .as-doc { max-height: 62vh; overflow: auto; padding: 16px; border-radius: 12px; background: #f7f0ed; -webkit-overflow-scrolling: touch; }
 .as-texto { margin: 0; padding: 18px; border-radius: 8px; background: #fff; color: #1d1614; font-size: 16px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.as-escolha { display: grid; gap: 8px; margin: 14px 0; white-space: normal; }
+.as-escolha button { justify-content: flex-start; text-align: left; }
 .as-pdf { display: grid; gap: 10px; }
 .as-pdf canvas { display: block; width: 100%; height: auto; background: #fff; }
 .as-espera { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 0; padding: 24px 8px; font-size: 14px; color: #625855; text-align: center; }

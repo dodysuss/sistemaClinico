@@ -2166,7 +2166,8 @@ try {
     const pid = await paciente("Clausula Teste");
     const novo = async () => (await rec("POST", "/contracts", { kind: "paciente", patientId: pid, title: "Contrato de texto", items: [{ name: "Item", qty: 1, unitCents: 10000 }] })).json.contract;
     const a = await novo();
-    assert.equal(a.clausulas.length, 7);
+    assert.equal(a.clausulas.length, 20);
+    for (const t of ["Consentimento", "Riscos", "Desistência", "Uso de Imagem"]) assert.ok(a.clausulas.some((c) => c.titulo.includes(t)), t);
     assert.ok(a.clausulas[0].texto.includes("{{servicos}}"));
     const minha = [{ titulo: "Do Teste", texto: "Primeiro.\n\nSegundo." }, a.clausulas[1]];
     const b = await rec("PUT", `/contracts/${a.id}`, { clausulas: minha });
@@ -2188,9 +2189,30 @@ try {
     assert.equal((await novo()).clausulas.length, 1);
     assert.equal((await rec("GET", `/contracts/${a.id}`)).json.contract.clausulas.length, 2, "o que já existe não muda");
     assert.equal((await dono("PUT", "/contracts/padrao", { clausulas: null })).json.proprio, false);
-    assert.equal((await novo()).clausulas.length, 7);
+    assert.equal((await novo()).clausulas.length, 20);
     await rec("POST", `/contracts/${a.id}/status`, { status: "cancelado" });
     assert.equal((await rec("PUT", `/contracts/${a.id}`, { clausulas: minha })).code, "CONTRACT_CLOSED");
+  });
+
+  await test("Documento com escolha: sem marcar não assina, e a resposta fica no texto assinado", async () => {
+    const pid = await paciente("Escolha Teste", { cpf: "39053344705" });
+    const env = await rec("POST", "/assinaturas", { patientId: pid, title: "Contrato com escolha", days: 3, text: "Texto do contrato.\n\n( ) Autorizo, sem rosto ( ) Autorizo ( ) Não autorizo\n\n( ) isto é texto comum" });
+    const token = env.json.link.split("/assinar/")[1];
+    const pub = async (acao, body, chave = "") => {
+      const r = await fetch(`${BASE}/api/public/assinar/${token}${acao}`, { method: "POST", headers: { "Content-Type": "application/json", "X-Assinatura-Chave": chave }, body: JSON.stringify(body) });
+      const json = await r.json();
+      return { status: r.status, json, code: json.code };
+    };
+    const ent = (await pub("/entrar", { cpf: "39053344705" })).json;
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(400, 7)]).toString("base64");
+    const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(1500, 7)]).toString("base64");
+    const ok = { nome: "Escolha Teste", cpf: "39053344705", relacao: "paciente", assinatura: png, selfie: jpg, aceiteDocumento: true, aceiteSelfie: true };
+    for (const escolhas of [undefined, [], [3], ["1"]]) assert.equal((await pub("/assinar", { ...ok, escolhas }, ent.chave)).code, "REQUIRED_FIELD");
+    const r = await pub("/assinar", { ...ok, escolhas: [2] }, ent.chave);
+    assert.equal(r.status, 201, JSON.stringify(r.json));
+    const comp = (await med("GET", `/assinaturas/${env.json.assinatura.id}/comprovante`)).json;
+    assert.equal(comp.integro, true);
+    assert.match(comp.text, /\( \) Autorizo, sem rosto \( \) Autorizo \(X\) Não autorizo\n\n\( \) isto é texto comum/);
   });
 
   await test("Site: partes, páginas, rascunho, fotos e conflito", async () => {

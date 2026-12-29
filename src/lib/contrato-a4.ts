@@ -5,8 +5,9 @@
  */
 import type { Clausula, ContractDetail } from "./api";
 import { escapeHtml, openHtmlPrintWindow } from "./a4-print";
+import { riscosDe } from "./riscos-procedimentos";
 
-type ClinicInfo = { name: string; address?: string; city?: string; state?: string; phone?: string; email?: string } | null;
+type ClinicInfo = { name: string; address?: string; city?: string; state?: string; phone?: string; email?: string; cnpj?: string; razaoSocial?: string; responsavel?: string; responsavelRegistro?: string } | null;
 
 const THEME = {
   font: "Georgia, 'Times New Roman', serif",
@@ -84,6 +85,7 @@ export function preencher(texto: string, c: ContractDetail, clinic: string): str
     teto: c.monthlyCapCents ? `, limitado ao teto mensal de ${money(c.monthlyCapCents)}` : "",
     tipo: (CLIENT_LABEL[c.clientType] || "Contratante").toLowerCase(),
     dia: String(c.billingDay),
+    riscos: riscosDe(c.items.map((i) => i.name)),
   };
   return texto.replace(/\{\{\s*(\w+)\s*\}\}/g, (m, k: string) => valores[k.toLowerCase()] ?? m);
 }
@@ -95,7 +97,7 @@ export function clausulasProntas(c: ContractDetail, clinic: string): Clausula[] 
 }
 
 function clausulasHtml(c: ContractDetail, clinic: string): string {
-  const paragrafo = (t: string) => (t.trim() ? `<p>${t.trim().split("\n").map(e).join("<br/>")}</p>` : "");
+  const paragrafo = (t: string) => (t.trim() ? `<p>${t.trim().split("\n").map(e).join("<br/>").replace(/\*\*([\s\S]+?)\*\*/g, "<strong>$1</strong>")}</p>` : "");
   return clausulasProntas(c, clinic)
     .map((x, n) => {
       const corpo = x.texto
@@ -116,7 +118,7 @@ export function buildContractHtml(c: ContractDetail, clinic: ClinicInfo): string
   const emitido = new Date().toLocaleDateString("pt-BR");
 
   const contratanteTxt = isPatient
-    ? `<strong>CONTRATANTE:</strong> ${e(contratante)}${c.patient?.cpf ? `, inscrito(a) no CPF sob o nº ${e(c.patient.cpf)}` : ""}${c.patient?.phone ? `, telefone ${e(c.patient.phone)}` : ""}${c.patient?.email ? `, e-mail ${e(c.patient.email)}` : ""}.`
+    ? `<strong>CONTRATANTE:</strong> ${e(contratante)}${c.patient?.cpf ? `, inscrito(a) no CPF sob o nº ${e(c.patient.cpf)}` : ""}${/^\d{4}-\d{2}-\d{2}/.test(c.patient?.birthDate || "") ? `, nascido(a) em ${dateBr(c.patient?.birthDate)}` : ""}${c.patient?.address ? `, com endereço em ${e(c.patient.address)}` : ""}${c.patient?.phone ? `, telefone ${e(c.patient.phone)}` : ""}${c.patient?.email ? `, e-mail ${e(c.patient.email)}` : ""}.`
     : `<strong>CONTRATANTE:</strong> ${e(contratante)} (${e(CLIENT_LABEL[c.clientType] || "")})${c.clientDoc ? `, inscrito(a) no CNPJ/CPF sob o nº ${e(c.clientDoc)}` : ""}${c.clientContact ? `, neste ato representado(a) por ${e(c.clientContact)}` : ""}${c.clientEmail ? `, e-mail ${e(c.clientEmail)}` : ""}${c.clientPhone ? `, telefone ${e(c.clientPhone)}` : ""}.`;
 
   return `<!doctype html>
@@ -171,7 +173,7 @@ export function buildContractHtml(c: ContractDetail, clinic: ClinicInfo): string
   <div class="sheet">
     <div class="head"><strong>${e(clinicName)}</strong><span>INSTRUMENTO PARTICULAR DE CONTRATO · ${e(c.number)}</span></div>
     <div class="a4-banner">
-      <div class="a4-banner-sub">Instrumento particular de prestação de serviços de saúde</div>
+      <div class="a4-banner-sub">${isPatient ? "Contrato de prestação de serviços e termo de consentimento" : "Instrumento particular de prestação de serviços de saúde"}</div>
       <div class="a4-banner-title">${e(c.title)}</div>
     </div>
     <div class="a4-meta-grid">
@@ -180,7 +182,7 @@ export function buildContractHtml(c: ContractDetail, clinic: ClinicInfo): string
       <div class="a4-meta-card"><span>${isPatient ? "Valor acordado" : "Valor"}</span><strong>${e(valor)}</strong></div>
     </div>
     <div class="a4-callout">
-      <p><strong>CONTRATADA:</strong> ${e(clinicName)}${clinicAddr ? `, com sede em ${e(clinicAddr)}` : ""}${clinic?.phone ? `, telefone ${e(clinic.phone)}` : ""}${clinic?.email ? `, e-mail ${e(clinic.email)}` : ""}.</p>
+      <p><strong>CONTRATADA:</strong> ${e(clinic?.razaoSocial || clinicName)}${clinic?.razaoSocial && clinic.razaoSocial !== clinicName ? ` (${e(clinicName)})` : ""}${clinic?.cnpj ? `, CNPJ nº ${e(clinic.cnpj)}` : ""}${clinicAddr ? `, com sede em ${e(clinicAddr)}` : ""}${clinic?.phone ? `, telefone ${e(clinic.phone)}` : ""}${clinic?.email ? `, e-mail ${e(clinic.email)}` : ""}${clinic?.responsavel ? `, responsável técnico(a) ${e(clinic.responsavel)}${clinic.responsavelRegistro ? `, ${e(clinic.responsavelRegistro)}` : ""}` : ""}.</p>
       <p>${contratanteTxt}</p>
     </div>
     <p>As partes acima qualificadas têm, entre si, justo e contratado o presente instrumento, que se regerá pelas cláusulas a seguir.</p>
@@ -189,6 +191,14 @@ export function buildContractHtml(c: ContractDetail, clinic: ClinicInfo): string
     <div class="sign">
       <div><strong>${e(clinicName)}</strong><span>CONTRATADA</span></div>
       <div><strong>${e(contratante)}</strong><span>CONTRATANTE · Data: ____/____/______</span></div>
+    </div>
+    ${isPatient ? `<div class="sign">
+      <div><strong>Responsável legal, se houver</strong><span>Nome e CPF: ______________________________</span></div>
+      <div><strong>Profissional que explicou o procedimento</strong><span>Nome e registro: _________________________</span></div>
+    </div>` : ""}
+    <div class="sign">
+      <div><strong>Testemunha 1</strong><span>Nome e CPF: ______________________________</span></div>
+      <div><strong>Testemunha 2</strong><span>Nome e CPF: ______________________________</span></div>
     </div>
     <div class="foot"><span>${e(clinicName)} · Contrato de Prestação de Serviços</span><span>Ref.: ${e(c.number)} · Emitido em ${emitido}</span></div>
   </div>
@@ -205,7 +215,10 @@ export function textoDoContrato(c: ContractDetail, clinic: ClinicInfo): string {
   const doc = new DOMParser().parseFromString(buildContractHtml(c, clinic), "text/html");
   // A assinatura e a data do papel dão lugar à assinatura pelo celular.
   doc.querySelectorAll(".head, .foot, .sign, .place, .a4-meta-grid").forEach((el) => el.remove());
-  const limpo = (el: Element) => (el.textContent || "").replace(/\s+/g, " ").trim();
+  // O destaque vai marcado com ** e a página de assinatura mostra em negrito.
+  doc.querySelectorAll("p strong").forEach((el) => { el.textContent = `**${el.textContent}**`; });
+  doc.querySelectorAll("p br").forEach((el) => el.replaceWith("\n"));
+  const limpo = (el: Element) => (el.textContent || "").replace(/[^\S\n]+/g, " ").replace(/ ?\n ?/g, "\n").trim();
   const blocos: string[] = [];
   doc.querySelectorAll(".a4-banner-title, h3, p, table").forEach((el) => {
     if (el.tagName !== "TABLE") return void blocos.push(el.tagName === "H3" ? limpo(el).toUpperCase() : limpo(el));

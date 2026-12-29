@@ -436,8 +436,12 @@ function formatContract(db, c, { month, detail = false } = {}) {
     expired: Boolean(c.ends_on && c.ends_on < today() && c.status === "ativo"),
   };
   if (detail) {
+    const enderecoDe = (p) => {
+      const a = safeJsonParse(p.address_json, {}) || {};
+      return [[a.street, a.number].filter(Boolean).join(", "), a.neighborhood, [a.city, a.state].filter(Boolean).join("/")].filter(Boolean).join(", ");
+    };
     out.clausulas = clausulasDe(c);
-    out.patient = patient ? { id: patient.id, name: patient.name, cpf: patient.cpf, phone: patient.phone, email: patient.email } : null;
+    out.patient = patient ? { id: patient.id, name: patient.name, cpf: patient.cpf, phone: patient.phone, email: patient.email, birthDate: patient.birth_date || "", address: enderecoDe(patient) } : null;
     out.schedule = installments.map((t) => ({ id: t.id, description: t.description, amountCents: t.amount_cents, dueDate: t.due_date, status: t.status, paidAt: t.paid_at }));
     out.production = production(db, c, month || today().slice(0, 7));
   } else if (c.kind === "convenio") {
@@ -720,7 +724,7 @@ export function createGestaoRouter(db) {
     "/contracts/:id",
     handle((req, res) => {
       const c = getContract(req);
-      const clinic = db.prepare("SELECT name, address, city, state, phone, email FROM clinics WHERE id = ?").get(req.clinic.id);
+      const clinic = db.prepare("SELECT name, address, city, state, phone, email, cnpj, razao_social AS razaoSocial, responsavel_nome AS responsavel, responsavel_registro AS responsavelRegistro FROM clinics WHERE id = ?").get(req.clinic.id);
       return res.json({ contract: formatContract(db, c, { month: validMonth(req.query.month), detail: true }), clinic });
     }),
   );
