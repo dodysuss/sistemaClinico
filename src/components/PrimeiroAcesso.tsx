@@ -412,7 +412,7 @@ export const PrimeiroAcesso: React.FC<{
       case "pronto":
         return (
           <div className="pa-arte" aria-hidden="true">
-            <img className="pa-mascote" src="/pulsinho.png" alt="" draggable={false} />
+            <img className="pa-mascote" src="/simbolo.svg" alt="" draggable={false} />
             <span className="nv-tag is-a">
               <Check size={13} /> {totalProf} na equipe
             </span>

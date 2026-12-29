@@ -31,6 +31,6 @@ export const ArteCapa: React.FC = () => (
     <span className="nv-tag is-c">
       <Sparkles size={13} /> Vouchers
     </span>
-    <img className="nv-mascote" src="/pulsinho.png" alt="" draggable={false} />
+    <img className="nv-mascote" src="/simbolo.svg" alt="" draggable={false} />
   </div>
 );

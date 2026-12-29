@@ -26,7 +26,7 @@ const Abertura: React.FC = () => (
     <span className="nt-onda is-1" />
     <span className="nt-onda is-2" />
     <span className="nt-onda is-3" />
-    <img className="nt-pulsinho" src="/pulsinho.png" alt="" draggable={false} />
+    <img className="nt-pulsinho" src="/simbolo.svg" alt="" draggable={false} />
   </div>
 );
 
@@ -55,7 +55,7 @@ const Final: React.FC<{ vistos: Array<{ arte: NovidadeArte; titulo: string }> }>
     {Array.from({ length: 16 }).map((_, i) => (
       <span key={i} className={`nt-confete c-${i % 4}`} style={{ left: `${6 + ((i * 37) % 88)}%`, animationDelay: `${(i % 8) * 90}ms` }} />
     ))}
-    <img className="nt-pulsinho is-final" src="/pulsinho.png" alt="" draggable={false} />
+    <img className="nt-pulsinho is-final" src="/simbolo.svg" alt="" draggable={false} />
     <ul className="nt-resumo">
       {vistos.map((v, i) => (
         <li key={v.arte} style={{ animationDelay: `${350 + i * 80}ms` }}>

@@ -13,7 +13,7 @@
 
 <div align="center">
 
-<img src=".github/readme/pulsinho.png" width="112" alt="Pulsinho, o mascote do sistema" />
+<img src=".github/readme/simbolo.png" width="112" alt="Símbolo do sistema" />
 
 # Sistema de Atendimento em Estética
 
@@ -73,6 +73,7 @@ Quer só dar uma olhada antes? Rode `npm run demo` no lugar de `npm start`, abra
 
 ## Atualizações
 
+- **29/12/2026 · Símbolo novo.** A meia-lua da logo da clínica entra no lugar do coração azul: menu, entrada, páginas do paciente, aba do navegador e ícone do celular.
 - **29/12/2026 · Nome novo.** O sistema agora se chama **Sistema de Atendimento em Estética** no painel, na entrada, no aplicativo do celular e nos textos legais. Os nomes técnicos (`PULSO_…`, `X-Pulso-…`) continuam iguais, para não quebrar instalações e integrações.
 - **29/12/2026 · Anamnese pelo celular.** Em Fichas > Paciente responde (ou em Contratos e termos), a anamnese vai por link no WhatsApp: o paciente confirma quem é, responde, assina e tira a selfie. As respostas entram na aba Fichas, com alertas, autor e comprovante. Perguntas marcadas como **Só a equipe responde** não vão no link. A recepção envia, mas não lê as respostas. O link só abre fora da clínica com `PULSO_PUBLIC_URL`.
 - **29/12/2026 · Fichas.** Além da anamnese, a ficha do paciente tem **avaliação** (com o número da vez anterior ao lado) e **evolução** (começa sempre em branco), com modelos prontos. Em Modelos e fichas, **perguntas prontas** por assunto entram com um toque, e cada modelo mostra quantas fichas já saíram dele. **Contrato com a venda:** itens, valor, desconto, pagamento, data e validade vêm da venda do caixa ou do plano escolhido na hora de enviar. Só a recepção e a gestão puxam valores.
