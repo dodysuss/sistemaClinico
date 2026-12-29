@@ -15,6 +15,7 @@ import {
   MessageCircle,
   Paperclip,
   Plus,
+  ShoppingBag,
   Layers,
   Printer,
   Save,
@@ -33,6 +34,9 @@ import {
   formatDateBr,
   type AdminContextResponse,
 } from "../lib/api";
+import { EscolherEtiquetas } from "./Cadastros";
+import { HistoricoComercial } from "./HistoricoComercial";
+import { navigate } from "../lib/router";
 import { ComoConheceu } from "./ComoConheceu";
 import { ExamesPanel } from "./ExamesPanel";
 import { AnexosPanel } from "./AnexosPanel";
@@ -147,6 +151,7 @@ interface PatientDetailPayload {
     token: string;
     title: string;
     status: string;
+    saleId?: string | null;
     totalCents: number;
     createdAt: string;
     publicUrl?: string;
@@ -1086,8 +1091,8 @@ export const PatientDrawer360: React.FC<{
                       <ComoConheceu patientId={patientId} />
                       <div>
                         <label className="field-label" htmlFor="p360-etiquetas">Etiquetas</label>
-                        <input id="p360-etiquetas" className="input" placeholder="Ex.: VIP, noiva 2027" value={form.tags} onChange={(e) => setForm({ ...form, tags: e.target.value })} />
-                        <span className="field-hint">Separe por vírgula. Dá para filtrar a lista por elas.</span>
+                        <EscolherEtiquetas id="p360-etiquetas" valor={form.tags} onChange={(tags) => setForm((f) => ({ ...f, tags }))} />
+                        <span className="field-hint">Toque para pôr ou tirar e salve o cadastro. A recepção vê: não use para informação de saúde.</span>
                       </div>
                       <div>
                         <label className="field-label">Nome da mãe</label>
@@ -2016,7 +2021,10 @@ export const PatientDrawer360: React.FC<{
                                 </div>
                               </div>
                               <div className="p360-inline-actions">
-                                <span className="badge badge-neutral">{STATUS_ORCAMENTO[pr.status] || pr.status}</span>
+                                <span className={`badge ${pr.saleId ? "badge-ok" : "badge-neutral"}`}>{pr.saleId ? "Virou venda" : STATUS_ORCAMENTO[pr.status] || pr.status}</span>
+                                {canMoney && !pr.saleId && pr.status !== "declined" && (
+                                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => navigate(`/admin/caixa/orcamento-${pr.id}`)}><ShoppingBag size={13} /> Transformar em venda</button>
+                                )}
                                 <button
                                   type="button"
                                   className="btn btn-secondary btn-sm"
@@ -2036,6 +2044,7 @@ export const PatientDrawer360: React.FC<{
 
                 {tab === "financeiro" && canMoney && (
                   <div className="p360-section">
+                    {patient?.id && <HistoricoComercial patientId={patient.id} />}
                     <h3 className="p360-section-title">
                       Pagamentos e cobranças ({data?.transactions?.length || 0})
                     </h3>

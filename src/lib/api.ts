@@ -1595,6 +1595,68 @@ export interface FormaDaConta {
 }
 /* ---------- Contas a pagar e a receber ---------- */
 export type TipoLancamento = "income" | "expense";
+/** Relatório pronto: a coluna diz o tipo do valor e a tela, a planilha e a impressão formatam a partir dele. */
+export type TipoValor = "texto" | "numero" | "reais" | "data" | "pct" | "varia";
+export type ValorRel = string | number | null;
+export interface TabelaRel {
+  id: string;
+  titulo: string;
+  colunas: Array<{ n: string; t: TipoValor }>;
+  linhas: Array<{ c: ValorRel[]; paciente?: string; acoes?: string[]; orcamento?: string; nivel?: number; forte?: boolean }>;
+  total?: ValorRel[];
+  vazio: string;
+  nota?: string;
+}
+export interface Relatorio {
+  cartoes: Array<{ id: string; rotulo: string; valor: number; tipo: TipoValor; sub: string }>;
+  grafico?: { titulo: string; tipo: TipoValor; deitado?: boolean; itens: Array<{ rotulo: string; valor: number }> };
+  tabelas: TabelaRel[];
+  nota?: string;
+}
+export type NumerosPainel = Record<"agendados" | "atendidos" | "faltas" | "cancelados" | "novos" | "vendas" | "vendido" | "ticket" | "recebido" | "taxas" | "despesas" | "resultado", number>;
+export interface ItemPainel { chave: string; nome: string; n: number; valor: number }
+export interface PainelGestao {
+  periodo: { de: string; ate: string };
+  periodoAntes: { de: string; ate: string };
+  periodoAno: { de: string; ate: string };
+  atual: NumerosPainel;
+  antes: NumerosPainel;
+  ano: NumerosPainel;
+  aberto: { receber: number; pagar: number; receberVencido: number; pagarVencido: number };
+  dias: Array<{ dia: string; agendados: number; vendido: number; recebido: number; despesas: number }>;
+  servicos: ItemPainel[];
+  itens: ItemPainel[];
+  profissionais: ItemPainel[];
+  despesas: ItemPainel[];
+  formas: ItemPainel[];
+  meses: Array<{ mes: string; rotulo: string; receitas: number; despesas: number }>;
+}
+export interface HistoricoComercial {
+  compras: number;
+  totalCents: number;
+  recebidoCents: number;
+  abertoCents: number;
+  ticketCents: number;
+  primeira: string | null;
+  ultima: string | null;
+  itens: Array<{ name: string; qty: number; cents: number }>;
+  vendas: Array<{ id: string; dia: string; onde: string; texto: string; totalCents: number; abertoCents: number; situacao: string }>;
+}
+/** Listas da clínica: categorias de serviço e produto, marcas e etiquetas de paciente. */
+export type TipoLista = "categoria" | "marca" | "etiqueta";
+export interface ItemLista { id: string; name: string; parentId: string | null; mae: string; cor: string; active: boolean; usos: number }
+export interface OrcamentoParaVender {
+  id: string;
+  title: string;
+  patientId: string;
+  paciente: string;
+  brutoCents: number;
+  descontoCents: number;
+  totalCents: number;
+  jaPagoCents: number;
+  itens: Array<{ name: string; qty: number; preco: number }>;
+}
+
 export interface CategoriaFinanceira {
   id: string;
   type: TipoLancamento;
@@ -2898,6 +2960,8 @@ export const api = {
     desfazer: (id: string) => request<CaixaEstado>(`/api/admin/caixa/movimentos/${encodeURIComponent(id)}/desfazer`, { method: "POST", body: {} }),
     catalogo: () => request<CaixaCatalogo>("/api/admin/caixa/catalogo"),
     vender: (body: VendaInput) => request<CaixaEstado & { venda: { id: string; faltaCents: number } }>("/api/admin/caixa/vendas", { method: "POST", body }),
+    orcamento: (id: string) => request<OrcamentoParaVender>(`/api/admin/caixa/orcamentos/${encodeURIComponent(id)}`),
+    venderOrcamento: (id: string, body: { pagamentos: PagamentoInput[]; emAberto: boolean; vence?: string; campos: Record<string, string> }) => request<CaixaEstado & { venda: { id: string; faltaCents: number } }>(`/api/admin/caixa/orcamentos/${encodeURIComponent(id)}/vender`, { method: "POST", body }),
     atendimentos: (patientId: string) => request<{ atendimentos: AtendimentoAReceber[] }>("/api/admin/caixa/atendimentos", { query: { patientId } }),
     vendas: (query: { de: string; ate: string } | { abertas: string }) => request<{ vendas: VendaResumo[] }>("/api/admin/caixa/vendas", { query }),
     venda: (id: string) => request<{ venda: VendaDetalhe }>(`/api/admin/caixa/vendas/${encodeURIComponent(id)}`),
@@ -2911,6 +2975,18 @@ export const api = {
   },
 
   /* ---------- COMO CONHECEU ---------- */
+  relatorios: {
+    ver: (nome: string, query: Record<string, string>) => request<Relatorio>(`/api/admin/relatorios/${nome}`, { query }),
+    opcoes: () => request<{ profissionais: Array<{ id: string; name: string }>; servicos: Array<{ id: string; name: string }> }>("/api/admin/relatorios/opcoes"),
+    painel: (query: { de: string; ate: string }) => request<PainelGestao>("/api/admin/relatorios/painel", { query }),
+    paciente: (id: string) => request<HistoricoComercial>(`/api/admin/relatorios/paciente/${encodeURIComponent(id)}`),
+  },
+  cadastros: {
+    listar: (tipo: TipoLista) => request<{ itens: ItemLista[] }>(`/api/admin/cadastros/${tipo}`),
+    criar: (tipo: TipoLista, body: { name: string; parentId?: string; cor?: string }) => request<{ itens: ItemLista[] }>(`/api/admin/cadastros/${tipo}`, { method: "POST", body }),
+    salvar: (tipo: TipoLista, id: string, body: { name?: string; parentId?: string | null; cor?: string; active?: boolean }) => request<{ itens: ItemLista[] }>(`/api/admin/cadastros/${tipo}/${encodeURIComponent(id)}`, { method: "PATCH", body }),
+    apagar: (tipo: TipoLista, id: string) => request<{ itens: ItemLista[] }>(`/api/admin/cadastros/${tipo}/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  },
   origens: {
     listar: () => request<{ opcoes: OpcaoOrigem[] }>("/api/admin/origens"),
     salvar: (body: { id?: string; name: string; campanha: string }) => request<{ opcoes: OpcaoOrigem[] }>(`/api/admin/origens${body.id ? `/${encodeURIComponent(body.id)}` : ""}`, { method: body.id ? "PUT" : "POST", body }),
@@ -3041,6 +3117,7 @@ export interface EstoqueProduto {
   id: string;
   name: string;
   brand: string;
+  categoria: string;
   tipo: PontoTipo | "";
   unit: PontoUnidade;
   packName: string;
@@ -3055,7 +3132,7 @@ export interface EstoqueProduto {
   lotes: EstoqueLote[];
   valorCents?: number;
 }
-export type EstoqueProdutoInput = Pick<EstoqueProduto, "name" | "brand" | "tipo" | "unit" | "packName" | "active" | "precoVenda" | "codigo"> & { packSize: string; minimo: string };
+export type EstoqueProdutoInput = Pick<EstoqueProduto, "name" | "brand" | "categoria" | "tipo" | "unit" | "packName" | "active" | "precoVenda" | "codigo"> & { packSize: string; minimo: string };
 export interface EstoqueFornecedor {
   id: string;
   name: string;

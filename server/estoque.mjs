@@ -125,7 +125,7 @@ export function situacaoValidade(validade, hoje = getSaoPauloTodayDateStr()) {
   return ultimoDia <= addDaysToDateStr(hoje, DIAS_VENCENDO) ? "vencendo" : "ok";
 }
 
-const SQL_LOTES = `
+export const SQL_LOTES = `
   SELECT l.*, s.name AS supplier_name, p.name AS product_name, p.brand, p.tipo, p.unit, p.active AS product_active,
          COALESCE((SELECT SUM(m.qty_milli) FROM stock_moves m WHERE m.lot_id = l.id AND m.undone_at IS NULL), 0) AS saldo
   FROM stock_lots l
@@ -291,6 +291,7 @@ export function createEstoqueRouter(db) {
         id: p.id,
         name: p.name,
         brand: p.brand,
+        categoria: p.category,
         tipo: p.tipo,
         unit: p.unit,
         packName: p.pack_name,
@@ -376,20 +377,21 @@ export function createEstoqueRouter(db) {
     if (venda && (tipo || unit !== "un")) throw falha(400, "Só dá para vender produto contado por item (un) e que não é injetável.", "NOT_SELLABLE");
     const codigo = b.codigo === undefined ? atual?.barcode || "" : limpo(b.codigo, 40);
     if (codigo && db.prepare("SELECT 1 FROM stock_products WHERE clinic_id = ? AND barcode = ? AND id != ?").get(req.clinic.id, codigo, atual?.id || "")) throw falha(409, "Outro produto já usa este código de barras.", "BARCODE_EXISTS");
-    return [name, brand, tipo, unit, limpo(b.packName, 30), pack, min, venda, codigo, b.active === false ? 0 : 1];
+    const categoria = b.categoria === undefined ? atual?.category || "" : limpo(b.categoria, 60);
+    return [name, brand, categoria, tipo, unit, limpo(b.packName, 30), pack, min, venda, codigo, b.active === false ? 0 : 1];
   };
   router.post("/produtos", rota((req, res) => {
     soGestao(req);
     const v = lerProduto(req, null);
     const id = makeId("prd");
-    db.prepare("INSERT INTO stock_products (name, brand, tipo, unit, pack_name, pack_milli, min_milli, sale_cents, barcode, active, id, clinic_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(...v, id, req.clinic.id, agoraIso());
+    db.prepare("INSERT INTO stock_products (name, brand, category, tipo, unit, pack_name, pack_milli, min_milli, sale_cents, barcode, active, id, clinic_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(...v, id, req.clinic.id, agoraIso());
     audit(db, req, "stock.product_created", { meta: { produtoId: id } });
     res.status(201).json({ id, ...estado(req) });
   }));
   router.put("/produtos/:id", rota((req, res) => {
     soGestao(req);
     const p = produtoDe(req, req.params.id);
-    db.prepare("UPDATE stock_products SET name = ?, brand = ?, tipo = ?, unit = ?, pack_name = ?, pack_milli = ?, min_milli = ?, sale_cents = ?, barcode = ?, active = ? WHERE id = ?").run(...lerProduto(req, p), p.id);
+    db.prepare("UPDATE stock_products SET name = ?, brand = ?, category = ?, tipo = ?, unit = ?, pack_name = ?, pack_milli = ?, min_milli = ?, sale_cents = ?, barcode = ?, active = ? WHERE id = ?").run(...lerProduto(req, p), p.id);
     audit(db, req, "stock.product_updated", { meta: { produtoId: p.id } });
     res.json({ id: p.id, ...estado(req) });
   }));

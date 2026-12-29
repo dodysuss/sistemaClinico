@@ -27,6 +27,10 @@ const PASSOS: Partial<Record<AdminSection, Passo[]>> = {
     { alvo: "fin-vencer", titulo: "O que está para vencer", texto: "Toque em Vencidas, Hoje ou Próximos 7 dias para ver as contas. Em Nova conta, escolha se ela é única, se repete ou é parcelada. Ao pagar, dá para registrar só uma parte, juros e desconto." },
     { alvo: "fin-lancar", titulo: "Lançamento rápido", texto: "Para o que já foi pago ou recebido. Conta com vencimento, repetição ou parcela fica em A pagar e receber." },
   ],
+  relatorios: [
+    { alvo: "rel-abas", titulo: "Três painéis", texto: "Geral, Agenda e vendas, e Financeiro. Cada número mostra se subiu ou caiu. Toque nele para ver a lista que o forma." },
+    { alvo: "rel-menu", titulo: "Todos os relatórios", texto: "Cada um tem filtros, planilha e impressão. Em Quem precisa voltar, chame no WhatsApp ou agende dali mesmo. Em Quem mudou o quê, veja o antes e o depois." },
+  ],
   estoque: [
     { alvo: "estoque-filtros", titulo: "O que precisa de atenção", texto: "Acabando chegou no mínimo que você definiu. Vencendo são os lotes com até 60 dias de validade." },
     { alvo: "estoque-lista", titulo: "Produtos e lotes", texto: "Toque em um produto para ver os lotes e dar saída. Vender no Caixa, concluir um serviço e aplicar um injetável dão baixa sozinhos." },

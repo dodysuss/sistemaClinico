@@ -685,6 +685,17 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
   useEffect(() => {
     if (!abrir) return;
     if (!consultorio && (abrir === "novo" || abrir === "bloquear")) openCreateDrawer(abrir === "novo" ? "create" : "block");
+    // Vem da lista de quem precisa voltar: já abre com o paciente escolhido.
+    if (!consultorio && abrir.startsWith("paciente-")) {
+      openCreateDrawer("create");
+      api.admin.getPatient(abrir.slice(9)).then((r) => {
+        const p = (r as unknown as { patient: { id: string; name: string; phone?: string; email?: string } }).patient;
+        setFormPatientId(p.id);
+        setFormPatientName(p.name);
+        setFormPatientPhone(p.phone || "");
+        setFormPatientEmail(p.email || "");
+      }, (e) => setFormError(e instanceof Error ? e.message : "Não foi possível abrir o paciente."));
+    }
     navigate("/admin/agenda", { replace: true });
     // Só reage ao endereço; o formulário usa o estado da hora.
     // eslint-disable-next-line react-hooks/exhaustive-deps

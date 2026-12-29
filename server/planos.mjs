@@ -117,7 +117,7 @@ const usosDoPlano = (db, id) =>
     WHERE u.patient_plan_id = ? ORDER BY u.used_on DESC, u.created_at DESC
   `).all(id);
 
-function resumoPlano(db, v) {
+export function resumoPlano(db, v) {
   const usos = usosDoPlano(db, v.id);
   const items = safeJsonParse(v.items_json, []).map((it) => {
     const usadas = usos.filter((u) => u.vale && u.item_id === it.id).length;

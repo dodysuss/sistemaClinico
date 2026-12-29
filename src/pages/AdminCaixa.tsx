@@ -5,6 +5,7 @@ import { dataHora, deCentavos, diaBr, erroTexto, paraCentavos } from "../lib/est
 import { FORMAS_PAGAMENTO, nomeDaForma } from "../lib/pagamento";
 import { navigate } from "../lib/router";
 import { Janela } from "../components/Janela";
+import { VendaOrcamento } from "../components/VendaOrcamento";
 import { Venda } from "../components/Venda";
 import { AjustesVenda, CaixaFechado, VendasLista, VendaVer } from "../components/VendasCaixa";
 import "../styles/estoque.css";
@@ -122,6 +123,7 @@ export const AdminCaixa: React.FC<{ clinicId?: string; abrir?: string | null }> 
   const [troco, setTroco] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const [orcamento, setOrcamento] = useState("");
   const carregar = useCallback(async () => {
     try {
       setEst(await api.caixa.estado());
@@ -141,6 +143,11 @@ export const AdminCaixa: React.FC<{ clinicId?: string; abrir?: string | null }> 
     if (abrir === "lancar") {
       if (est.caixa) setJanela("entrada");
       else setAviso({ ok: false, texto: "Abra o caixa primeiro para lançar." });
+    }
+    // Vem do orçamento (ficha ou relatório): /admin/caixa/orcamento-<id>.
+    if (abrir.startsWith("orcamento-")) {
+      setOrcamento(abrir.slice(10));
+      if (!est.caixa) setAviso({ ok: false, texto: "Abra o caixa primeiro. A venda do orçamento aparece em seguida." });
     }
     navigate("/admin/caixa", { replace: true });
   }, [abrir, est]);
@@ -313,6 +320,7 @@ export const AdminCaixa: React.FC<{ clinicId?: string; abrir?: string | null }> 
       {venda && <VendaVer id={venda} caixaDesde={cx?.openedAt || null} onClose={() => setVenda("")} onSalvo={pronto} />}
       {cx && janela && janela in TIPO && <NovoLancamento inicial={janela as CaixaTipo} onClose={() => setJanela(null)} onSalvo={pronto} />}
       {cx && janela === "vender" && <Venda onClose={() => setJanela(null)} onSalvo={pronto} />}
+      {cx && orcamento && <VendaOrcamento id={orcamento} onClose={() => setOrcamento("")} onSalvo={(e, t) => { setOrcamento(""); pronto(e, t); }} />}
       {cx && janela === "fechar" && <Fechar esperado={cx.gavetaCents} onClose={() => setJanela(null)} onSalvo={pronto} />}
     </div>
   );

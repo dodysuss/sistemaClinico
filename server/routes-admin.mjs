@@ -461,6 +461,7 @@ function formatProposal(row, baseOrigin = "") {
     discountCents: row.discount_cents,
     finalCents: row.final_cents,
     depositCents: row.deposit_cents,
+    saleId: row.sale_id || null,
     installmentsLabel: row.installments_label,
     guaranteeText: row.guarantee_text,
     status: row.status,
@@ -4607,6 +4608,9 @@ export function createAdminRouter(db, { aoApagarPaciente, sinaisDosPacientes } =
         return res.status(400).json({ error: "Status de proposta invalido.", code: "INVALID_STATUS" });
       }
       nextStatus = body.status;
+    }
+    if (current.sale_id && nextStatus !== "accepted") {
+      return res.status(409).json({ error: "Este orçamento já virou venda. Desfaça a venda no Caixa antes de mudar a situação.", code: "ALREADY_SOLD" });
     }
 
     const nowIso = new Date().toISOString();

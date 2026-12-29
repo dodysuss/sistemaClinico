@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertCircle, Archive, Clock, DoorOpen, Download, EyeOff, Globe, Loader2, Pencil, Plus, Save, Search, Trash2 } from "lucide-react";
+import { Cadastros, EscolherDaLista } from "../components/Cadastros";
+import { AlertCircle, Archive, Clock, DoorOpen, Download, EyeOff, Globe, Loader2, Pencil, Plus, Save, Search, Tags, Trash2 } from "lucide-react";
 import { api, ApiError, formatCurrency, type AdminContextResponse, type EstoqueProduto, type Recurso } from "../lib/api";
 import { deCentavos, erroTexto, paraCentavos } from "../lib/estetica";
 import { Janela } from "../components/Janela";
@@ -33,7 +34,6 @@ interface Servico {
   materiais: { produtoId: string; qty: number }[];
 }
 
-const CATEGORIAS = ["Avaliação", "Facial", "Corporal", "Capilar", "Injetáveis", "Laser", "Depilação", "Consulta", "Procedimento", "Retorno"];
 const DURACOES = [30, 45, 60, 90];
 const CORES = ["#2f6bff", "#0891b2", "#0f8a55", "#84a312", "#e0a100", "#e2622b", "#d6336c", "#7c3aed", "#8a5a44", "#4c566b"];
 const minutos = (n: number) => (n < 60 ? `${n} min` : `${Math.floor(n / 60)}h${n % 60 ? String(n % 60).padStart(2, "0") : ""}`);
@@ -55,13 +55,12 @@ const Campo: React.FC<{ id: string; label: string; dica?: string; largo?: boolea
 
 const ServicoModal: React.FC<{
   inicial: Servico;
-  categorias: string[];
   recursos: Recurso[];
   profissionais: { id: string; name: string }[];
   produtos: EstoqueProduto[];
   onClose: () => void;
   onSaved: (msg: string) => void;
-}> = ({ inicial, categorias, recursos, profissionais, produtos, onClose, onSaved }) => {
+}> = ({ inicial, recursos, profissionais, produtos, onClose, onSaved }) => {
   const [f, setF] = useState(inicial);
   const [dur, setDur] = useState(String(inicial.durationMin));
   const [preco, setPreco] = useState(inicial.priceCents ? deCentavos(inicial.priceCents) : "");
@@ -137,8 +136,7 @@ const ServicoModal: React.FC<{
             <input id="sv-name" className="input" value={f.name} onChange={(e) => set("name", e.target.value)} maxLength={120} autoFocus />
           </Campo>
           <Campo id="sv-cat" label="Categoria" dica="Escolha uma ou escreva a sua.">
-            <input id="sv-cat" className="input" list="sv-cats" value={f.category} onChange={(e) => set("category", e.target.value)} maxLength={60} />
-            <datalist id="sv-cats">{categorias.map((c) => <option key={c} value={c} />)}</datalist>
+            <EscolherDaLista id="sv-cat" tipo="categoria" valor={f.category} onChange={(v) => set("category", v)} />
           </Campo>
           <div className="es-campo es-largo" role="group" aria-labelledby="sv-cor-t">
             <span className="field-label" id="sv-cor-t">Cor na agenda</span>
@@ -314,6 +312,7 @@ export const AdminServicos: React.FC<{ context: AdminContextResponse }> = ({ con
   const [notice, setNotice] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
   const [showInactive, setShowInactive] = useState(false);
   const [busca, setBusca] = useState("");
+  const [verListas, setVerListas] = useState(false);
   const [categoria, setCategoria] = useState("");
   const [marcados, setMarcados] = useState<Set<string>>(new Set());
   const [acao, setAcao] = useState<"preco" | "categoria" | "link_sim" | "link_nao" | "desativar">("preco");
@@ -451,6 +450,7 @@ export const AdminServicos: React.FC<{ context: AdminContextResponse }> = ({ con
           <p className="page-sub">O que a clínica faz, quanto custa e o que cada atendimento usa. A agenda e o link leem daqui.</p>
         </div>
         <div className="page-actions">
+          <button type="button" className="btn btn-secondary" onClick={() => setVerListas(true)}><Tags size={16} /> Categorias</button>
           <button type="button" className="btn btn-secondary" onClick={() => setVerRecursos(true)}><DoorOpen size={16} /> Salas e equipamentos</button>
           <button type="button" className="btn btn-secondary" onClick={exportar} disabled={!list?.length}><Download size={16} /> Exportar</button>
           <button type="button" className="btn btn-primary" onClick={() => setEditing(NOVO)}><Plus size={16} /> Novo serviço</button>
@@ -497,7 +497,7 @@ export const AdminServicos: React.FC<{ context: AdminContextResponse }> = ({ con
                     <option value="desativar">Desativar</option>
                   </select>
                   {acao === "preco" && <input className="input mono" aria-label="Percentual" inputMode="text" placeholder="Ex.: 10 ou -5" value={valor} onChange={(e) => setValor(e.target.value.replace(/[^\d.,-]/g, "").slice(0, 6))} />}
-                  {acao === "categoria" && <input className="input" aria-label="Nova categoria" placeholder="Categoria" maxLength={60} value={valor} onChange={(e) => setValor(e.target.value)} />}
+                  {acao === "categoria" && <EscolherDaLista id="sv-massa-cat" tipo="categoria" valor={valor} onChange={setValor} />}
                   <button type="button" className="btn btn-primary btn-sm" disabled={(acao === "preco" || acao === "categoria") && !valor.trim()} onClick={() => void emMassa()}>Aplicar</button>
                 </div>
               )}
@@ -524,7 +524,6 @@ export const AdminServicos: React.FC<{ context: AdminContextResponse }> = ({ con
       {editing && (
         <ServicoModal
           inicial={editing}
-          categorias={[...new Set([...usadas, ...CATEGORIAS])]}
           recursos={recursos}
           profissionais={context.professionals.filter((p) => p.active !== false)}
           produtos={produtos}
@@ -536,6 +535,7 @@ export const AdminServicos: React.FC<{ context: AdminContextResponse }> = ({ con
           }}
         />
       )}
+      {verListas && <Cadastros tipos={["categoria"]} onClose={() => { setVerListas(false); void load(); }} />}
       {verRecursos && <RecursosModal recursos={recursos} onMudou={setRecursos} onClose={() => { setVerRecursos(false); void load(); }} />}
     </div>
   );

@@ -1,6 +1,6 @@
 import { Paginacao, usePaginacao } from "../components/Paginacao";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Download, Loader2, Megaphone, Merge, MessageCircle, Search, Upload, UserRound } from "lucide-react";
+import { Download, Loader2, Megaphone, Merge, Tags, MessageCircle, Search, Upload, UserRound } from "lucide-react";
 import {
   api,
   ApiError,
@@ -10,6 +10,7 @@ import {
   type PatientListItem,
 } from "../lib/api";
 import { navigate } from "../lib/router";
+import { Cadastros, Etiqueta, useLista } from "../components/Cadastros";
 import { ClinicStat, type ClinicTone } from "../components/ClinicStat";
 import type { ClinicIconName } from "../lib/clinic-icons";
 import { ImportarClientes, UnirCadastros } from "../components/ClientesFerramentas";
@@ -106,7 +107,7 @@ export const AdminPacientes: React.FC<{ context: AdminContextResponse; onRefresh
   const [sort, setSort] = useState<SortKey>("recentes");
   const [extra, setExtra] = useState<Extra>("");
   const [tag, setTag] = useState("");
-  const [janela, setJanela] = useState<"importar" | "unir" | "origens" | null>(null);
+  const [janela, setJanela] = useState<"importar" | "unir" | "origens" | "etiquetas" | null>(null);
   const [aviso, setAviso] = useState("");
   const acessos = accessesOf(context?.clinics, context?.clinic?.id);
   const isGestao = acessos.includes("gestao");
@@ -150,6 +151,7 @@ export const AdminPacientes: React.FC<{ context: AdminContextResponse; onRefresh
     [patients],
   );
 
+  const listaEtiquetas = useLista("etiqueta", patients?.length);
   const etiquetas = useMemo(
     () => Array.from(new Set((patients || []).flatMap((p) => p.tags || []))).sort((a, b) => a.localeCompare(b, "pt-BR")),
     [patients],
@@ -248,6 +250,7 @@ export const AdminPacientes: React.FC<{ context: AdminContextResponse; onRefresh
           {isGestao && (
             <>
               <button type="button" className="btn btn-secondary" onClick={() => setJanela("origens")}><Megaphone size={16} /> Como conheceu</button>
+              <button type="button" className="btn btn-secondary" onClick={() => setJanela("etiquetas")}><Tags size={16} /> Etiquetas</button>
               <button type="button" className="btn btn-secondary" onClick={() => setJanela("unir")}><Merge size={16} /> Unir repetidos</button>
               <button type="button" className="btn btn-secondary" onClick={() => setJanela("importar")}><Upload size={16} /> Importar</button>
             </>
@@ -358,6 +361,7 @@ export const AdminPacientes: React.FC<{ context: AdminContextResponse; onRefresh
                       <button type="button" className="pc-name" onClick={() => setOpenId(p.id)}>
                         <span className="data-table-title">{p.name}</span>
                         <span className="data-table-sub">{p.phone ? formatPhoneBr(p.phone) : p.email || "sem contato"}</span>
+                        {(p.tags || []).length > 0 && <span className="pc-etis">{(p.tags || []).slice(0, 3).map((t) => <Etiqueta key={t} nome={t} itens={listaEtiquetas} />)}</span>}
                       </button>
                     </td>
                     <td>
@@ -407,6 +411,7 @@ export const AdminPacientes: React.FC<{ context: AdminContextResponse; onRefresh
         />
       )}
 
+      {janela === "etiquetas" && <Cadastros tipos={["etiqueta"]} onClose={() => { setJanela(null); void load(); }} />}
       {janela === "origens" && <ListaOrigens onClose={() => setJanela(null)} />}
       {janela === "importar" && <ImportarClientes onClose={() => setJanela(null)} onPronto={(m) => { setJanela(null); setAviso(m); void load(); }} />}
       {janela === "unir" && <UnirCadastros pacientes={patients || []} onClose={() => setJanela(null)} onUnido={() => void load()} />}

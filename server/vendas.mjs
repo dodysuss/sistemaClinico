@@ -67,6 +67,7 @@ export function ensureVendasSchema(db) {
   ensureColumn(db, "transactions", "installments", "INTEGER NOT NULL DEFAULT 1");
   ensureColumn(db, "transactions", "sale_id", "TEXT DEFAULT NULL");
   ensureColumn(db, "transactions", "sale_item_id", "TEXT DEFAULT NULL");
+  ensureColumn(db, "proposals", "sale_id", "TEXT DEFAULT NULL");
   db.exec("CREATE INDEX IF NOT EXISTS idx_tx_sale ON transactions(sale_id) WHERE sale_id IS NOT NULL");
   // Vendas de antes desta versão: o lançamento passa a saber de qual venda veio.
   db.exec("UPDATE transactions SET sale_id = (SELECT m.sale_id FROM cash_moves m WHERE m.transaction_id = transactions.id) WHERE sale_id IS NULL AND id IN (SELECT transaction_id FROM cash_moves WHERE sale_id IS NOT NULL)");
@@ -261,6 +262,22 @@ function moverNoCaixa(db, req, sessao, { tx, cents, method, texto, saleId, recei
     .run(makeId("cxm"), req.clinic.id, sessao.id, cents, method, texto, tx, saleId, receiptId, autorDe(req), em);
 }
 
+/** Gera os recebimentos da venda e deixa a receber o que faltou, dividindo cada pagamento pelas partes. */
+function lancar(db, req, sessao, { id, patientId, partes, pagos, vence, texto, categoria, ts }) {
+  const gravar = (parte, cents, p) => {
+    const tx = makeId("tx");
+    db.prepare("INSERT INTO transactions (id, clinic_id, patient_id, appointment_id, professional_id, sale_id, sale_item_id, type, category, description, amount_cents, method, installments, status, due_date, paid_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'income', ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(tx, req.clinic.id, patientId, parte.apt, parte.prof, id, parte.item, categoria, texto, cents, p?.method || "pix", p?.parcelas || 1, p ? "paid" : "pending", p ? toSaoPauloIso(p.em).slice(0, 10) : vence, p?.em || null, ts);
+    if (p) moverNoCaixa(db, req, sessao, { tx, cents, method: p.method, texto, saleId: id, receiptId: null, em: p.em });
+  };
+  for (const p of pagos) repartir(p.cents, partes.map((x) => x.resta)).forEach((cents, n) => {
+    if (!cents) return;
+    partes[n].resta -= cents;
+    gravar(partes[n], cents, p);
+  });
+  for (const x of partes) if (x.resta) gravar(x, x.resta, null);
+}
+
 export function vender(db, req, sessao, b = {}) {
   const clinicId = req.clinic.id;
   const gestao = hasAccess(req);
@@ -335,19 +352,60 @@ export function vender(db, req, sessao, b = {}) {
     ];
     const texto = limpo(`Venda: ${itens.map((i) => `${i.qty > 1 ? `${i.qty}x ` : ""}${i.name}`).join(", ")}`, 200);
     const categoria = itens.every((i) => i.kind === "produto" || i.kind === "kit") ? "produto" : "venda";
-    const gravar = (parte, cents, p) => {
-      const tx = makeId("tx");
-      db.prepare("INSERT INTO transactions (id, clinic_id, patient_id, appointment_id, professional_id, sale_id, sale_item_id, type, category, description, amount_cents, method, installments, status, due_date, paid_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'income', ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-        .run(tx, clinicId, paciente?.id || null, parte.apt, parte.prof, id, parte.item, categoria, texto, cents, p?.method || "pix", p?.parcelas || 1, p ? "paid" : "pending", p ? toSaoPauloIso(p.em).slice(0, 10) : vence, p?.em || null, ts);
-      if (p) moverNoCaixa(db, req, sessao, { tx, cents, method: p.method, texto, saleId: id, receiptId: null, em: p.em });
-    };
-    for (const p of pagos) repartir(p.cents, partes.map((x) => x.resta)).forEach((cents, n) => {
-      if (!cents) return;
-      partes[n].resta -= cents;
-      gravar(partes[n], cents, p);
-    });
-    for (const x of partes) if (x.resta) gravar(x, x.resta, null);
+    lancar(db, req, sessao, { id, patientId: paciente?.id || null, partes, pagos, vence, texto, categoria, ts });
     return { id, totalCents: total, faltaCents: total - recebido };
+  });
+}
+
+/** O orçamento pronto para virar venda: itens, valor final e o que o paciente já pagou dele. */
+export function orcamentoParaVender(db, req, id) {
+  const o = db.prepare("SELECT o.*, p.name AS paciente FROM proposals o JOIN patients p ON p.id = o.patient_id WHERE o.id = ? AND o.clinic_id = ?").get(String(id || ""), req.clinic.id);
+  if (!o) throw falha(404, "Orçamento não encontrado.", "NOT_FOUND");
+  if (o.sale_id) throw falha(409, "Este orçamento já virou venda.", "ALREADY_SOLD");
+  if (o.status === "declined") throw falha(409, "O paciente recusou este orçamento. Mude a situação antes de vender.", "PROPOSAL_DECLINED");
+  pacienteDe(db, req, o.patient_id);
+  const jaPago = db.prepare("SELECT COALESCE(SUM(amount_cents), 0) AS v FROM transactions WHERE proposal_id = ? AND type = 'income' AND status = 'paid'").get(o.id).v;
+  const itens = safeJsonParse(o.items_json, []).map((i) => ({ name: limpo(i.name, 160), qty: Math.max(1, Math.round(Number(i.qty) || 1)), preco: Math.max(0, Math.round(Number(i.unit_cents ?? i.unitCents) || 0)) })).filter((i) => i.name);
+  if (!itens.some((i) => i.preco)) itens.splice(0, itens.length, { name: o.title, qty: 1, preco: o.total_cents });
+  return { id: o.id, title: o.title, patientId: o.patient_id, paciente: o.paciente, brutoCents: o.total_cents, descontoCents: o.total_cents - o.final_cents, totalCents: o.final_cents, jaPagoCents: Math.min(jaPago, o.final_cents), profId: o.professional_id, itens };
+}
+
+/**
+ * Transforma o orçamento em venda. O sinal já pago passa a fazer parte dela; a cobrança que estava em aberto dá lugar ao
+ * que faltar. O item com o mesmo nome de um serviço é ligado a ele, para custo e comissão.
+ */
+export function venderOrcamento(db, req, sessao, proposalId, b = {}) {
+  const clinicId = req.clinic.id;
+  return transacao(db, () => {
+    const o = orcamentoParaVender(db, req, proposalId);
+    const { limiteDesconto } = ajustesDaVenda(db, clinicId);
+    if (!hasAccess(req) && o.descontoCents * 100 > o.brutoCents * limiteDesconto + 1e-6) throw falha(403, `O desconto deste orçamento passa do seu limite de ${String(limiteDesconto).replace(".", ",")}%. Peça para a gestão.`, "DISCOUNT_LIMIT");
+    const pagos = lerPagamentos(b.pagamentos);
+    const falta = o.totalCents - o.jaPagoCents;
+    const recebido = pagos.reduce((n, p) => n + p.cents, 0);
+    if (recebido > falta || (recebido < falta && !b.emAberto)) throw falha(400, "A soma dos pagamentos não bate com o que falta pagar.", "PAYMENT_MISMATCH");
+    const vence = recebido < falta ? lerVencimento(b.vence) : null;
+    const campos = lerCampos(db, clinicId, b.campos);
+    const ts = agoraIso();
+    const id = makeId("ven");
+    db.prepare("INSERT INTO sales (id, clinic_id, patient_id, gross_cents, discount_cents, total_cents, fields_json, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(id, clinicId, o.patientId, o.brutoCents, o.descontoCents, o.totalCents, JSON.stringify(campos), autorDe(req), ts);
+    const nets = repartir(o.totalCents, o.itens.map((i) => i.preco * i.qty));
+    // Orçamento com valor fechado maior que a soma dos itens: a diferença vai no primeiro item cobrado.
+    const sobra = o.totalCents - nets.reduce((n, v) => n + v, 0);
+    if (sobra) nets[o.itens.findIndex((i) => i.preco)] += sobra;
+    const partes = o.itens.map((i, n) => {
+      const s = db.prepare("SELECT id FROM services WHERE clinic_id = ? AND lower(name) = lower(?)").get(clinicId, i.name);
+      const itemId = makeId("vei");
+      db.prepare("INSERT INTO sale_items (id, sale_id, kind, ref_id, name, qty, unit_cents, net_cents, list_cents, professional_id, adjust_cents) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)").run(itemId, id, s ? "servico" : "orcamento", s?.id || i.name, i.name, i.qty, i.preco, nets[n], i.preco, o.profId);
+      return { item: itemId, prof: o.profId, apt: null, resta: nets[n] };
+    });
+    if (o.jaPagoCents) repartir(o.jaPagoCents, partes.map((x) => x.resta)).forEach((v, n) => { partes[n].resta -= v; });
+    // Guarda a ligação para poder voltar tudo se a venda for desfeita.
+    db.prepare("UPDATE transactions SET sale_id = ?, status = CASE status WHEN 'pending' THEN 'cancelled' ELSE status END WHERE proposal_id = ? AND type = 'income' AND status IN ('paid', 'pending')").run(id, o.id);
+    lancar(db, req, sessao, { id, patientId: o.patientId, partes, pagos, vence, texto: limpo(`Venda: ${o.title}`, 200), categoria: "venda", ts });
+    db.prepare("UPDATE proposals SET sale_id = ?, status = 'accepted', accepted_at = COALESCE(accepted_at, ?), updated_at = ? WHERE id = ?").run(id, ts, ts, o.id);
+    return { id, totalCents: o.totalCents, faltaCents: falta - recebido };
   });
 }
 
@@ -408,6 +466,9 @@ export function desfazerRecebimento(db, req, recibo) {
 /** Volta a venda inteira: pagamentos, valor em aberto, produtos e preço do atendimento. Chamar dentro de uma transação. */
 export function desfazerVenda(db, req, saleId) {
   const ts = agoraIso();
+  // Venda que veio de orçamento: o sinal e a cobrança voltam a ser do orçamento.
+  db.prepare("UPDATE transactions SET sale_id = NULL, status = CASE status WHEN 'cancelled' THEN 'pending' ELSE status END WHERE sale_id = ? AND clinic_id = ? AND proposal_id IS NOT NULL").run(saleId, req.clinic.id);
+  db.prepare("UPDATE proposals SET sale_id = NULL, updated_at = ? WHERE sale_id = ? AND clinic_id = ?").run(ts, saleId, req.clinic.id);
   for (const t of db.prepare("SELECT id FROM transactions WHERE sale_id = ? AND clinic_id = ? AND status != 'cancelled'").all(saleId, req.clinic.id)) {
     travaRepasse(db, t.id);
     db.prepare("UPDATE transactions SET status = 'cancelled' WHERE id = ?").run(t.id);

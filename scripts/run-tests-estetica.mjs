@@ -1101,6 +1101,168 @@ try {
     assert.ok(rel.byExpense.some((x) => x.name === "Aluguel da sala"), JSON.stringify(rel.byExpense));
   });
 
+  await test("Listas da clínica: categorias com subcategoria, marcas e etiquetas; renomear muda em todos", async () => {
+    const L = "/cadastros";
+    assert.equal((await rec("GET", `${L}/etiqueta`)).status, 200);
+    assert.equal((await rec("POST", `${L}/etiqueta`, { name: "Teste" })).status, 403);
+    assert.equal((await rec("PATCH", `${L}/etiqueta/x`, {})).status, 403);
+    assert.equal((await dono("GET", `${L}/toString`)).status, 404);
+    // O que os serviços já usavam entra na lista sozinho.
+    const cats = (await dono("GET", `${L}/categoria`)).json.itens;
+    const facial = cats.find((c) => c.name === "Facial");
+    assert.ok(facial.usos > 0);
+    const r = await dono("POST", `${L}/categoria`, { name: "Peeling teste", parentId: facial.id });
+    assert.equal(r.status, 201, JSON.stringify(r.json));
+    const sub = r.json.itens.find((c) => c.name === "Peeling teste");
+    assert.equal(sub.mae, "Facial");
+    assert.equal((await dono("POST", `${L}/categoria`, { name: "peeling TESTE" })).code, "DUPLICATE_NAME");
+    assert.equal((await dono("POST", `${L}/categoria`, { name: "Neta", parentId: sub.id })).code, "INVALID_PARENT");
+    assert.equal((await dono("DELETE", `${L}/categoria/${facial.id}`)).code, "IN_USE");
+
+    const p = (await dono("POST", "/estoque/produtos", { name: "Creme fictício", brand: "Marca Um", categoria: "Peeling teste", unit: "un", packSize: 1, precoVenda: 5000 })).json;
+    const marca = (await dono("GET", `${L}/marca`)).json.itens.find((m) => m.name === "Marca Um");
+    assert.equal(marca.usos, 1);
+    await dono("PATCH", `${L}/marca/${marca.id}`, { name: "Marca Nova" });
+    await dono("PATCH", `${L}/categoria/${sub.id}`, { name: "Peeling novo", active: false });
+    assert.deepEqual({ ...db.prepare("SELECT brand, category FROM stock_products WHERE id = ?").get(p.id) }, { brand: "Marca Nova", category: "Peeling novo" });
+
+    const pid = await paciente("Etiqueta Teste", { tags: ["Noiva 2031"] });
+    const tag = (await rec("GET", `${L}/etiqueta`)).json.itens.find((t) => t.name === "Noiva 2031");
+    assert.equal((await dono("PATCH", `${L}/etiqueta/${tag.id}`, { name: "Noivas, sim" })).code, "INVALID_NAME");
+    const t2 = (await dono("PATCH", `${L}/etiqueta/${tag.id}`, { name: "Noivas", cor: "lilas" })).json.itens.find((t) => t.id === tag.id);
+    assert.deepEqual([t2.name, t2.cor, t2.usos], ["Noivas", "lilas", 1]);
+    assert.deepEqual(JSON.parse(db.prepare("SELECT tags_json FROM patients WHERE id = ?").get(pid).tags_json), ["Noivas"]);
+    assert.equal((await dono("DELETE", `${L}/etiqueta/${tag.id}`)).code, "IN_USE");
+  });
+
+  await test("Orçamento vira venda com o sinal já pago, e desfazer volta tudo ao orçamento", async () => {
+    if (!(await rec("GET", "/caixa")).json.caixa) assert.equal((await rec("POST", "/caixa/abrir", { openingCents: 0 })).status, 201);
+    const pid = await paciente("Orça Teste");
+    const novo = async () => (await dono("POST", `/patients/${pid}/proposals`, { title: "Cuidado fictício", items: [{ name: servico.name, qty: 2, unitCents: 20000 }, { name: "Item livre", qty: 1, unitCents: 10000 }], discountCents: 5000, depositCents: 9000 })).json.proposal;
+    const o = await novo();
+    await dono("PATCH", `/proposals/${o.id}`, { status: "accepted" });
+    const sinal = db.prepare("SELECT * FROM transactions WHERE proposal_id = ?").get(o.id);
+    assert.equal(sinal.amount_cents, 9000);
+    await dono("POST", `/finance/lancamentos/${sinal.id}/pagar`, { principalCents: 9000, method: "pix" });
+    const antes = (await rec("GET", `/caixa/orcamentos/${o.id}`)).json;
+    assert.deepEqual([antes.totalCents, antes.jaPagoCents, antes.itens.length], [45000, 9000, 2]);
+    assert.equal((await med("GET", `/caixa/orcamentos/${o.id}`)).status, 403);
+    assert.equal((await rec("POST", `/caixa/orcamentos/${o.id}/vender`, { pagamentos: [{ method: "pix", amountCents: 45000 }] })).code, "PAYMENT_MISMATCH");
+    const v = await rec("POST", `/caixa/orcamentos/${o.id}/vender`, { pagamentos: [{ method: "pix", amountCents: 16000 }], emAberto: true });
+    assert.equal(v.status, 201, JSON.stringify(v.json));
+    assert.equal(v.json.venda.faltaCents, 20000);
+    const d = (await rec("GET", `/caixa/vendas/${v.json.venda.id}`)).json;
+    const venda = d.venda || d;
+    assert.deepEqual([venda.totalCents, venda.recebidoCents, venda.itens.map((i) => i.netCents)], [45000, 25000, [36000, 9000]]);
+    assert.equal((await rec("POST", `/caixa/orcamentos/${o.id}/vender`, { pagamentos: [] })).code, "ALREADY_SOLD");
+    assert.equal((await dono("PATCH", `/proposals/${o.id}`, { status: "declined" })).code, "ALREADY_SOLD");
+    assert.equal((await rec("POST", `/caixa/vendas/${v.json.venda.id}/desfazer`, {})).status, 200);
+    const volta = db.prepare("SELECT status, sale_id FROM transactions WHERE id = ?").get(sinal.id);
+    assert.deepEqual({ ...volta }, { status: "paid", sale_id: null });
+    assert.equal(db.prepare("SELECT sale_id FROM proposals WHERE id = ?").get(o.id).sale_id, null);
+    // Sem sinal pago: a cobrança em aberto dá lugar à venda e volta quando se desfaz.
+    const o2 = await novo();
+    await dono("PATCH", `/proposals/${o2.id}`, { status: "accepted" });
+    const v2 = await rec("POST", `/caixa/orcamentos/${o2.id}/vender`, { pagamentos: [{ method: "dinheiro", amountCents: 45000 }] });
+    assert.equal(v2.json.venda.faltaCents, 0);
+    const cobranca = () => db.prepare("SELECT status FROM transactions WHERE proposal_id = ?").get(o2.id).status;
+    assert.equal(cobranca(), "cancelled");
+    await rec("POST", `/caixa/vendas/${v2.json.venda.id}/desfazer`, {});
+    assert.equal(cobranca(), "pending");
+  });
+
+  await test("Relatórios e painéis: números, listas que os formam, filtros e só gestão", async () => {
+    const R = "/relatorios";
+    const p = "de=2032-03-01&ate=2032-03-31";
+    for (const u of ["vendas", "clientes", "agenda", "demonstrativo", "comparar", "estoque", "pacotes", "retornos", "orcamentos", "relacionamento", "auditoria", "painel", "painel/lista", "opcoes"]) {
+      assert.equal((await rec("GET", `${R}/${u}?${p}`)).status, 403, u);
+      assert.equal((await med("GET", `${R}/${u}?${p}`)).status, 403, u);
+    }
+    assert.equal((await dono("GET", `${R}/vendas?de=2032-03-31&ate=2032-03-01`)).code, "INVALID_RANGE");
+    const pid = await paciente("Relata Teste");
+    // Um mês só de dados fictícios: venda com produto e serviço, desconto, parte em aberto e horários em cada situação.
+    const em = "2032-03-10T15:00:00.000Z";
+    db.prepare("INSERT INTO sales (id, clinic_id, patient_id, gross_cents, discount_cents, total_cents, created_by, created_at) VALUES ('ven_rel', ?, ?, 40000, 4000, 36000, 'Teste', ?)").run(C, pid, em);
+    db.prepare("INSERT INTO sale_items (id, sale_id, kind, ref_id, name, qty, unit_cents, net_cents, professional_id) VALUES ('vei_rel1', 'ven_rel', 'servico', ?, ?, 1, 30000, 27000, ?), ('vei_rel2', 'ven_rel', 'produto', 'prd_x', 'Creme', 2, 5000, 9000, NULL)").run(servico.id, servico.name, prof);
+    const tx = db.prepare("INSERT INTO transactions (id, clinic_id, patient_id, sale_id, type, category, description, amount_cents, method, status, due_date, paid_at, created_at) VALUES (?, ?, ?, ?, ?, ?, 'Teste', ?, 'pix', ?, ?, ?, ?)");
+    tx.run("tx_rel1", C, pid, "ven_rel", "income", "venda", 26000, "paid", "2032-03-10", em, em);
+    tx.run("tx_rel2", C, pid, "ven_rel", "income", "venda", 10000, "pending", "2032-03-30", null, em);
+    tx.run("tx_rel3", C, null, null, "expense", "marketing", 6000, "paid", "2032-02-28", "2032-03-05T12:00:00.000Z", em);
+    const quando = (d) => new Date(`2032-03-${d}T10:00:00-03:00`);
+    atendimento(pid, { status: "completed", quando: quando(11), preco: 20000 });
+    atendimento(pid, { status: "no_show", quando: quando(12), preco: 20000 });
+    atendimento(pid, { status: "cancelled", quando: quando(13), preco: 20000 });
+    atendimento(pid, { status: "scheduled", quando: quando(14), preco: 15000 });
+
+    const val = (r, id) => r.cartoes.find((c) => c.id === id).valor;
+    const v = (await dono("GET", `${R}/vendas?${p}`)).json;
+    assert.deepEqual(["bruto", "desconto", "total", "recebido", "aberto"].map((k) => val(v, k)), [40000, 4000, 36000, 26000, 10000]);
+    assert.equal((await dono("GET", `${R}/vendas?${p}&situacao=paga`)).json.tabelas[4].linhas.length, 0);
+    assert.equal((await dono("GET", `${R}/vendas?${p}&situacao=parcial&forma=pix&profissional=${prof}`)).json.tabelas[4].linhas.length, 1);
+    const cl = (await dono("GET", `${R}/clientes?${p}`)).json;
+    assert.deepEqual([val(cl, "clientes"), cl.tabelas[0].linhas[0].paciente], [1, pid]);
+
+    const a = (await dono("GET", `${R}/agenda?${p}`)).json;
+    assert.deepEqual(["marcados", "feitos", "faltas", "cancelados", "previsto"].map((k) => val(a, k)), [4, 1, 1, 1, 35000]);
+    assert.equal(a.tabelas[0].linhas.reduce((n, l) => n + l.c[2], 0), 100);
+
+    // Demonstrativo: a despesa vencida em fevereiro e paga em março muda de mês conforme a escolha.
+    const linha = async (por) => (await dono("GET", `${R}/demonstrativo?mes=2032-03&meses=3&por=${por}`)).json.tabelas[0].linhas.find((l) => l.c[0] === "Marketing").c.slice(1, 4);
+    assert.deepEqual(await linha("pagamento"), [0, 0, 6000]);
+    assert.deepEqual(await linha("vencimento"), [0, 6000, 0]);
+    assert.equal((await dono("GET", `${R}/demonstrativo?mes=2032-03&meses=5`)).code, "INVALID_RANGE");
+
+    const c = (await dono("GET", `${R}/comparar?${p}&de2=2031-03-01&ate2=2031-03-31`)).json;
+    assert.deepEqual(c.tabelas[0].linhas.find((l) => l.c[0] === "Vendido").c, ["Vendido", 36000, 0, null]);
+
+    const pn = (await dono("GET", `${R}/painel?${p}`)).json;
+    assert.deepEqual(pn.periodoAntes, { de: "2032-02-01", ate: "2032-02-29" });
+    assert.deepEqual(pn.periodoAno, { de: "2031-03-01", ate: "2031-03-31" });
+    assert.deepEqual([pn.atual.agendados, pn.atual.atendidos, pn.atual.vendido, pn.atual.recebido, pn.atual.despesas, pn.atual.resultado], [2, 1, 36000, 26000, 6000, 20000]);
+    assert.equal(pn.dias.length, 31);
+    assert.equal(pn.dias.find((d) => d.dia === "2032-03-10").vendido, 36000);
+    // Cada número abre a lista que o forma, com a mesma soma.
+    const total = async (q) => (await dono("GET", `${R}/painel/lista?${p}&qual=${encodeURIComponent(q)}`)).json.tabelas[0];
+    assert.equal((await total("agendados")).linhas.length, 2);
+    assert.equal((await total("vendas")).total[4], 36000);
+    assert.equal((await total("recebido")).total[4], 26000);
+    assert.equal((await total("categoria:marketing")).total[4], 6000);
+    assert.equal((await total("receber")).total[4], 10000);
+    assert.equal((await total("item:produto:prd_x")).linhas.length, 1);
+    assert.equal((await dono("GET", `${R}/painel/lista?${p}&qual=constructor`)).code, "INVALID_LIST");
+
+    // Na ficha, a recepção vê as compras, sem custo nem lucro; quem só atende não vê.
+    const h = await rec("GET", `${R}/paciente/${pid}`);
+    assert.deepEqual([h.json.compras, h.json.totalCents, h.json.abertoCents], [1, 36000, 10000]);
+    assert.ok(!/custo|lucro|comissao/.test(JSON.stringify(h.json)));
+    assert.equal((await med("GET", `${R}/paciente/${pid}`)).status, 403);
+    for (const u of ["estoque", "pacotes", "retornos?dias=90", `orcamentos?${p}`, `relacionamento?${p}&mes=03`]) assert.equal((await dono("GET", `${R}/${u}`)).status, 200, u);
+    assert.ok((await dono("GET", `${R}/estoque?marca=${encodeURIComponent("Marca Nova")}&situacao=sem`)).json.tabelas[0].linhas.some((l) => l.c[0] === "Creme fictício"));
+  });
+
+  await test("Auditoria: mostra quem mudou, o antes e o depois, sem guardar dado sensível", async () => {
+    const pid = await paciente("Audita Teste");
+    const ap = atendimento(pid, { status: "scheduled", quando: new Date("2033-05-10T10:00:00-03:00"), preco: 20000 });
+    { const r = await rec("PATCH", `/appointments/${ap}`, { date: "2033-05-11", time: "11:00" }); assert.equal(r.status, 200, JSON.stringify(r.json)); }
+    assert.equal((await rec("PATCH", `/patients/${pid}`, { name: "Audita Mudou", cpf: "123.456.789-09" })).status, 200);
+    const ver = async (q) => (await dono("GET", `/relatorios/auditoria?de=${hoje}&ate=${hoje}&q=audita${q}`)).json.tabelas[0].linhas.map((l) => l.c);
+    const ag = (await ver("&area=agenda")).find((l) => l[3] === "Mudou");
+    assert.match(ag[5], /Horário: 10\/05\/2033 10:00/);
+    assert.match(ag[6], /Horário: 11\/05\/2033 11:00/);
+    assert.notEqual(ag[1], "Pulso (automático)");
+    const fi = (await ver("&area=ficha")).find((l) => l[3] === "Mudou");
+    assert.match(fi[6], /Nome: Audita Mudou.*Também mudou:.*CPF/);
+    assert.ok(!JSON.stringify(db.prepare("SELECT diff_json FROM change_log WHERE patient_id = ?").all(pid)).includes("789"));
+    assert.equal((await ver("&area=agenda&excluidos=1")).length, 0);
+    assert.equal((await rec("POST", `/appointments/${ap}/status`, { status: "cancelled" })).status, 200);
+    assert.equal((await ver("&area=agenda&excluidos=1")).length, 1);
+    // Paciente apagado de verdade: o histórico perde o nome e o telefone.
+    const some = await paciente("Some Teste");
+    await dono("PATCH", `/patients/${some}`, { name: "Some Mudou" });
+    await dono("DELETE", `/patients/${some}`);
+    assert.ok(!/Some|1190000/.test(JSON.stringify(db.prepare("SELECT * FROM change_log WHERE patient_id = ?").all(some))));
+  });
+
   await test("Agenda: expediente por dia, pontos na faixa de dias e horários livres sugeridos", async () => {
     let dia = addDaysToDateStr(hoje, 30);
     while (new Date(`${dia}T12:00:00Z`).getUTCDay() !== 3) dia = addDaysToDateStr(dia, 1);

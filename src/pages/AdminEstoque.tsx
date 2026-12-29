@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowDownToLine, ChevronDown, Gift, History, Loader2, Minus, PackagePlus, Pencil, Plus, Save, Search, Truck, Undo2 } from "lucide-react";
+import { Cadastros, EscolherDaLista } from "../components/Cadastros";
+import { ArrowDownToLine, ChevronDown, Gift, History, Loader2, Minus, PackagePlus, Pencil, Plus, Save, Search, Tags, Truck, Undo2 } from "lucide-react";
 import { api, formatCurrency, type EstoqueEstado, type EstoqueFornecedor, type EstoqueKit, type EstoqueLote, type EstoqueMovimento, type EstoqueProduto, type PontoTipo, type PontoUnidade } from "../lib/api";
 import { PONTO_TIPOS, dataHora, deCentavos, erroTexto, numeroBr, paraCentavos } from "../lib/estetica";
 import { nomeDaForma } from "../lib/pagamento";
@@ -25,14 +26,15 @@ const soNumero = (v: string) => v.replace(/[^\d.,]/g, "").slice(0, 10);
 const emNumero = (v: string) => Number(v.trim().replace(",", ".")) || 0;
 
 const FormProduto: React.FC<{ p: EstoqueProduto | null; onClose: () => void; onSalvo: Salvo }> = ({ p, onClose, onSalvo }) => {
-  const [f, setF] = useState({ name: p?.name || "", brand: p?.brand || "", tipo: (p?.tipo || "") as PontoTipo | "", unit: (p?.unit || "un") as PontoUnidade, packName: p?.packName || "", packSize: numeroBr(p?.packSize || 1).replace(/\./g, ""), minimo: p?.minimo ? numeroBr(p.minimo).replace(/\./g, "") : "", active: p?.active ?? true, venda: deCentavos(p?.precoVenda || 0), codigo: p?.codigo || "" });
+  const [f, setF] = useState({ name: p?.name || "", brand: p?.brand || "", categoria: p?.categoria || "", tipo: (p?.tipo || "") as PontoTipo | "", unit: (p?.unit || "un") as PontoUnidade, packName: p?.packName || "", packSize: numeroBr(p?.packSize || 1).replace(/\./g, ""), minimo: p?.minimo ? numeroBr(p.minimo).replace(/\./g, "") : "", active: p?.active ?? true, venda: deCentavos(p?.precoVenda || 0), codigo: p?.codigo || "" });
   const set = (x: Partial<typeof f>) => setF((v) => ({ ...v, ...x }));
   const vendavel = !f.tipo && f.unit === "un";
   const body = { ...f, precoVenda: vendavel ? paraCentavos(f.venda) : 0 };
   return (
     <Formulario titulo={p ? "Editar produto" : "Novo produto"} larga botao="Salvar" onClose={onClose} enviar={async () => onSalvo(p ? await api.estoque.salvarProduto(p.id, body) : await api.estoque.criarProduto(body), "Produto salvo.")}>
       <Campo id="et-nome" label="Nome"><input id="et-nome" className="input" required maxLength={100} value={f.name} onChange={(e) => set({ name: e.target.value })} placeholder="Ex.: Toxina botulínica 100 U" /></Campo>
-      <Campo id="et-marca" label="Marca (opcional)"><input id="et-marca" className="input" maxLength={60} value={f.brand} onChange={(e) => set({ brand: e.target.value })} /></Campo>
+      <Campo id="et-marca" label="Marca (opcional)"><EscolherDaLista id="et-marca" tipo="marca" valor={f.brand} onChange={(brand) => set({ brand })} /></Campo>
+      <Campo id="et-cat" label="Categoria (opcional)"><EscolherDaLista id="et-cat" tipo="categoria" valor={f.categoria} onChange={(categoria) => set({ categoria })} /></Campo>
       <Campo id="et-tipo" label="É injetável?" dica="Injetável aparece no mapa e pede lote e validade.">
         <select id="et-tipo" className="select" value={f.tipo} onChange={(e) => { const tipo = e.target.value as PontoTipo | ""; const u = PONTO_TIPOS.find((t) => t.id === tipo)?.unidade; set({ tipo, ...(u && !p ? { unit: u } : {}) }); }}>
           <option value="">Não, é material de uso</option>
@@ -237,6 +239,7 @@ const Historico: React.FC<{ titulo: string; produtoId?: string; loteId?: string;
 };
 
 type Aberta =
+  | { t: "listas" }
   | { t: "produto"; p: EstoqueProduto | null }
   | { t: "entrada"; id: string }
   | { t: "lote"; p: EstoqueProduto; l: EstoqueLote; modo: "saida" | "contar" }
@@ -285,6 +288,7 @@ export const AdminEstoque: React.FC<{ accesses: Access[] }> = ({ accesses }) => 
         </div>
         <div className="page-actions">
           {gestao && <button type="button" className="btn btn-secondary" onClick={() => setJanela({ t: "fornecedores" })}><Truck size={16} /> Fornecedores</button>}
+          {gestao && <button type="button" className="btn btn-secondary" onClick={() => setJanela({ t: "listas" })}><Tags size={16} /> Marcas e categorias</button>}
           {gestao && <button type="button" className="btn btn-secondary" onClick={() => setJanela({ t: "kits" })}><Gift size={16} /> Kits</button>}
           {gestao && <button type="button" className="btn btn-secondary" onClick={() => setJanela({ t: "produto", p: null })}><PackagePlus size={16} /> Produto</button>}
           {recebe && Boolean(e?.produtos.some((p) => p.active)) && <button type="button" className="btn btn-primary" onClick={() => setJanela({ t: "entrada", id: "" })}><ArrowDownToLine size={16} /> Entrada</button>}
@@ -362,6 +366,7 @@ export const AdminEstoque: React.FC<{ accesses: Access[] }> = ({ accesses }) => 
       {janela?.t === "entrada" && e && <FormEntrada estado={e} inicial={janela.id} gestao={gestao} onClose={fechar} onSalvo={salvoFecha} />}
       {janela?.t === "lote" && <FormLote p={janela.p} l={janela.l} modo={janela.modo} onClose={fechar} onSalvo={salvoFecha} />}
       {janela?.t === "historico" && <Historico {...janela} onClose={fechar} onMudou={salvo} />}
+      {janela?.t === "listas" && <Cadastros tipos={["marca", "categoria"]} onClose={() => { fechar(); api.estoque.ver().then(setE, () => undefined); }} />}
       {janela?.t === "kits" && e && <Kits estado={e} onClose={fechar} onSalvo={salvo} />}
       {janela?.t === "fornecedores" && e && <Fornecedores lista={e.fornecedores} onClose={fechar} onSalvo={salvo} />}
     </div>

@@ -21,6 +21,9 @@ import { createInjetaveisRouter } from "./injetaveis.mjs";
 import { createModelosRouter } from "./modelos.mjs";
 import { createCaixaRouter } from "./caixa.mjs";
 import { createContasRouter } from "./contas.mjs";
+import { createCadastrosRouter } from "./cadastros.mjs";
+import { ensureHistorico, lembrarAutor } from "./historico.mjs";
+import { createRelatoriosRouter } from "./relatorios.mjs";
 import { createOrigensRouter } from "./origens.mjs";
 import { createRepassesRouter } from "./repasses.mjs";
 import { createLancamentosRouter } from "./lancamentos.mjs";
@@ -114,6 +117,9 @@ export function createApp({
     }),
   );
 
+  // O histórico de mudanças precisa saber de quem é o pedido.
+  app.use("/api", lembrarAutor);
+
   const csrfGuard = createCsrfGuard(extraOrigins);
   app.use("/api/auth", csrfGuard);
   app.use("/api/admin", csrfGuard);
@@ -159,6 +165,9 @@ export function createApp({
   app.use("/api/admin", createRepassesRouter(db));
   app.use("/api/admin", createLancamentosRouter(db));
   app.use("/api/admin", createOrigensRouter(db));
+  app.use("/api/admin", createCadastrosRouter(db));
+  app.use("/api/admin", createRelatoriosRouter(db));
+  ensureHistorico(db);
   app.use("/api/admin/midia", createMidiaRouter(db, { midiaDir }));
   app.use("/api/v1", createPublicApiV1Router(db));
 

@@ -560,7 +560,7 @@ export const App: React.FC = () => {
           {route.section === "pedagio" && <AdminPedagio />}
           {route.section === "ia" && <AdminIa />}
           {route.section === "servicos" && <AdminServicos context={adminCtx} />}
-          {route.section === "relatorios" && <AdminRelatorios context={adminCtx} />}
+          {route.section === "relatorios" && <AdminRelatorios context={adminCtx} aba={route.id} />}
           {route.section === "contratos" && <AdminContratos context={adminCtx} soPaciente={space === "recepcao"} />}
           {route.section === "atendimentos" && <AdminAtendimentos context={adminCtx} space={space} accesses={accesses} />}
         </Suspense>

@@ -11,7 +11,7 @@ import { makeId, safeJsonParse } from "./db.mjs";
 import { agoraIso, autorDe, centavos, comErro, ehData, falha, limpo, pacienteDe, transacao } from "./rotas-util.mjs";
 import { addDaysToDateStr, getSaoPauloTodayDateStr, toSaoPauloIso } from "./routes-public.mjs";
 import { audit } from "./security.mjs";
-import { ajustesDaVenda, atendimentosAReceber, catalogo, desfazerRecebimento, desfazerVenda, ensureVendasSchema, produtosVendidos, receberVenda, salvarAjustes, vendaDetalhe, vendasAbertas, vendasEntre, vendaViva, vender } from "./vendas.mjs";
+import { ajustesDaVenda, atendimentosAReceber, catalogo, desfazerRecebimento, desfazerVenda, ensureVendasSchema, orcamentoParaVender, produtosVendidos, receberVenda, salvarAjustes, vendaDetalhe, vendasAbertas, vendasEntre, vendaViva, vender, venderOrcamento } from "./vendas.mjs";
 
 const METODOS = new Set(["pix", "dinheiro", "cartao_credito", "cartao_debito", "transferencia"]);
 /** entrada e despesa geram lançamento no financeiro; sangria e reforço, não. */
@@ -318,6 +318,19 @@ export function createCaixaRouter(db) {
     exige(req);
     const v = vender(db, req, exigeAberto(req), req.body);
     audit(db, req, "caixa.venda", { meta: { vendaId: v.id, amountCents: v.totalCents, faltaCents: v.faltaCents } });
+    res.status(201).json({ ...estado(req), venda: v });
+  }));
+
+  /** Orçamento que vira venda: ver antes o que falta e depois receber. */
+  router.get("/caixa/orcamentos/:id", rota((req, res) => {
+    exige(req);
+    const { profId, ...o } = orcamentoParaVender(db, req, req.params.id);
+    res.json(o);
+  }));
+  router.post("/caixa/orcamentos/:id/vender", rota((req, res) => {
+    exige(req);
+    const v = venderOrcamento(db, req, exigeAberto(req), req.params.id, req.body);
+    audit(db, req, "caixa.venda", { meta: { vendaId: v.id, orcamentoId: req.params.id, amountCents: v.totalCents, faltaCents: v.faltaCents } });
     res.status(201).json({ ...estado(req), venda: v });
   }));
 
