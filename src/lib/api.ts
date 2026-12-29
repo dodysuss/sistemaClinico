@@ -3208,6 +3208,12 @@ export interface EstoqueLote {
   fornecedor: string;
   valorCents?: number;
 }
+export interface MaterialDoServico {
+  produtoId: string;
+  qty: number;
+  /** Centavos por unidade de uso, com fração. Ausente = nunca informado. */
+  custoCents?: number;
+}
 export interface EstoqueProduto {
   id: string;
   name: string;

@@ -81,7 +81,9 @@ const cartao = (id, rotulo, valor, tipo = "reais", sub = "") => ({ id, rotulo, v
 export function todasAsVendas(db, cid) {
   const comissao = new Map(comissoes(db, cid).map((c) => [c.id, c.repasse]));
   const gasto = custoDeEstoque(db, cid);
-  const servicos = new Map(db.prepare("SELECT id, name, cost_cents, category FROM services WHERE clinic_id = ?").all(cid).map((s) => [s.id, s]));
+  const servicos = new Map(db.prepare("SELECT s.id, s.name, s.cost_cents, s.category, (SELECT SUM(m.qty_milli * m.cost_unit_cents / 1000.0) FROM service_materials m WHERE m.service_id = s.id) AS materiais FROM services s WHERE s.clinic_id = ?").all(cid).map((s) => [s.id, s]));
+  // Com o que saiu do estoque conhecido, só os "outros custos" do serviço se somam a ele; sem isso, vale o custo do cadastro.
+  const custoDoAtendimento = (aptId, s) => (gasto.has(aptId) ? gasto.get(aptId) + (s?.materiais ? Math.max(0, s.cost_cents - Math.round(s.materiais)) : 0) : s?.cost_cents || 0);
   const profs = new Map(db.prepare("SELECT id, name FROM professionals WHERE clinic_id = ?").all(cid).map((p) => [p.id, p.name]));
   const nomes = new Map(db.prepare("SELECT id, name FROM patients WHERE clinic_id = ?").all(cid).map((p) => [p.id, p.name]));
   const txs = db.prepare(`SELECT t.*, ${DIA_PAGO} AS dia_pago FROM transactions t WHERE t.clinic_id = ? AND t.type = 'income' AND t.status IN ('paid', 'pending')`).all(cid);
@@ -110,7 +112,7 @@ export function todasAsVendas(db, cid) {
     for (const i of meus) if (i.kind === "atendimento") vendidos.add(i.ref_id);
     juntar({
       id: s.id, tipo: "caixa", dia: s.dia, patientId: s.patient_id, bruto: s.gross_cents, desconto: s.discount_cents, total: s.total_cents, ...dinheiro(daVenda.get(s.id) || []),
-      custo: (custoVenda.get(s.id) || 0) + soma(meus, (i) => (i.kind === "atendimento" ? gasto.get(i.ref_id) ?? servicos.get(i.apt_service)?.cost_cents : i.kind === "servico" ? (servicos.get(i.ref_id)?.cost_cents || 0) * i.qty : 0)),
+      custo: (custoVenda.get(s.id) || 0) + soma(meus, (i) => (i.kind === "atendimento" ? custoDoAtendimento(i.ref_id, servicos.get(i.apt_service)) : i.kind === "servico" ? (servicos.get(i.ref_id)?.cost_cents || 0) * i.qty : 0)),
       itens: meus.map((i) => {
         const ref = i.kind === "atendimento" ? i.apt_service || i.ref_id : i.ref_id;
         return { ref, grupo: i.kind === "atendimento" ? "servico" : i.kind, name: servicos.get(ref)?.name || i.name, qty: i.qty, bruto: i.unit_cents * i.qty, net: i.net_cents, prof: profs.get(i.professional_id) || "", profId: i.professional_id };
@@ -144,7 +146,7 @@ export function todasAsVendas(db, cid) {
     const profId = a?.professional_id || o?.professional_id || t.professional_id;
     juntar({
       id: g.chave, tipo: a ? "atendimento" : o ? "orcamento" : t.category === "vale_presente" ? "vale" : "avulsa", dia, patientId: t.patient_id, total, ...m, aberto,
-      custo: a && !vendidos.has(a.id) && !["cancelled", "no_show"].includes(a.status) ? gasto.get(a.id) ?? s?.cost_cents ?? 0 : 0,
+      custo: a && !vendidos.has(a.id) && !["cancelled", "no_show"].includes(a.status) ? custoDoAtendimento(a.id, s) : 0,
       itens: [{ ref: s?.id || (o ? "orcamento" : t.category === "vale_presente" ? "vale" : "avulsa"), grupo: s ? "servico" : "outro", name: s?.name || (o ? "Orçamento aprovado" : t.category === "vale_presente" ? "Vale-presente" : "Cobrança avulsa"), qty: 1, bruto: total, net: total, prof: profs.get(profId) || "", profId }],
     });
   }

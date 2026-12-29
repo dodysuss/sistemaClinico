@@ -101,6 +101,8 @@ export function ensureEstoqueSchema(db) {
   `);
   // Preço de venda no balcão, por item (0 = não é vendido).
   ensureColumn(db, "stock_products", "sale_cents", "INTEGER NOT NULL DEFAULT 0");
+  // Preço de custo por unidade de uso (centavos, com fração) que a clínica informou no serviço.
+  ensureColumn(db, "service_materials", "cost_unit_cents", "REAL DEFAULT NULL");
   ensureColumn(db, "stock_products", "barcode", "TEXT NOT NULL DEFAULT ''");
   ensureComprasSchema(db);
   ensureColumn(db, "stock_moves", "sale_id", "TEXT DEFAULT NULL");

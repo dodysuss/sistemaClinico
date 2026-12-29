@@ -59,15 +59,21 @@ export function configDoRepasse(db, clinicId) {
   return { descontaTaxa: Boolean(c?.deduct_fee), custo: c?.cost_mode || "nao", produtoPct: c?.product_pct || 0 };
 }
 
-/** Quanto cada atendimento gastou do estoque (materiais do serviço e injetáveis do mapa), pelo preço de compra do lote. */
+/**
+ * Quanto cada atendimento gastou do estoque (materiais do serviço e injetáveis do mapa), pelo preço de compra do lote.
+ * Lote sem preço usa o custo informado no serviço; sem preço nenhum, o atendimento fica fora da lista.
+ */
 export function custoDeEstoque(db, clinicId) {
   return new Map(
     db
       .prepare(`
-        SELECT COALESCE(m.appointment_id, im.appointment_id) AS apt, SUM(-m.qty_milli * 1.0 * l.cost_cents / l.received_milli) AS v
+        SELECT COALESCE(m.appointment_id, im.appointment_id) AS apt,
+               SUM(CASE WHEN l.cost_cents > 0 AND l.received_milli > 0 THEN -m.qty_milli * 1.0 * l.cost_cents / l.received_milli ELSE -m.qty_milli * COALESCE(sm.cost_unit_cents, 0) / 1000.0 END) AS v
         FROM stock_moves m JOIN stock_lots l ON l.id = m.lot_id LEFT JOIN injectable_maps im ON im.id = m.map_id
-        WHERE m.clinic_id = ? AND m.undone_at IS NULL AND m.qty_milli < 0 AND l.received_milli > 0 AND COALESCE(m.appointment_id, im.appointment_id) IS NOT NULL
-        GROUP BY 1
+        LEFT JOIN appointments a ON a.id = COALESCE(m.appointment_id, im.appointment_id)
+        LEFT JOIN service_materials sm ON sm.service_id = a.service_id AND sm.product_id = m.product_id
+        WHERE m.clinic_id = ? AND m.undone_at IS NULL AND m.qty_milli < 0 AND COALESCE(m.appointment_id, im.appointment_id) IS NOT NULL
+        GROUP BY 1 HAVING v > 0
       `)
       .all(clinicId)
       .map((r) => [r.apt, Math.round(r.v)]),

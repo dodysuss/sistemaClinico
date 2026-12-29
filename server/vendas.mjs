@@ -538,23 +538,35 @@ export function produtosVendidos(db, clinicId, de, ate, kinds = ["produto", "kit
 
 /* ---------- Materiais do serviço ---------- */
 export const materiaisDe = (db, serviceId) =>
-  db.prepare("SELECT m.product_id, m.qty_milli FROM service_materials m WHERE m.service_id = ? ORDER BY m.rowid").all(serviceId).map((m) => ({ produtoId: m.product_id, qty: m.qty_milli / 1000 }));
+  db.prepare("SELECT m.product_id, m.qty_milli, m.cost_unit_cents FROM service_materials m WHERE m.service_id = ? ORDER BY m.rowid").all(serviceId).map((m) => ({ produtoId: m.product_id, qty: m.qty_milli / 1000, ...(m.cost_unit_cents === null ? {} : { custoCents: m.cost_unit_cents }) }));
+
+/** Material digitado no cadastro do serviço: vira produto do estoque, sem saldo. */
+function criarMaterial(db, clinicId, novo) {
+  const name = limpo(novo?.nome, 100);
+  if (name.length < 2) throw falha(400, "Escreva o nome do material novo.", "INVALID_NAME");
+  if (!["un", "mL", "mg", "U"].includes(novo.unidade)) throw falha(400, "Escolha a unidade do material novo.", "INVALID_UNIT");
+  if (db.prepare("SELECT 1 FROM stock_products WHERE clinic_id = ? AND lower(name) = lower(?)").get(clinicId, name)) throw falha(409, `${name} já está no estoque. Escolha na lista de materiais.`, "PRODUCT_EXISTS");
+  const id = makeId("prd");
+  db.prepare("INSERT INTO stock_products (id, clinic_id, name, unit, created_at) VALUES (?, ?, ?, ?, ?)").run(id, clinicId, name, novo.unidade, agoraIso());
+  return id;
+}
 
 export function salvarMateriais(db, clinicId, serviceId, lista) {
   if (!Array.isArray(lista) || lista.length > 40) throw falha(400, "Confira os materiais do serviço.", "INVALID_MATERIALS");
   const vistos = new Set();
   const lidos = lista.map((m) => {
-    const p = db.prepare("SELECT * FROM stock_products WHERE id = ? AND clinic_id = ?").get(String(m?.produtoId || ""), clinicId);
+    const p = db.prepare("SELECT * FROM stock_products WHERE id = ? AND clinic_id = ?").get(m?.novo ? criarMaterial(db, clinicId, m.novo) : String(m?.produtoId || ""), clinicId);
     if (!p) throw falha(400, "Escolha o material na lista do estoque.", "INVALID_PRODUCT");
-    if (p.tipo) throw falha(400, `${p.name} é injetável: a baixa dele é pelo mapa do paciente.`, "INJECTABLE_MATERIAL");
     if (vistos.has(p.id)) throw falha(400, "O mesmo material aparece duas vezes. Ajuste a quantidade.", "DUPLICATE_ITEM");
     vistos.add(p.id);
     const qty = Math.round(Number(String(m.qty ?? "").trim().replace(",", ".")) * 1000);
     if (!(qty > 0 && qty <= 1_000_000_000)) throw falha(400, `Confira a quantidade de ${p.name}.`, "INVALID_QTY");
-    return [p.id, qty];
+    const custo = m.custoCents === undefined || m.custoCents === null ? null : Number(m.custoCents);
+    if (custo !== null && !(custo >= 0 && custo <= 100_000_000)) throw falha(400, `Confira o preço de custo de ${p.name}.`, "INVALID_COST");
+    return [p.id, qty, custo];
   });
   db.prepare("DELETE FROM service_materials WHERE service_id = ?").run(serviceId);
-  for (const [p, q] of lidos) db.prepare("INSERT INTO service_materials (service_id, product_id, qty_milli) VALUES (?, ?, ?)").run(serviceId, p, q);
+  for (const [p, q, c] of lidos) db.prepare("INSERT INTO service_materials (service_id, product_id, qty_milli, cost_unit_cents) VALUES (?, ?, ?, ?)").run(serviceId, p, q, c);
 }
 
 /**

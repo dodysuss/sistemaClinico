@@ -2,6 +2,7 @@
 /** Testes da estética: modelos e anamneses, fotos, mapa de injetáveis, planos, vouchers e mensagens automáticas. Só dados fictícios. */
 import { createModelosRouter } from "../server/modelos.mjs";
 import { porExtenso } from "../server/recibos.mjs";
+import { custoDeEstoque } from "../server/repasses.mjs";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -677,10 +678,10 @@ try {
     const toxina = await produto("Toxina Serviço", { tipo: "toxina", unit: "U" });
     await dono("POST", "/estoque/entradas", { produtoId: gaze, embalagens: 5 });
     const base = { name: "Serviço com material", category: "Facial", durationMin: 30, priceCents: 10000 };
-    assert.equal((await dono("POST", "/studio/services", { ...base, materiais: [{ produtoId: toxina, qty: 1 }] })).code, "INJECTABLE_MATERIAL");
+    assert.equal((await dono("POST", "/studio/services", { ...base, materiais: [{ produtoId: gaze, qty: 1, custoCents: -1 }] })).code, "INVALID_COST");
     assert.ok(!db.prepare("SELECT 1 FROM services WHERE name = ?").get(base.name), "erro no material não cria o serviço");
-    const srv = (await dono("POST", "/studio/services", { ...base, materiais: [{ produtoId: gaze, qty: 2 }, { produtoId: cera, qty: "1,5" }] })).json.service;
-    assert.deepEqual(srv.materiais, [{ produtoId: gaze, qty: 2 }, { produtoId: cera, qty: 1.5 }]);
+    const srv = (await dono("POST", "/studio/services", { ...base, materiais: [{ produtoId: gaze, qty: 2 }, { produtoId: cera, qty: "1,5" }, { produtoId: toxina, qty: 20, custoCents: 900 }] })).json.service;
+    assert.deepEqual(srv.materiais, [{ produtoId: gaze, qty: 2 }, { produtoId: cera, qty: 1.5 }, { produtoId: toxina, qty: 20, custoCents: 900 }]);
     assert.ok(!(await rec("GET", "/studio/services")).buf.toString().includes("materiais"));
     await dono("PATCH", `/studio/services/${srv.id}`, { featured: false });
     const saldo = async (id) => (await dono("GET", "/estoque")).json.produtos.find((p) => p.id === id).saldo;
@@ -693,6 +694,7 @@ try {
     const a = marcar();
     assert.equal((await med("POST", `/dia/${a}/finalizar`, { tipo: "liberar" })).status, 200);
     assert.deepEqual([await saldo(gaze), await saldo(cera)], [3, -1.5], "sem saldo fica negativo para contar");
+    assert.equal(await saldo(toxina), 0, "injetável entra no custo, mas a baixa é pelo mapa");
     assert.equal((await rec("PATCH", `/appointments/${a}`, { notes: "Só uma observação" })).status, 200);
     assert.equal((await rec("POST", `/appointments/${a}/status`, { status: "completed" })).status, 200);
     assert.equal(await saldo(gaze), 3, "não baixa duas vezes");
@@ -843,6 +845,16 @@ try {
     await rec("POST", `/appointments/${b}/status`, { status: "completed" });
     await pagar(b, "pix", 10000);
     assert.deepEqual(nums(await meu()), [10000, 0, 1500, 4250]);
+    // Entrada sem valor: vale o preço de custo informado no serviço, inclusive de material criado ali mesmo.
+    const luva = { novo: { nome: "Luva Criada no Serviço", unidade: "un" }, qty: 2, custoCents: 35.5 };
+    const s2 = (await dono("POST", "/studio/services", { name: "Usa luva", category: "Facial", durationMin: 30, priceCents: 10000, costCents: 571, materiais: [luva] })).json.service;
+    assert.deepEqual([s2.costCents, s2.materiais[0].custoCents], [571, 35.5]);
+    const np = (await dono("GET", "/estoque")).json.produtos.find((p) => p.id === s2.materiais[0].produtoId);
+    assert.deepEqual([np.name, np.unit, np.tipo, np.saldo], ["Luva Criada no Serviço", "un", "", 0]);
+    assert.equal((await dono("POST", "/studio/services", { name: "Repete luva", category: "Facial", durationMin: 30, materiais: [luva] })).code, "PRODUCT_EXISTS");
+    const c = atendimento(pid, { serviceId: s2.id, status: "in_progress" });
+    await rec("POST", `/appointments/${c}/status`, { status: "completed" });
+    assert.equal(custoDeEstoque(db, C).get(c), 71);
     await cfg(false, "nao");
   });
 
