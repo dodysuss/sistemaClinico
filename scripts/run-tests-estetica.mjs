@@ -9,6 +9,7 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pulso-est-"));
 Object.assign(process.env, { PULSO_SECRET_KEY_FILE: path.join(dir, ".secret.key"), PULSO_DEMO: "1", PULSO_QUIET_SEED: "1", PULSO_PUBLIC_RATE_MAX: "100000" });
@@ -302,10 +303,10 @@ try {
   await test("Pacientes: quem está bloqueado não agenda pelo link, com ou sem o nono dígito; a equipe agenda", async () => {
     const id = await paciente("Link Bloqueado", { phone: "11988887777" });
     const { slug } = db.prepare("SELECT slug FROM clinics WHERE id = ?").get(C);
-    const { json: h } = { json: await (await fetch(`${BASE}/api/public/clinic/${slug}/slots?serviceId=${servico.id}&days=14`)).json() };
+    const { json: h } = { json: await (await fetch(`${BASE}/api/public/clinic/dra-helena-vilar/slots?serviceId=${servico.id}&days=14`)).json() };
     const vago = JSON.stringify(h).match(/"startsAt":"([^"]+)"/)[1];
     const agendar = async (phone) => {
-      const r = await fetch(`${BASE}/api/public/clinic/${slug}/book`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ patient: { name: "Link Bloqueado", phone }, serviceId: servico.id, startsAt: vago }) });
+      const r = await fetch(`${BASE}/api/public/clinic/dra-helena-vilar/book`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ patient: { name: "Link Bloqueado", phone }, serviceId: servico.id, startsAt: vago }) });
       return { status: r.status, json: await r.json() };
     };
     assert.equal((await med("PUT", `/clientes/${id}/link`, { pode: false })).status, 403);
@@ -1359,7 +1360,7 @@ try {
     assert.equal(ok.json.empresa.endereco.bairro, "Centro");
     assert.equal(ok.json.empresa.enderecoAntigo, "");
     const slug = db.prepare("SELECT slug FROM clinics WHERE id = ?").get(C).slug;
-    const site = await (await fetch(`${BASE}/api/public/clinic/${slug}`)).json();
+    const site = await (await fetch(`${BASE}/api/public/clinic/dra-helena-vilar`)).json();
     assert.equal(site.clinic.address, "Rua das Flores, 10 · Sala 2 · Centro · CEP 01000-000");
     const texto = JSON.stringify(site);
     assert.ok(!texto.includes("Clínica Teste Ltda") && !texto.includes("Responsável Fictícia"), "dado interno não vai para o site");
@@ -1425,8 +1426,8 @@ try {
       const r = await fetch(`${BASE}/api/public${url}`, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : undefined);
       return { status: r.status, json: await r.json() };
     };
-    const livres = async (extra = "") => (await pub(`/clinic/${slug}/slots?date=${hoje}&days=14&serviceId=${s.id}${extra}`)).json.slots;
-    const marcar = async (fone, slot) => pub(`/clinic/${slug}/book`, { serviceId: s.id, startsAt: slot.startsAt, professionalId: slot.professionalIds[0], patient: { name: "Site Fictícia", phone: fone } });
+    const livres = async (extra = "") => (await pub(`/clinic/dra-helena-vilar/slots?date=${hoje}&days=14&serviceId=${s.id}${extra}`)).json.slots;
+    const marcar = async (fone, slot) => pub(`/clinic/dra-helena-vilar/book`, { serviceId: s.id, startsAt: slot.startsAt, professionalId: slot.professionalIds[0], patient: { name: "Site Fictícia", phone: fone } });
 
     assert.equal((await dono("PUT", "/configuracoes/online", { antecedenciaMin: 7 })).code, "INVALID_NOTICE");
     assert.equal((await dono("PUT", "/configuracoes/online", { aviso: "x".repeat(201) })).code, "NOTICE_TOO_LONG");
@@ -1434,7 +1435,7 @@ try {
     await dono("PUT", "/configuracoes/online", { antecedenciaMin: 4320, aviso: "Chegue 10 minutos antes." });
     assert.ok((await livres()).every((x) => Date.parse(x.startsAt) >= Date.now() + 4319 * 60_000));
     if (Date.parse(cedo.startsAt) < Date.now() + 70 * 3_600_000) assert.equal((await marcar("11900006611", cedo)).status, 409, "não dá para furar a antecedência");
-    assert.equal((await pub(`/clinic/${slug}`)).json.clinic.online.aviso, "Chegue 10 minutos antes.");
+    assert.equal((await pub(`/clinic/dra-helena-vilar`)).json.clinic.online.aviso, "Chegue 10 minutos antes.");
 
     const longe = (await livres()).slice(-6);
     const antigo = await marcar("11900006612", longe[0]);
@@ -1560,12 +1561,12 @@ try {
 
     // Link: some da lista e é recusado se tentar direto.
     const nove = `${dia}T09:00:00-03:00`;
-    const slots = async (q) => (await pub(`/clinic/${slug}/slots?date=${dia}&days=1&${q}`)).json.slots.map((x) => x.startsAt).join();
+    const slots = async (q) => (await pub(`/clinic/dra-helena-vilar/slots?date=${dia}&days=1&${q}`)).json.slots.map((x) => x.startsAt).join();
     assert.ok(!(await slots(`serviceId=${s.id}`)).includes("T09:00"));
     const pessoa = { name: "Lia Link", phone: "11900008802", lgpdConsent: true, consent: true };
     const terceiro = db.prepare("SELECT id FROM professionals WHERE clinic_id = ? AND active = 1 AND id NOT IN (?, ?) LIMIT 1").get(C, p1, p2)?.id || p2;
-    assert.equal((await pub(`/clinic/${slug}/book`, { serviceId: s.id, professionalId: terceiro, startsAt: nove, patient: pessoa, ...pessoa })).status, 409);
-    const ok = await pub(`/clinic/${slug}/book`, { serviceId: s.id, professionalId: p1, startsAt: `${dia}T14:00:00-03:00`, patient: pessoa, ...pessoa });
+    assert.equal((await pub(`/clinic/dra-helena-vilar/book`, { serviceId: s.id, professionalId: terceiro, startsAt: nove, patient: pessoa, ...pessoa })).status, 409);
+    const ok = await pub(`/clinic/dra-helena-vilar/book`, { serviceId: s.id, professionalId: p1, startsAt: `${dia}T14:00:00-03:00`, patient: pessoa, ...pessoa });
     assert.equal(ok.status, 201, JSON.stringify(ok.json));
     const linha = db.prepare("SELECT * FROM appointments WHERE service_id = ? AND substr(starts_at, 12, 5) = '14:00'").get(s.id);
     assert.equal(linha.room_id, sala);
@@ -1591,17 +1592,17 @@ try {
 
   await test("Serviços: link respeita quem aparece, quem atende e o preço escondido", async () => {
     const slug = db.prepare("SELECT slug FROM clinics WHERE id = ?").get(C).slug;
-    const pagina = async () => (await fetch(`${BASE}/api/public/clinic/${slug}`)).json();
+    const pagina = async () => (await fetch(`${BASE}/api/public/clinic/dra-helena-vilar`)).json();
     const s = (await dono("POST", "/studio/services", { name: "Serviço discreto", category: "Facial", durationMin: 30, priceCents: 45678, hidePrice: true, onlineProfessionalIds: [prof] })).json.service;
     const dado = JSON.stringify(await pagina());
     assert.ok(dado.includes("Serviço discreto") && !dado.includes("45678"));
     let dia = addDaysToDateStr(hoje, 14);
     while (new Date(`${dia}T12:00:00Z`).getUTCDay() !== 3) dia = addDaysToDateStr(dia, 1);
     const outro = db.prepare("SELECT id FROM professionals WHERE clinic_id = ? AND active = 1 AND id != ? LIMIT 1").get(C, prof).id;
-    const slots = async (q) => (await (await fetch(`${BASE}/api/public/clinic/${slug}/slots?date=${dia}&days=1&serviceId=${s.id}${q}`)).json()).slots;
+    const slots = async (q) => (await (await fetch(`${BASE}/api/public/clinic/dra-helena-vilar/slots?date=${dia}&days=1&serviceId=${s.id}${q}`)).json()).slots;
     assert.ok((await slots("")).length > 0);
     assert.equal((await slots(`&professionalId=${outro}`)).length, 0);
-    const book = (professionalId, hora) => fetch(`${BASE}/api/public/clinic/${slug}/book`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ serviceId: s.id, professionalId, startsAt: `${dia}T${hora}:00-03:00`, name: "Dora Discreta", phone: "11900008803", lgpdConsent: true, consent: true, patient: { name: "Dora Discreta", phone: "11900008803", lgpdConsent: true } }) });
+    const book = (professionalId, hora) => fetch(`${BASE}/api/public/clinic/dra-helena-vilar/book`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ serviceId: s.id, professionalId, startsAt: `${dia}T${hora}:00-03:00`, name: "Dora Discreta", phone: "11900008803", lgpdConsent: true, consent: true, patient: { name: "Dora Discreta", phone: "11900008803", lgpdConsent: true } }) });
     assert.ok((await book(outro, "16:00")).status >= 400);
     const r = await book(prof, "16:00");
     const corpo = await r.text();
@@ -1990,10 +1991,9 @@ try {
   });
 
   await test("Planejamento 3D → Injetáveis: cada ponto no lado e na região certos, produto e lote de uma vez, baixa no estoque", async () => {
-    const { ZONAS, paraModelo } = await import("../server/plano-para-injetaveis.mjs");
+    const { ZONAS } = await import("../server/plano-para-injetaveis.mjs");
     for (const [z, [, c]] of Object.entries(ZONAS)) {
-      const q = paraModelo(c);
-      assert.ok(q.every(Number.isFinite) && (c[0] ? q[0] > 0.015 : Math.abs(q[0]) < 0.01), `${z}: lado trocado (${q})`);
+      assert.ok(c.every(Number.isFinite) && c[0] >= 0, `${z}: o centro é o do lado esquerdo`);
     }
     const pid = await paciente("Leva Tresde");
     const m = (x) => ({ id: crypto.randomUUID().slice(0, 8), tipo: "punto", producto: "toxina", cantidad: 4, zona: "frente", puntos: [0.2, 0.62, 0.44], normales: [0, 0, 1], espejo: false, ...x });
@@ -2020,6 +2020,8 @@ try {
     ]);
     assert.ok(mapa.pontos[0].x > 0 && mapa.pontos[1].x < 0);
     assert.equal(mapa.notes, "Rever");
+    assert.equal(mapa.modelo, "rosto", "mesma cabeça do planejamento");
+    assert.deepEqual([mapa.pontos[0].x, mapa.pontos[0].y, mapa.pontos[0].z], [0.2, 0.62, 0.44], "no mesmo lugar");
     assert.equal((await med("POST", `/planejamento3d/${plano}/injetaveis`, {})).code, "PLAN_LINKED");
     assert.equal((await med("POST", `/injetaveis/${mapa.id}/aplicar`, {})).code, "INCOMPLETE_POINT", "sem marca não aplica");
     const lotes = db.prepare("SELECT l.id, p.tipo FROM stock_lots l JOIN stock_products p ON p.id = l.product_id WHERE l.clinic_id = ? AND p.name LIKE '%(exemplo)'").all(C);
@@ -2082,6 +2084,182 @@ try {
     assert.deepEqual([l.pontos, l.fora], [2, 1]);
     const mapa = (await med("GET", `/injetaveis?patientId=${pid}`)).json.mapas[0];
     assert.deepEqual(mapa.pontos.map((p) => [p.previsto, p.tipo, p.dose, p.unidade]), [["Harmonização Full Face Teste", "preenchedor", 1, "mL"], ["Botox Testa Teste", "toxina", 8, "U"]]);
+  });
+
+  await test("Mapa de injetáveis: PDF com ou sem fotos, WhatsApp pede telefone e só a equipe clínica envia", async () => {
+    const pid = await paciente("Mapa Enviado");
+    const ponto = { tipo: "toxina", label: "Testa", region: "frente", dose: 4, unidade: "U", x: 0.1, y: 0.6, z: 0.4, nota: "SEGREDO DA EQUIPE" };
+    const m = (await med("POST", "/injetaveis", { patientId: pid, area: "facial", modelo: "rosto", title: "Terço superior", notes: "", pontos: [ponto] })).json.mapa;
+    assert.equal(m.modelo, "rosto");
+    const corpo = (await med("POST", "/injetaveis", { patientId: pid, area: "corporal", modelo: "rosto", title: "", notes: "", pontos: [ponto] })).json.mapa;
+    assert.equal(corpo.modelo, "", "o corpo continua no modelo de corpo inteiro");
+    const jpeg = Buffer.from("/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=", "base64").toString("base64");
+    for (const imagens of [[], [{ titulo: "Frente", jpeg }]]) {
+      const r = await med("POST", `/injetaveis/${m.id}/pdf`, { imagens, observacoes: false });
+      assert.equal(r.status, 200, JSON.stringify(r.json));
+      assert.equal(r.buf.subarray(0, 4).toString(), "%PDF");
+    }
+    assert.equal((await med("POST", `/injetaveis/${m.id}/pdf`, { imagens: [{ titulo: "x", jpeg: "AAAA" }] })).code, "INVALID_IMAGE");
+    assert.equal((await rec("POST", `/injetaveis/${m.id}/pdf`, {})).status, 403);
+    const w = await med("POST", `/injetaveis/${m.id}/whatsapp`, { imagens: [] });
+    assert.equal(w.status, 200, JSON.stringify(w.json));
+    assert.ok(w.json.enviado || w.json.whatsappUrl.startsWith("https://wa.me/"), "sem WhatsApp ligado, sobra o link");
+    db.prepare("UPDATE patients SET phone = '' WHERE id = ?").run(pid);
+    assert.equal((await med("POST", `/injetaveis/${m.id}/whatsapp`, {})).code, "INVALID_PHONE");
+  });
+
+  await test("Venda cria o contrato na ficha: plano, serviço e orçamento com pacote; desfazer cancela junto", async () => {
+    if (!(await rec("GET", "/caixa")).json.caixa) await rec("POST", "/caixa/abrir", { openingCents: 0 });
+    const pid = await paciente("Contrato Automatico");
+    const item = { serviceId: servico.id, name: servico.name, sessions: 5 };
+    const base = { description: "", items: [item], priceCents: 50000, validityDays: 90, maxInstallments: 3 };
+    const plano = (await dono("POST", "/planos", { ...base, name: "Plano Contrato" })).json.plano;
+    const pacote = (await dono("POST", "/planos", { ...base, kind: "pacote", name: "Combo Contrato" })).json.plano;
+    assert.deepEqual([plano.kind, pacote.kind], ["plano", "pacote"]);
+    assert.equal((await dono("PUT", `/planos/${pacote.id}`, { ...base, name: "Combo Contrato" })).json.plano.kind, "pacote", "sem dizer, não muda de cadastro");
+    const ler = async () => (await rec("GET", `/contracts?patientId=${pid}`)).json;
+
+    const pv = (await rec("POST", "/planos/vendas", { patientId: pid, planId: plano.id, installments: 2, firstPaid: true, method: "pix" })).json.venda;
+    let [ct] = (await ler()).contracts;
+    assert.deepEqual([ct.title, ct.status, ct.totalCents, ct.paidCents, ct.origem, ct.sessions.total], ["Plano Contrato", "ativo", 50000, 25000, "plano", 5]);
+    const det = (await rec("GET", `/contracts/${ct.id}`)).json.contract;
+    assert.deepEqual(det.schedule.map((t) => [t.status, t.amountCents]), [["paid", 25000], ["pending", 25000]]);
+    assert.equal((await rec("POST", `/contracts/${ct.id}/status`, { status: "cancelado" })).code, "CONTRACT_FROM_SALE");
+    await dono("PUT", `/contracts/${ct.id}`, { totalCents: 1, terms: "Texto extra" });
+    [ct] = (await ler()).contracts;
+    assert.deepEqual([ct.totalCents, ct.terms], [50000, "Texto extra"], "o valor é o da venda");
+    await dono("POST", `/planos/vendas/${pv.id}/cancelar`, { motivo: "teste" });
+    assert.equal((await ler()).contracts[0].status, "cancelado");
+
+    const s = await rec("POST", "/caixa/vendas", { patientId: pid, itens: [{ kind: "servico", id: servico.id, qty: 1 }], pagamentos: [], emAberto: true });
+    assert.equal(s.status, 201, JSON.stringify(s.json));
+    assert.equal((await ler()).contracts.find((c) => c.status === "ativo").origem, "venda");
+    await rec("POST", `/caixa/vendas/${s.json.venda.id}/desfazer`, {});
+    assert.equal((await ler()).contracts.filter((c) => c.status === "ativo").length, 0);
+
+    const o = (await dono("POST", `/patients/${pid}/proposals`, { title: "Orçamento com pacote", items: [{ name: pacote.name, qty: 2, unitCents: 50000, planId: pacote.id }, { name: servico.name, qty: 1, unitCents: 10000, serviceId: servico.id }, { name: "Alheio", qty: 1, unitCents: 0, planId: "nao-existe" }], depositCents: 0 })).json.proposal;
+    const v = await rec("POST", `/caixa/orcamentos/${o.id}/vender`, { pagamentos: [{ method: "pix", amountCents: 55000 }], emAberto: true });
+    assert.equal(v.status, 201, JSON.stringify(v.json));
+    const doPacote = (await rec("GET", `/planos/vendas?patientId=${pid}`)).json.vendas.find((x) => x.status === "ativo");
+    assert.deepEqual([doPacote.kind, doPacote.naVenda, doPacote.items[0].sessions, doPacote.finalCents, doPacote.paidCents], ["pacote", true, 10, 100000, 50000]);
+    const ativo = (await ler()).contracts.filter((c) => c.status === "ativo");
+    assert.equal(ativo.length, 1, "um contrato só para o orçamento todo");
+    assert.equal(ativo[0].items.reduce((n, i) => n + i.totalCents, 0), 110000);
+    await rec("POST", `/planos/vendas/${doPacote.id}/usar`, { itemId: doPacote.items[0].id });
+    assert.equal((await rec("POST", `/caixa/vendas/${v.json.venda.id}/desfazer`, {})).code, "PLAN_IN_USE");
+    const uso = (await rec("GET", `/planos/vendas?patientId=${pid}`)).json.vendas.find((x) => x.id === doPacote.id).sessions[0];
+    await rec("POST", `/planos/vendas/${doPacote.id}/sessoes/${uso.id}/desfazer`);
+    assert.equal((await rec("POST", `/caixa/vendas/${v.json.venda.id}/desfazer`, {})).status, 200);
+    assert.ok((await ler()).contracts.every((c) => c.status === "cancelado"));
+    assert.equal((await med("GET", `/contracts?patientId=${pid}`)).status, 403, "preço é do balcão e da gestão");
+
+    // Venda de antes: sem contrato até alguém pedir.
+    const p2 = (await rec("POST", "/planos/vendas", { patientId: pid, planId: plano.id })).json.venda;
+    db.prepare("DELETE FROM contracts WHERE patient_plan_id = ?").run(p2.id);
+    const [falta] = (await ler()).semContrato;
+    assert.equal(falta.patientPlanId, p2.id);
+    assert.equal((await rec("POST", "/contracts/da-venda", { patientPlanId: p2.id })).status, 201);
+    assert.equal((await ler()).semContrato.length, 0);
+  });
+
+  await test("Texto do contrato: cláusula por cláusula, padrão da clínica só nos próximos e contrato fechado não muda", async () => {
+    const pid = await paciente("Clausula Teste");
+    const novo = async () => (await rec("POST", "/contracts", { kind: "paciente", patientId: pid, title: "Contrato de texto", items: [{ name: "Item", qty: 1, unitCents: 10000 }] })).json.contract;
+    const a = await novo();
+    assert.equal(a.clausulas.length, 7);
+    assert.ok(a.clausulas[0].texto.includes("{{servicos}}"));
+    const minha = [{ titulo: "Do Teste", texto: "Primeiro.\n\nSegundo." }, a.clausulas[1]];
+    const b = await rec("PUT", `/contracts/${a.id}`, { clausulas: minha });
+    assert.deepEqual(b.json.contract.clausulas, minha);
+    assert.equal(b.json.contract.totalCents, 10000);
+    for (const ruim of [[], [{ titulo: "", texto: "x" }], [{ titulo: "x", texto: "" }], "texto"]) assert.equal((await rec("PUT", `/contracts/${a.id}`, { clausulas: ruim })).code, "INVALID_CLAUSES");
+    assert.equal((await rec("PUT", "/contracts/padrao", { clausulas: minha })).status, 403);
+    assert.equal((await dono("PUT", "/contracts/padrao", { clausulas: [minha[0]] })).json.proprio, true);
+    assert.equal((await novo()).clausulas.length, 1);
+    assert.equal((await rec("GET", `/contracts/${a.id}`)).json.contract.clausulas.length, 2, "o que já existe não muda");
+    assert.equal((await dono("PUT", "/contracts/padrao", { clausulas: null })).json.proprio, false);
+    assert.equal((await novo()).clausulas.length, 7);
+    await rec("POST", `/contracts/${a.id}/status`, { status: "cancelado" });
+    assert.equal((await rec("PUT", `/contracts/${a.id}`, { clausulas: minha })).code, "CONTRACT_CLOSED");
+  });
+
+  await test("Site: partes, páginas, rascunho, fotos e conflito", async () => {
+    const pub = async () => (await fetch(`${BASE}/api/public/clinic/dra-helena-vilar`)).json();
+    const antes = await pub();
+    assert.deepEqual(antes.site.paginas.map((p) => p.endereco), [""]);
+    assert.deepEqual(antes.site.paginas[0].blocos.map((b) => b.tipo).slice(0, 3), ["capa", "faixa", "servicos"]);
+    assert.equal((await rec("GET", "/site")).status, 403);
+    assert.equal((await med("PUT", "/site", {})).status, 403);
+    const g = (await dono("GET", "/site")).json;
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64").toString("base64");
+    const foto = (await dono("POST", "/midia", { alvo: "site", file: { name: "a.png", mime: "image/png", dataBase64: png } })).json.url;
+    const site = structuredClone(g.site);
+    const capa = site.paginas[0].blocos[0];
+    delete capa.dados.imagem; delete capa.dados.apoio;
+    capa.dados.titulo = "Título pelo editor";
+    site.paginas[0].blocos[1].oculto = true;
+    site.paginas[0].blocos[1].dados = { linhas: "Segredo escondido" };
+    const nova = (id, titulo, publicada, dados) => ({ id, titulo, endereco: "", publicada, noMenu: true, blocos: [{ id: `b${id}`, tipo: "foto_texto", dados }, { id: "capa_x", tipo: "inventado", dados: {} }] });
+    site.paginas.push(nova("p_um", "Ação & Beleza", true, { titulo: "<b>oi</b>", imagem: foto, extra: 1, botao: { texto: "Ir", acao: "link", destino: "https://exemplo.com/a" } }), nova("p_dois", "Rascunho", false, { titulo: "Ainda não" }));
+    const put = (x, versao = g.versao) => dono("PUT", "/site", { site: x, versao });
+    const com = (fn) => { const x = structuredClone(site); fn(x); return x; };
+    assert.equal((await put(com((x) => { x.paginas[1].blocos[0].dados.botao.destino = "javascript:alert(1)"; }))).code, "INVALID_LINK");
+    assert.equal((await put(com((x) => { x.paginas[1].blocos[0].dados.imagem = "/midia/outra/img_a.png"; }))).code, "INVALID_IMAGE");
+    assert.equal((await put(com((x) => { x.paginas[2].titulo = "acao beleza"; }))).code, "ADDRESS_IN_USE");
+    assert.equal((await put(com((x) => { x.paginas.shift(); }))).code, "HOME_REQUIRED");
+    const ok = await put(site);
+    assert.equal(ok.status, 200, JSON.stringify(ok.json));
+    assert.equal((await put(site)).code, "SITE_CHANGED");
+    const d = await pub();
+    assert.equal(d.clinic.heroHeadline, "Título pelo editor");
+    assert.equal(d.clinic.heroImage, antes.clinic.heroImage, "foto da capa não mexida fica");
+    assert.ok(!JSON.stringify(d).includes("Segredo escondido") && !JSON.stringify(d).includes("Ainda não"));
+    assert.deepEqual(d.site.paginas.map((p) => p.endereco), ["", "acao-beleza"]);
+    assert.deepEqual(d.site.paginas[1].blocos.map((b) => [b.tipo, Object.keys(b.dados).sort().join()]), [["foto_texto", "botao,imagem,titulo"]]);
+    assert.equal((await fetch(BASE + foto)).status, 200);
+    const s2 = structuredClone(ok.json.site);
+    s2.paginas.length = 1;
+    s2.paginas[0].blocos[1] = { ...s2.paginas[0].blocos[1], oculto: false, dados: {} };
+    s2.paginas[0].blocos[0].dados.titulo = antes.clinic.heroHeadline;
+    assert.equal((await put(s2, ok.json.versao)).status, 200);
+    assert.equal((await fetch(BASE + foto)).status, 404, "foto que saiu do site sai do ar");
+    assert.deepEqual((await pub()).site, antes.site);
+  });
+
+  await test("Atualizador: só vai para a frente, preserva os dados e desfaz se falhar", async () => {
+    const { versaoNova, instalar } = await import("./atualizar.mjs");
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "atualiza-"));
+    const [A, N] = ["a".repeat(40), "b".repeat(40)];
+    const por = (dir, arqs) => { for (const [f, t] of Object.entries(arqs)) { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), t); } };
+    const app = path.join(tmp, "app");
+    por(app, { VERSAO: `${A} 2026-12-01T00:00:00Z`, "server/index.mjs": "velho", "package-lock.json": "1", "node_modules/express/x": "1", "dist/index.html": "velho", "data/pulso.sqlite": "dados", "data/chave": "k", ".env": "S=1", "meu.txt": "meu" });
+    por(path.join(tmp, "pac", "repo"), { VERSAO: `${N} 2026-12-20T00:00:00Z`, "server/index.mjs": "novo", "package-lock.json": "1", "data/pulso.sqlite": "NÃO", ".env": "NÃO" });
+    spawnSync("tar", ["-czf", path.join(tmp, "p.tgz"), "-C", path.join(tmp, "pac"), "repo"]);
+    let status = "ahead";
+    const srv = http.createServer((q, r) => {
+      if (q.url.startsWith("/commits")) return r.end(JSON.stringify({ sha: N, commit: { committer: { date: "2026-12-20T00:00:00Z" } } }));
+      if (q.url.startsWith("/compare")) return r.end(JSON.stringify({ status }));
+      return r.end(fs.readFileSync(path.join(tmp, "p.tgz")));
+    });
+    await new Promise((f) => srv.listen(0, "127.0.0.1", f));
+    const u = `http://127.0.0.1:${srv.address().port}`;
+    const github = { api: u, pacote: () => `${u}/p` };
+    const le = (f) => fs.readFileSync(path.join(app, f), "utf8");
+    try {
+      assert.equal(await versaoNova(app, github), N);
+      status = "behind"; assert.equal(await versaoNova(app, github), null);
+      status = "diverged"; assert.equal(await versaoNova(app, github), N);
+      por(app, { VERSAO: `${A} 2026-12-25T00:00:00Z` }); assert.equal(await versaoNova(app, github), null, "não volta no tempo");
+      await assert.rejects(instalar(app, N, { github, montar: () => { throw new Error("quebrou"); } }), /quebrou/);
+      assert.equal(le("server/index.mjs"), "velho");
+      assert.equal(le("node_modules/express/x"), "1");
+      await instalar(app, N, { github, montar: (dir, pacotes) => { assert.equal(pacotes, false); por(dir, { "dist/index.html": "novo" }); } });
+      assert.deepEqual(["server/index.mjs", "dist/index.html", "data/pulso.sqlite", "data/chave", ".env", "meu.txt", "node_modules/express/x", "data/antes-da-atualizacao/pulso.sqlite", ".atualizacao/anterior/server/index.mjs"].map(le), ["novo", "novo", "dados", "k", "S=1", "meu", "1", "dados", "velho"]);
+      assert.equal(await versaoNova(app, github), null);
+    } finally {
+      srv.close();
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
   });
 
   await test("LGPD: a exportação leva tudo e apagar limpa só quem nunca foi atendido", async () => {

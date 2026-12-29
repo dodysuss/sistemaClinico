@@ -176,7 +176,7 @@ export function createPlanejamento3d(db, { dir }) {
     const plano = safeJsonParse(r.plan_json, null);
     const { pontos, fora } = pontosDoPlano(plano);
     if (!pontos.length) throw falha(400, fora ? "Nada neste planejamento é injetável. Se um procedimento for, escolha o tipo dele em Serviços, no campo “No planejamento 3D”." : "Marque ao menos um ponto no planejamento.", "EMPTY_MAP");
-    const mapaId = criarMapa(db, req, { patientId: r.patient_id, appointmentId: a?.id || null, area: "facial", title: r.title || "Planejamento 3D", notes: plano.datos?.notas, pontos, planoId: r.id });
+    const mapaId = criarMapa(db, req, { patientId: r.patient_id, appointmentId: a?.id || null, area: "facial", title: r.title || "Planejamento 3D", notes: plano.datos?.notas, pontos, planoId: r.id, modelo: "rosto" });
     res.status(201).json({ mapaId, pontos: pontos.length, fora });
   }));
 

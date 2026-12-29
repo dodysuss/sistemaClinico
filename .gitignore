@@ -20,3 +20,6 @@ scripts/popular-3-meses.mjs
 
 # cache do Angular (planejamento/)
 planejamento/.angular/
+
+# atualizador do iniciar.bat
+.atualizacao/

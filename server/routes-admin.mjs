@@ -3458,6 +3458,7 @@ export function createAdminRouter(db, { aoApagarPaciente, sinaisDosPacientes } =
       consentimentos: todos("SELECT * FROM patient_consents WHERE patient_id = ? AND clinic_id = ? ORDER BY recorded_at DESC", patient.id, clinic.id),
       documentos_para_assinar: todos("SELECT * FROM signature_requests WHERE patient_id = ? AND clinic_id = ? ORDER BY created_at", patient.id, clinic.id),
       propostas: todos("SELECT * FROM proposals WHERE patient_id = ?", patient.id),
+      contratos: todos("SELECT * FROM contracts WHERE patient_id = ? AND clinic_id = ? ORDER BY created_at", patient.id, clinic.id),
       compras_de_produtos: todos("SELECT s.created_at, i.name, i.qty, i.net_cents, s.undone_at FROM sale_items i JOIN sales s ON s.id = i.sale_id WHERE s.patient_id = ? AND s.clinic_id = ? ORDER BY s.created_at", patient.id, clinic.id),
       pagamentos: todos("SELECT * FROM transactions WHERE patient_id = ? AND clinic_id = ?", patient.id, clinic.id),
       whatsapp: contatos.map((c) => ({
@@ -4458,6 +4459,7 @@ export function createAdminRouter(db, { aoApagarPaciente, sinaisDosPacientes } =
         });
       }
 
+      const doCadastro = (tabela, id) => db.prepare(`SELECT 1 FROM ${tabela} WHERE id = ? AND clinic_id = ?`).get(String(id), clinic.id);
       const rawItems = Array.isArray(body.items) ? body.items : [];
       const items = rawItems
         .map((it) => ({
@@ -4465,6 +4467,9 @@ export function createAdminRouter(db, { aoApagarPaciente, sinaisDosPacientes } =
           description: String(it?.description || "").trim().slice(0, 300),
           qty: Math.max(1, Number(it?.qty || 1)),
           unit_cents: Math.max(0, Number(it?.unitCents ?? it?.unit_cents ?? 0)),
+          // De qual cadastro veio: é o que liga a venda ao serviço, ao plano ou ao pacote.
+          serviceId: it?.serviceId && doCadastro("services", it.serviceId) ? String(it.serviceId) : null,
+          planId: it?.planId && doCadastro("treatment_plans", it.planId) ? String(it.planId) : null,
         }))
         .filter((it) => it.name.length > 0);
 

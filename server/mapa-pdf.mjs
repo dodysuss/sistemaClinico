@@ -1,0 +1,100 @@
+/** Mapa de injetáveis em PDF, para o paciente: as imagens do 3D com os pontos numerados, os totais e a lista de pontos. */
+import { jsPDF } from "jspdf";
+import { cabecalhoDaClinica, diaDe, letras } from "./recibos.mjs";
+import { ehJpg, falha, limpo } from "./rotas-util.mjs";
+
+const TIPO = { toxina: "Toxina botulínica", preenchedor: "Preenchedor", bioestimulador: "Bioestimulador", skinbooster: "Skinbooster", lipolitico: "Lipolítico", fios: "Fios", outro: "Outro" };
+const numero = (n) => n.toLocaleString("pt-BR", { maximumFractionDigits: 3 });
+const produtoDe = (p) => p.produto || p.previsto || TIPO[p.tipo] || "";
+
+/** Até 3 fotos JPEG quadradas, tiradas pela tela. Sem 3D, o PDF sai só com a lista. */
+export function lerImagens(lista) {
+  if (lista === undefined) return [];
+  if (!Array.isArray(lista) || lista.length > 3) throw falha(400, "Confira as imagens do mapa.", "INVALID_IMAGE");
+  return lista.map((i) => {
+    const buf = Buffer.from(String(i?.jpeg || ""), "base64");
+    if (buf.length > 1_500_000 || !ehJpg(buf)) throw falha(400, "Confira as imagens do mapa.", "INVALID_IMAGE");
+    return { titulo: limpo(i.titulo, 40), buf };
+  });
+}
+
+export function montarMapaPdf(c, p, mapa, { imagens = [], observacoes = false } = {}) {
+  const d = new jsPDF({ unit: "mm", format: "a4", compress: true });
+  const [E, D, FIM] = [18, 192, 280];
+  let y = 20;
+  const cabe = (mm) => {
+    if (y + mm <= FIM) return;
+    d.addPage();
+    y = 20;
+  };
+  const linha = (texto, { tam = 10, forte = false, cor = 40, x = E, largura = D - x } = {}) => {
+    const t = letras(texto);
+    if (!t) return;
+    d.setFont("helvetica", forte ? "bold" : "normal").setFontSize(tam);
+    const alto = tam * 0.3528 * 1.4;
+    for (const l of d.splitTextToSize(t, largura)) {
+      cabe(alto);
+      // Uma página nova volta à fonte padrão do arquivo.
+      d.setFont("helvetica", forte ? "bold" : "normal").setFontSize(tam).setTextColor(cor);
+      d.text(l, x, y);
+      y += alto;
+    }
+  };
+  const aplicado = mapa.status === "aplicado";
+  const titulo = mapa.title || (mapa.area === "facial" ? "Mapa facial" : "Mapa corporal");
+  d.setProperties({ title: letras(titulo), creator: "Sistema de Atendimento em Estética" });
+
+  for (const [texto, op] of cabecalhoDaClinica(c)) linha(texto, op);
+  y += 2;
+  d.setDrawColor(200).line(E, y, D, y);
+  y += 9;
+  linha(titulo, { tam: 17, forte: true, cor: 20 });
+  linha(`Paciente: ${p.name}`, { tam: 11 });
+  linha(aplicado ? `Aplicado em ${diaDe(mapa.appliedAt)} por ${mapa.appliedBy}${mapa.appliedRegistry ? ` (${mapa.appliedRegistry})` : ""}` : `Planejamento de ${diaDe(mapa.createdAt)}, por ${mapa.createdBy}. Ainda não aplicado.`, { tam: 11 });
+  y += 2;
+
+  if (imagens.length) {
+    const vao = 5;
+    const lado = Math.min(imagens.length === 1 ? 100 : 86, (D - E - vao * (imagens.length - 1)) / imagens.length);
+    const x0 = (E + D - lado * imagens.length - vao * (imagens.length - 1)) / 2;
+    imagens.forEach((im, i) => {
+      const x = x0 + i * (lado + vao);
+      d.addImage(im.buf, "JPEG", x, y, lado, lado);
+      d.setFont("helvetica", "normal").setFontSize(9).setTextColor(90).text(letras(im.titulo), x + lado / 2, y + lado + 4.5, { align: "center" });
+    });
+    y += lado + 13;
+  }
+
+  const totais = new Map();
+  for (const x of mapa.pontos) if (x.dose) totais.set(`${produtoDe(x)}|${x.unidade}`, Math.round(((totais.get(`${produtoDe(x)}|${x.unidade}`) || 0) + x.dose) * 1000) / 1000);
+  if (totais.size) {
+    linha("Total por produto", { tam: 12, forte: true, cor: 20 });
+    for (const [k, total] of totais) linha(`${numero(total)} ${k.slice(k.lastIndexOf("|") + 1)} de ${k.slice(0, k.lastIndexOf("|"))}`);
+    y += 4;
+  }
+
+  cabe(20);
+  linha("Pontos", { tam: 12, forte: true, cor: 20 });
+  y += 1;
+  mapa.pontos.forEach((x, i) => {
+    cabe(11);
+    const topo = y;
+    linha(`${i + 1}`, { forte: true, largura: 8 });
+    y = topo;
+    linha(x.label, { forte: true, x: E + 9 });
+    linha([produtoDe(x), x.dose ? `${numero(x.dose)} ${x.unidade}` : "", x.plano, x.lote ? `lote ${x.lote}` : "", x.validade ? `validade ${x.validade.split("-").reverse().join("/")}` : "", observacoes ? x.nota : ""].filter(Boolean).join("  |  "), { tam: 9, cor: 90, x: E + 9 });
+    y += 1.5;
+  });
+  if (observacoes && mapa.notes) {
+    y += 3;
+    cabe(16);
+    linha("Observações", { tam: 12, forte: true, cor: 20 });
+    linha(mapa.notes);
+  }
+  const paginas = d.getNumberOfPages();
+  for (let i = 1; i <= paginas; i++) {
+    d.setPage(i);
+    d.setFont("helvetica", "normal").setFontSize(8.5).setTextColor(110).text(letras(`${c.name}  |  Emitido em ${diaDe(new Date().toISOString())}  |  Página ${i} de ${paginas}`), 105, 289, { align: "center" });
+  }
+  return { nome: aplicado ? "mapa-da-aplicacao.pdf" : "mapa-do-planejamento.pdf", buf: Buffer.from(d.output("arraybuffer")) };
+}

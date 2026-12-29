@@ -50,6 +50,17 @@ export function createMidiaStatic(midiaDir) {
   };
 }
 
+/** Apaga a foto do disco só se nada mais no sistema usa (site, capa, logo, galeria, equipe). */
+export function apagarFoto(db, midiaDir, clinicId, url) {
+  const pasta = clinicId.replace(/[^\w-]/g, "");
+  if (!url || !String(url).startsWith(`/midia/${pasta}/`)) return;
+  const c = db.prepare("SELECT * FROM clinics WHERE id = ?").get(clinicId) || {};
+  if ([c.site_json, c.hero_image, c.logo_url, c.gallery_json].some((x) => String(x || "").includes(url))) return;
+  if (db.prepare("SELECT 1 FROM professionals WHERE avatar_url = ? LIMIT 1").get(url) || db.prepare("SELECT 1 FROM users WHERE avatar_url = ? LIMIT 1").get(url)) return;
+  const fp = path.resolve(midiaDir, String(url).replace(/^\/midia\//, ""));
+  if (fp.startsWith(path.resolve(midiaDir) + path.sep)) fs.rmSync(fp, { force: true });
+}
+
 export function createMidiaRouter(db, { midiaDir }) {
   ensureMidiaSchema(db);
   const router = express.Router();
@@ -85,6 +96,7 @@ export function createMidiaRouter(db, { midiaDir }) {
   const apagarAntiga = (req, url) => {
     const pasta = req.clinic.id.replace(/[^\w-]/g, "");
     if (!url || !String(url).startsWith(`/midia/${pasta}/`)) return;
+    if (String(db.prepare("SELECT site_json FROM clinics WHERE id = ?").get(req.clinic.id)?.site_json || "").includes(url)) return;
     const fp = path.resolve(midiaDir, String(url).replace(/^\/midia\//, ""));
     if (fp.startsWith(path.resolve(midiaDir) + path.sep)) fs.rmSync(fp, { force: true });
   };
@@ -111,7 +123,7 @@ export function createMidiaRouter(db, { midiaDir }) {
   // Trocar logo, capa, colocar na galeria ou trocar a foto de um profissional.
   router.post("/", (req, res) => {
     const alvo = String(req.body?.alvo || "");
-    if (!["logo", "capa", "galeria", "profissional"].includes(alvo)) return res.status(400).json({ error: "Diga onde a foto vai.", code: "INVALID_TARGET" });
+    if (!["logo", "capa", "galeria", "profissional", "site"].includes(alvo)) return res.status(400).json({ error: "Diga onde a foto vai.", code: "INVALID_TARGET" });
     if (!hasAccess(req)) return negar(res);
     const clinic = db.prepare("SELECT * FROM clinics WHERE id = ?").get(req.clinic.id);
     let prof = null;

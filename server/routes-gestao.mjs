@@ -6,6 +6,9 @@ import { makeId, safeJsonParse } from "./db.mjs";
 import { audit } from "./security.mjs";
 import { generatePixQr, makePixTxid } from "./pix.mjs";
 import { hasAccess } from "./auth.mjs";
+import { contratoDaVenda, vendasSemContrato } from "./contrato-venda.mjs";
+import { clausulasDe, clausulasPadrao, lerClausulas, textoDoSistema } from "./contrato-texto.mjs";
+import { resumoPlano } from "./planos.mjs";
 
 /*
  * Gestão do dono: relatório do mês e contratos.
@@ -48,6 +51,11 @@ export function ensureGestaoSchema(db) {
     );
     CREATE INDEX IF NOT EXISTS idx_contracts_clinic ON contracts(clinic_id, status);
   `);
+  // Contrato que nasceu de uma venda ou de um plano: os pagamentos são os de lá.
+  addColumn(db, "contracts", "sale_id", "TEXT DEFAULT NULL");
+  addColumn(db, "contracts", "patient_plan_id", "TEXT DEFAULT NULL");
+  addColumn(db, "contracts", "clausulas_json", "TEXT NOT NULL DEFAULT ''");
+  addColumn(db, "clinics", "contrato_clausulas_json", "TEXT NOT NULL DEFAULT ''");
   addColumn(db, "transactions", "contract_id", "TEXT DEFAULT NULL");
   addColumn(db, "appointments", "contract_id", "TEXT DEFAULT NULL");
   addColumn(db, "patients", "contract_id", "TEXT DEFAULT NULL");
@@ -270,7 +278,7 @@ export function buildMonthReport(db, clinicId, month) {
 
 // ---------------------------------------------------------------- Contratos
 
-function nextNumber(db, clinicId) {
+export function nextNumber(db, clinicId) {
   const year = today().slice(0, 4);
   const rows = db.prepare("SELECT number FROM contracts WHERE clinic_id = ? AND number LIKE ?").all(clinicId, `CT-${year}-%`);
   const max = rows.reduce((m, r) => Math.max(m, Number(String(r.number).split("-")[2]) || 0), 0);
@@ -297,12 +305,34 @@ function cleanItems(db, clinicId, raw, kind) {
   return out;
 }
 
+const daVenda = (c) => Boolean(c.sale_id || c.patient_plan_id);
+
+const FORMA = { pix: "Pix", dinheiro: "Dinheiro", cartao_credito: "Cartão de crédito", cartao_debito: "Cartão de débito", transferencia: "Transferência" };
+/** Pagamentos da venda, juntando as partes do mesmo dia e da mesma forma (cada item da venda tem o próprio lançamento). */
+function pagamentosDaVenda(db, c) {
+  const coluna = c.sale_id ? "sale_id" : "patient_plan_id";
+  const grupos = new Map();
+  for (const t of db.prepare(`SELECT id, amount_cents, method, installments, due_date, paid_at, status FROM transactions WHERE clinic_id = ? AND ${coluna} = ? AND type = 'income' AND status != 'cancelled' ORDER BY due_date, created_at, rowid`).all(c.clinic_id, c.sale_id || c.patient_plan_id)) {
+    const pago = t.status === "paid";
+    const forma = !pago ? "A receber" : `${FORMA[t.method] || "Outra forma"}${t.installments > 1 ? ` em ${t.installments}x` : ""}`;
+    const k = `${t.status}|${forma}|${t.due_date}`;
+    const g = grupos.get(k);
+    if (g && c.sale_id) g.amount_cents += t.amount_cents;
+    else grupos.set(g ? t.id : k, { ...t, description: forma });
+  }
+  return [...grupos.values()];
+}
+
 function sessionsUsage(db, c) {
   if (c.kind !== "paciente" || !c.patient_id) return null;
-  const items = safeJsonParse(c.items_json, []);
+  const itens = safeJsonParse(c.items_json, []);
+  const planos = daVenda(c) ? db.prepare("SELECT * FROM patient_plans WHERE id = ? OR sale_id = ?").all(c.patient_plan_id, c.sale_id) : [];
+  const doPlano = planos.flatMap((v) => resumoPlano(db, v).items);
+  const contado = { total: doPlano.reduce((n, i) => n + i.sessions, 0), used: doPlano.reduce((n, i) => n + i.usadas, 0) };
+  const items = c.patient_plan_id ? [] : itens;
   const ids = items.map((i) => i.serviceId).filter(Boolean);
   const total = items.filter((i) => i.serviceId).reduce((n, i) => n + Number(i.qty || 0), 0);
-  if (!ids.length) return { total: 0, used: 0 };
+  if (!ids.length) return { ...contado, done: contado.used };
   const marks = ids.map(() => "?").join(",");
   const end = c.ends_on || "9999-12-31";
   const used = Number(
@@ -314,7 +344,7 @@ function sessionsUsage(db, c) {
       `)
       .get(c.clinic_id, c.patient_id, ...ids, c.starts_on, end)?.n || 0,
   );
-  return { total, used: Math.min(used, total || used), done: used };
+  return { total: total + contado.total, used: Math.min(used, total || used) + contado.used, done: used + contado.used };
 }
 
 function production(db, c, month) {
@@ -368,7 +398,7 @@ function production(db, c, month) {
 
 function formatContract(db, c, { month, detail = false } = {}) {
   const patient = c.patient_id ? db.prepare("SELECT id, name, cpf, phone, email FROM patients WHERE id = ?").get(c.patient_id) : null;
-  const installments = db
+  const installments = daVenda(c) ? pagamentosDaVenda(db, c) : db
     .prepare("SELECT id, description, amount_cents, due_date, status, paid_at FROM transactions WHERE contract_id = ? AND category != 'convenio' ORDER BY due_date")
     .all(c.id);
   const paid = installments.filter((t) => t.status === "paid").reduce((n, t) => n + t.amount_cents, 0);
@@ -381,6 +411,7 @@ function formatContract(db, c, { month, detail = false } = {}) {
     patientId: c.patient_id,
     patientName: patient?.name || "",
     proposalId: c.proposal_id,
+    origem: c.sale_id ? "venda" : c.patient_plan_id ? "plano" : "",
     clientType: tipoCliente(c.client_type),
     clientName: c.client_name,
     clientDoc: c.client_doc,
@@ -405,6 +436,7 @@ function formatContract(db, c, { month, detail = false } = {}) {
     expired: Boolean(c.ends_on && c.ends_on < today() && c.status === "ativo"),
   };
   if (detail) {
+    out.clausulas = clausulasDe(c);
     out.patient = patient ? { id: patient.id, name: patient.name, cpf: patient.cpf, phone: patient.phone, email: patient.email } : null;
     out.schedule = installments.map((t) => ({ id: t.id, description: t.description, amountCents: t.amount_cents, dueDate: t.due_date, status: t.status, paidAt: t.paid_at }));
     out.production = production(db, c, month || today().slice(0, 7));
@@ -417,6 +449,8 @@ function formatContract(db, c, { month, detail = false } = {}) {
 }
 
 function readBody(db, clinic, body, current) {
+  // Valor, itens e paciente são os da venda; só o texto muda.
+  if (current && daVenda(current)) body = { title: body.title, terms: body.terms, notes: body.notes };
   const kind = current ? current.kind : clip(body.kind, 20);
   if (!KINDS.has(kind)) throw fail(400, "Escolha o tipo: paciente ou convênio.", "INVALID_KIND");
   const pick = (k, fallback) => (body[k] !== undefined ? body[k] : fallback);
@@ -453,7 +487,7 @@ function readBody(db, clinic, body, current) {
 
   const itemsSum = items.reduce((n, i) => n + i.qty * i.unitCents, 0);
   const totalCents = kind === "paciente" ? cents(pick("totalCents", current ? current.total_cents : itemsSum)) : 0;
-  if (kind === "paciente" && totalCents <= 0) throw fail(400, "O valor do contrato precisa ser maior que zero.", "INVALID_AMOUNT");
+  if (kind === "paciente" && totalCents <= 0 && !(current && daVenda(current))) throw fail(400, "O valor do contrato precisa ser maior que zero.", "INVALID_AMOUNT");
 
   const startsOn = validDate(pick("startsOn", current?.starts_on || today()));
   if (!startsOn) throw fail(400, "Data de início inválida.", "INVALID_DATE");
@@ -494,7 +528,7 @@ function readBody(db, clinic, body, current) {
 
 /** Parcelas do contrato de paciente no Financeiro. Proposta já cobrada: aproveita o que existe. */
 function createInstallments(db, clinic, c) {
-  if (c.kind !== "paciente") return 0;
+  if (c.kind !== "paciente" || daVenda(c)) return 0;
   const has = db.prepare("SELECT COUNT(*) AS n FROM transactions WHERE contract_id = ?").get(c.id).n;
   if (has) return 0;
   const patient = db.prepare("SELECT name FROM patients WHERE id = ?").get(c.patient_id);
@@ -635,6 +669,12 @@ export function createGestaoRouter(db) {
   router.get(
     "/contracts",
     handle((req, res) => {
+      if (req.query.patientId) {
+        const p = db.prepare("SELECT id FROM patients WHERE id = ? AND clinic_id = ?").get(String(req.query.patientId), req.clinic.id);
+        if (!p) throw fail(404, "Paciente não encontrado.", "NOT_FOUND");
+        const rows = db.prepare("SELECT * FROM contracts WHERE clinic_id = ? AND patient_id = ? AND kind = 'paciente' ORDER BY created_at DESC").all(req.clinic.id, p.id);
+        return res.json({ contracts: rows.map((c) => formatContract(db, c)), semContrato: vendasSemContrato(db, req.clinic.id, p.id) });
+      }
       const kind = !hasAccess(req) ? "paciente" : KINDS.has(String(req.query.kind)) ? String(req.query.kind) : null;
       const rows = db
         .prepare(`SELECT * FROM contracts WHERE clinic_id = ? ${kind ? "AND kind = ?" : ""} ORDER BY CASE status WHEN 'ativo' THEN 0 WHEN 'rascunho' THEN 1 ELSE 2 END, created_at DESC`)
@@ -656,6 +696,23 @@ export function createGestaoRouter(db) {
           .filter((r) => !r.ends_on || r.ends_on >= t)
           .map((r) => ({ id: r.id, number: r.number, name: r.client_name, title: r.title, clientType: tipoCliente(r.client_type), serviceIds: safeJsonParse(r.items_json, []).map((i) => i.serviceId).filter(Boolean) })),
       });
+    }),
+  );
+
+  /** Texto que os próximos contratos de paciente vão usar. Os que já existem ficam como estão. */
+  const lerPadrao = (clinicId) => {
+    const c = db.prepare("SELECT contrato_clausulas_json FROM clinics WHERE id = ?").get(clinicId);
+    return { clausulas: clausulasPadrao(c, "paciente"), proprio: Boolean(c.contrato_clausulas_json), sistema: textoDoSistema() };
+  };
+  router.get("/contracts/padrao", handle((req, res) => res.json(lerPadrao(req.clinic.id))));
+  router.put(
+    "/contracts/padrao",
+    handle((req, res) => {
+      if (!hasAccess(req)) throw fail(403, "O texto padrão é da gestão.", "ROLE_FORBIDDEN");
+      const l = req.body?.clausulas === null ? "" : JSON.stringify(lerClausulas(req.body?.clausulas));
+      db.prepare("UPDATE clinics SET contrato_clausulas_json = ?, updated_at = ? WHERE id = ?").run(l, new Date().toISOString(), req.clinic.id);
+      audit(db, req, "contract.template_updated", { meta: { proprio: Boolean(l) } });
+      return res.json(lerPadrao(req.clinic.id));
     }),
   );
 
@@ -684,9 +741,21 @@ export function createGestaoRouter(db) {
         data.client_contact, data.client_email, data.client_phone, data.items_json, data.total_cents, data.installments, data.first_due_date, data.method,
         data.monthly_cap_cents, data.billing_day, data.starts_on, data.ends_on, data.terms, data.notes, now, now,
       );
+      db.prepare("UPDATE contracts SET clausulas_json = ? WHERE id = ?").run(JSON.stringify(clausulasPadrao(req.clinic, data.kind)), id);
       audit(db, req, "contract.created", { meta: { contractId: id, kind: data.kind } });
       const c = db.prepare("SELECT * FROM contracts WHERE id = ?").get(id);
       return res.status(201).json({ contract: formatContract(db, c, { detail: true }) });
+    }),
+  );
+
+  /** Venda antiga, só de produto ou de atendimento: o contrato sai quando alguém pede. */
+  router.post(
+    "/contracts/da-venda",
+    handle((req, res) => {
+      const { saleId, patientPlanId } = req.body || {};
+      if (!saleId && !patientPlanId) throw fail(400, "Escolha a venda.", "INVALID_SALE");
+      const id = contratoDaVenda(db, req, saleId ? { saleId: String(saleId) } : { patientPlanId: String(patientPlanId) });
+      return res.status(201).json({ contract: formatContract(db, db.prepare("SELECT * FROM contracts WHERE id = ?").get(id), { detail: true }) });
     }),
   );
 
@@ -696,6 +765,7 @@ export function createGestaoRouter(db) {
       const current = getContract(req);
       if (current.status === "cancelado" || current.status === "encerrado") throw fail(409, "Contrato encerrado ou cancelado não muda mais.", "CONTRACT_CLOSED");
       const data = readBody(db, req.clinic, req.body || {}, current);
+      const clausulas = req.body?.clausulas === undefined ? null : lerClausulas(req.body.clausulas);
       // Parcelas já geradas: valor, parcelas e paciente ficam travados.
       if (current.status === "ativo" && current.kind === "paciente") {
         const locked = ["total_cents", "installments", "first_due_date", "patient_id", "method"].filter((k) => String(data[k] ?? "") !== String(current[k] ?? ""));
@@ -710,6 +780,7 @@ export function createGestaoRouter(db) {
         data.items_json, data.total_cents, data.installments, data.first_due_date, data.method, data.monthly_cap_cents, data.billing_day, data.starts_on, data.ends_on,
         data.terms, data.notes, new Date().toISOString(), current.id,
       );
+      if (clausulas) db.prepare("UPDATE contracts SET clausulas_json = ? WHERE id = ?").run(JSON.stringify(clausulas), current.id);
       audit(db, req, "contract.updated", { meta: { contractId: current.id } });
       return res.json({ contract: formatContract(db, getContract(req), { detail: true }) });
     }),
@@ -723,6 +794,7 @@ export function createGestaoRouter(db) {
       if (!STATUSES.has(next) || next === "rascunho") throw fail(400, "Situação inválida.", "INVALID_STATUS");
       const allowed = { rascunho: ["ativo", "cancelado"], ativo: ["encerrado", "cancelado"], encerrado: [], cancelado: [] };
       if (!allowed[c.status].includes(next)) throw fail(409, "Não dá para mudar o contrato para essa situação.", "INVALID_TRANSITION");
+      if (next === "cancelado" && daVenda(c)) throw fail(409, c.sale_id ? "Este contrato é de uma venda. Desfaça a venda no Caixa e ele é cancelado junto." : "Este contrato é de um plano vendido. Cancele o plano na ficha do paciente e ele é cancelado junto.", "CONTRACT_FROM_SALE");
       const now = new Date().toISOString();
       let created = 0;
       let cancelledInstallments = 0;

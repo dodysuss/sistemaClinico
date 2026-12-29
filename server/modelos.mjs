@@ -222,7 +222,7 @@ function vendasDoPaciente(db, req, patientId) {
       id: v.id,
     };
   });
-  const planos = db.prepare("SELECT * FROM patient_plans WHERE clinic_id = ? AND patient_id = ? AND cancelled_at IS NULL ORDER BY created_at DESC LIMIT 50").all(req.clinic.id, patientId).map((v) => ({
+  const planos = db.prepare("SELECT * FROM patient_plans WHERE clinic_id = ? AND patient_id = ? AND cancelled_at IS NULL AND sale_id IS NULL ORDER BY created_at DESC LIMIT 50").all(req.clinic.id, patientId).map((v) => ({
     chave: `plano:${v.id}`,
     tipo: "plano",
     nome: v.name,

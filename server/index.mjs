@@ -1,3 +1,4 @@
+import { createSiteRouter, ensureSiteSchema, paginaPublica } from "./site.mjs";
 import { createMidiaRouter, createMidiaStatic, ensureMidiaSchema } from "./midia.mjs";
 import { createGestaoRouter } from "./routes-gestao.mjs";
 import fs from "node:fs";
@@ -73,6 +74,7 @@ export function createApp({
   backfillClinicMembers(db);
   ensurePrimeiroAcessoSchema(db);
   ensureMidiaSchema(db);
+  ensureSiteSchema(db);
   hardenInstallation(db, { log: silent ? {} : console });
   const wa = createWhatsAppService(db, { ...(whatsappDir ? { dataDir: whatsappDir } : {}), log: silent ? {} : console });
   const ai = createAiService(db, wa, { log: silent ? {} : console });
@@ -107,6 +109,7 @@ export function createApp({
   app.use("/api/admin/anexos", express.json({ limit: "12mb" }));
   app.use("/api/admin/assinaturas", express.json({ limit: "12mb" }));
   app.use("/api/admin/fotos", express.json({ limit: "12mb" }));
+  app.use("/api/admin/injetaveis", express.json({ limit: "6mb" }));
   app.use("/api/admin/midia", express.json({ limit: "8mb" }));
   app.use("/api/admin/clientes/importar", express.json({ limit: "12mb" }));
 
@@ -150,7 +153,7 @@ export function createApp({
   app.use("/api/admin/clientes", createClientesRouter(db));
   app.use("/api/admin/estoque", createEstoqueRouter(db));
   app.use("/api/admin/recursos", createRecursosRouter(db));
-  app.use("/api/admin/injetaveis", createInjetaveisRouter(db));
+  app.use("/api/admin/injetaveis", createInjetaveisRouter(db, { wa }));
   app.use("/api/admin/planejamento3d", planejamento3d.router);
   app.use("/api/admin/configuracoes", createConfiguracoesRouter(db));
   app.use("/api/admin/automacoes", automacoes.router);
@@ -177,6 +180,7 @@ export function createApp({
   app.use("/api/admin", createRelatoriosRouter(db));
   ensureHistorico(db);
   app.use("/api/admin/midia", createMidiaRouter(db, { midiaDir }));
+  app.use("/api/admin/site", createSiteRouter(db, { midiaDir }));
   app.use("/api/v1", createPublicApiV1Router(db));
 
   // 404 explicito para qualquer rota /api nao encontrada
@@ -227,15 +231,17 @@ export function createApp({
       };
       const esc = (t) => String(t || "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
       app.get(/^\/(?!api\/).*/, (req, res) => {
-        const m = req.path.match(/^\/(?:c\/([^/]+)\/?)?$/);
+        const m = req.path.match(/^\/(?:c\/([^/]+)(?:\/([a-z0-9-]+))?\/?)?$/);
         if (!m) return res.sendFile(indexHtml);
         const clinic = m[1]
-          ? db.prepare("SELECT name, city, state, tagline, specialty, logo_url FROM clinics WHERE slug = ?").get(decodeURIComponent(m[1]))
-          : db.prepare("SELECT name, city, state, tagline, specialty, logo_url FROM clinics ORDER BY is_demo DESC, created_at ASC LIMIT 1").get();
+          ? db.prepare("SELECT * FROM clinics WHERE slug = ?").get(decodeURIComponent(m[1]))
+          : db.prepare("SELECT * FROM clinics ORDER BY is_demo DESC, created_at ASC LIMIT 1").get();
         if (!clinic) return res.sendFile(indexHtml);
         const lugar = [clinic.city, clinic.state].filter(Boolean).join("/");
-        const titulo = esc(lugar ? `${clinic.name} · ${lugar}` : clinic.name);
-        const desc = esc(clinic.tagline || clinic.specialty || `Agende sua consulta na ${clinic.name}.`);
+        const pagina = m[2] ? paginaPublica(clinic, m[2]) : null;
+        if (m[2] && !pagina) res.status(404);
+        const titulo = esc(pagina ? `${pagina.titulo} · ${clinic.name}` : lugar ? `${clinic.name} · ${lugar}` : clinic.name);
+        const desc = esc(pagina?.descricao || clinic.tagline || clinic.specialty || `Agende sua consulta na ${clinic.name}.`);
         const html = lerHtml()
           .replace(/<title>[^<]*<\/title>/, `<title>${titulo}</title>\n    <meta property="og:title" content="${titulo}" />\n    <meta property="og:description" content="${desc}" />`)
           .replace(/<meta name="description" content="[^"]*" \/>/, `<meta name="description" content="${desc}" />`)

@@ -39,11 +39,11 @@ export function porExtenso(cents) {
 
 const brl = (c) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }).replace(/\u00a0/g, " ");
 /** Só o dia (2026-12-29) fica como está; data com hora vira o dia de Brasília. */
-const diaDe = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v) ? v.split("-").reverse().join("/") : new Date(v).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }));
+export const diaDe = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v) ? v.split("-").reverse().join("/") : new Date(v).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }));
 const cpfBr = (v) => (digitos(v).length === 11 ? digitos(v).replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4") : "");
 const cnpjBr = (v) => String(v || "").replace(/^(\w{2})(\w{3})(\w{3})(\w{4})(\w{2})$/, "$1.$2.$3/$4-$5");
 /** A fonte do PDF só tem as letras do português: emoji e símbolos raros saem. */
-const letras = (v) => String(v || "").normalize("NFC").replace(/[–—]/g, "-").replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/[^\n\x20-\x7e\u00a0-\u00ff]/g, "").replace(/ {2,}/g, " ").trim();
+export const letras = (v) => String(v || "").normalize("NFC").replace(/[–—]/g, "-").replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/[^\n\x20-\x7e\u00a0-\u00ff]/g, "").replace(/ {2,}/g, " ").trim();
 
 /** Curto, sempre o mesmo para o mesmo pagamento. */
 const numeroDe = (t) => sha(t.id).slice(0, 8).toUpperCase();
@@ -55,6 +55,15 @@ function endereco(c) {
   if (!e) return c.address || "";
   return [[e.rua, e.numero].filter(Boolean).join(", "), e.complemento, e.bairro, [e.cidade, e.uf].filter(Boolean).join("/"), e.cep && `CEP ${e.cep}`].filter(Boolean).join(" - ");
 }
+
+/** Nome, CNPJ, endereço e contato da clínica: o topo dos PDFs do paciente. */
+export const cabecalhoDaClinica = (c) => [
+  [c.razao_social || c.name, { tam: 14, forte: true, cor: 20 }],
+  ...(c.razao_social && c.razao_social !== c.name ? [[c.name, { tam: 10, cor: 90 }]] : []),
+  ...(c.cnpj ? [[`CNPJ ${cnpjBr(c.cnpj)}`, { tam: 10, cor: 90 }]] : []),
+  [endereco(c), { tam: 10, cor: 90 }],
+  [[c.phone, c.email].filter(Boolean).join("  |  "), { tam: 10, cor: 90 }],
+];
 
 export function montarRecibo(c, p, t) {
   const d = new jsPDF({ unit: "mm", format: "a4" });
@@ -71,11 +80,7 @@ export function montarRecibo(c, p, t) {
   const numero = numeroDe(t);
   d.setProperties({ title: `Recibo ${numero}`, creator: "Sistema de Atendimento em Estética" });
 
-  linha(c.razao_social || c.name, { tam: 14, forte: true, cor: 20 });
-  if (c.razao_social && c.razao_social !== c.name) linha(c.name, { tam: 10, cor: 90 });
-  if (c.cnpj) linha(`CNPJ ${cnpjBr(c.cnpj)}`, { tam: 10, cor: 90 });
-  linha(endereco(c), { tam: 10, cor: 90 });
-  linha([c.phone, c.email].filter(Boolean).join("  |  "), { tam: 10, cor: 90 });
+  for (const [texto, op] of cabecalhoDaClinica(c)) linha(texto, op);
   y += 3;
   d.setDrawColor(200).line(E, y, D, y);
   y += 14;

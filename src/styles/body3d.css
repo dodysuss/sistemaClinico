@@ -77,3 +77,5 @@
 @media (max-width: 720px) {
   .b3-layers-dock { bottom: 50px; max-width: calc(100% - 24px); overflow-x: auto; }
 }
+.b3-globo { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 3; }
+.b3-globo .b3-tip { left: 14px; top: 10px; }

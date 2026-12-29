@@ -19,6 +19,7 @@ export type AdminSection =
   | "contratos"
   | "modelos"
   | "planos"
+  | "pacotes"
   | "vouchers"
   | "caixa"
   | "estoque"
@@ -26,7 +27,7 @@ export type AdminSection =
   | "perfil";
 
 export type AppRoute =
-  | { kind: "landing"; slug: string | null }
+  | { kind: "landing"; slug: string | null; pagina?: string }
   | { kind: "confirm"; token: string }
   | { kind: "triage"; token: string }
   | { kind: "proposal"; token: string }
@@ -72,7 +73,7 @@ const ADMIN_SECTIONS: Record<string, AdminSection> = {
   modelos: "modelos",
   anamneses: "modelos",
   planos: "planos",
-  pacotes: "planos",
+  pacotes: "pacotes",
   vouchers: "vouchers",
   cupons: "vouchers",
   caixa: "caixa",
@@ -90,10 +91,10 @@ export function parseRoute(pathname: string): AppRoute {
     return { kind: "landing", slug: null };
   }
 
-  const [first, second] = parts;
+  const [first, second, third] = parts;
 
   if (first === "c" && second) {
-    return { kind: "landing", slug: decodeURIComponent(second) };
+    return { kind: "landing", slug: decodeURIComponent(second), pagina: third ? decodeURIComponent(third) : "" };
   }
   if (first === "confirmar" && second) {
     return { kind: "confirm", token: decodeURIComponent(second) };

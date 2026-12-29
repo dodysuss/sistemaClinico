@@ -663,11 +663,12 @@
   align-items: center;
 }
 
+.p360-prop-escolha { display: grid; gap: 6px; min-width: 0; }
 .p360-prop-item-row {
   display: grid;
-  grid-template-columns: 1.6fr 76px 128px auto;
+  grid-template-columns: minmax(0, 1.6fr) 76px 128px auto;
   gap: var(--sp-2);
-  align-items: center;
+  align-items: start;
 }
 
 .p360-inline-actions {

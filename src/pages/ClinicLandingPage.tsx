@@ -1,104 +1,21 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  ArrowRight,
-  CalendarCheck,
-  Check,
-  Clock,
-  ExternalLink,
-  LayoutDashboard,
-  MapPin,
-  ClipboardCheck,
-  MessageCircle,
-  QrCode,
-  Stethoscope,
-  Phone,
-  Plus,
-  ShieldCheck,
-  Star,
-} from "lucide-react";
-import {
-  api,
-  formatCurrency,
-  precoPublico,
-  formatDateBr,
-  formatNumberBr,
-  type ClinicBrief,
-  type PublicClinicPayload,
-  type PublicSlot,
-} from "../lib/api";
+import { CalendarCheck, LayoutDashboard, Menu, X } from "lucide-react";
+import { api, type ClinicBrief, type PublicClinicPayload } from "../lib/api";
+import { ancorasDe, casaDe, menuDoSite, valorDe, type Botao, type RecadoDaPrevia, type RecadoDoEditor } from "../lib/site";
+import { Acao, BlocoDaPagina, type ContextoDoSite } from "../components/BlocosDoSite";
 import { navigate } from "../lib/router";
 import { PALETAS, paletaConhecida, paletaDe, type Paleta } from "../lib/paleta";
 import { BookingDrawer } from "../components/BookingDrawer";
-
-/** Fotos da mesma sessão (estetoscópio e caderno) contam como uma só na galeria. */
-const photoFamily = (url: string) => (/\/clinica\/p54072\d\d\.webp$/.test(url) ? "estetoscopio-caderno" : url);
-
-const MOSAIC_FALLBACK = [
-  { url: "/clinica/p5407251.webp", caption: "Ambiente clínico preparado para consultas sem pressa" },
-  { url: "/clinica/06.webp", caption: "Sala de avaliação clínica e diagnóstico" },
-  { url: "/clinica/p13060576.webp", caption: "Atendimento individual com hora marcada" },
-  { url: "/clinica/p19963293.webp", caption: "Revisão de exames e plano preventivo escrito" },
-  { url: "/clinica/p39192339.webp", caption: "Estrutura moderna focada em pontualidade" },
-];
-
-const WEEKDAY_LABELS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 
 function readUrlPaletteOverride(): Paleta | null {
   if (typeof window === "undefined") return null;
   return paletaConhecida(new URLSearchParams(window.location.search).get("paleta"));
 }
 
-function buildWhatsAppHref(whatsapp?: string | null, message?: string): string {
-  const digits = String(whatsapp || "").replace(/\D/g, "");
-  if (!digits) return "#contato";
-  const normalized = digits.startsWith("55") ? digits : `55${digits}`;
-  return `https://wa.me/${normalized}?text=${encodeURIComponent(
-    message || "Olá! Vim pelo site e quero confirmar um horário.",
-  )}`;
-}
-
-function buildTelHref(phone?: string | null): string {
-  const digits = String(phone || "").replace(/\D/g, "");
-  return digits ? `tel:+55${digits.replace(/^55/, "")}` : "#contato";
-}
-
-function getInitial(name?: string | null): string {
-  const clean = String(name || "P").trim();
-  return clean ? clean[0].toUpperCase() : "P";
-}
-
-function formatSlotFriendly(slot: PublicSlot | null | undefined): string {
-  if (!slot || !slot.date || !slot.time) return "";
-  const parts = slot.date.split("-").map(Number);
-  if (parts.length !== 3) return slot.time;
-  const dt = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2], 12, 0, 0));
-  const dow = WEEKDAY_LABELS[dt.getUTCDay()] || "";
-  return `${dow}, ${formatDateBr(slot.date)} às ${slot.time}`;
-}
-
-function renderFiveStars(rating = 5): React.ReactNode {
-  const filled = Math.max(1, Math.min(5, Math.round(rating)));
-  return (
-    <span
-      className="cl-estrelas"
-      role="img"
-      aria-label={`Nota ${rating.toFixed(1).replace(".", ",")} de 5`}
-    >
-      {[0, 1, 2, 3, 4].map((idx) => (
-        <Star
-          key={idx}
-          size={16}
-          strokeWidth={1.75}
-          fill={idx < filled ? "currentColor" : "none"}
-          aria-hidden="true"
-        />
-      ))}
-    </span>
-  );
-}
-
 export interface ClinicLandingPageProps {
   slug: string | null;
+  /** Endereço da página dentro do site. Vazio é a inicial. */
+  pagina?: string;
   initialData?: PublicClinicPayload | null;
   paletteOverride?: Paleta | null;
   previewMode?: boolean;
@@ -107,6 +24,7 @@ export interface ClinicLandingPageProps {
 
 export const ClinicLandingPage: React.FC<ClinicLandingPageProps> = ({
   slug,
+  pagina = "",
   initialData = null,
   paletteOverride = null,
   previewMode = false,
@@ -116,6 +34,10 @@ export const ClinicLandingPage: React.FC<ClinicLandingPageProps> = ({
   const [otherClinics, setOtherClinics] = useState<ClinicBrief[]>([]);
   const [loading, setLoading] = useState<boolean>(!initialData);
   const [error, setError] = useState<string>("");
+  // Dentro do editor do site: mostra o rascunho que a tela de edição manda e avisa qual parte foi clicada.
+  const [editando] = useState(() => window.parent !== window && new URLSearchParams(window.location.search).has("editar"));
+  const [rascunho, setRascunho] = useState<RecadoDoEditor | null>(null);
+  const [menuAberto, setMenuAberto] = useState(false);
   const [scrolled, setScrolled] = useState<boolean>(false);
   const [selectedPalette, setSelectedPalette] = useState<Paleta | null>(
     () => paletteOverride || readUrlPaletteOverride(),
@@ -180,9 +102,47 @@ export const ClinicLandingPage: React.FC<ClinicLandingPageProps> = ({
 
   useEffect(() => {
     if (!data || previewMode) return;
+    const outra = pagina && data.site?.paginas.find((p) => p.endereco === pagina);
+    if (outra) {
+      document.title = `${outra.titulo} · ${data.clinic.name}`;
+      return;
+    }
     const cityLabel = [data.clinic.city, data.clinic.state].filter(Boolean).join("/");
     document.title = cityLabel ? `${data.clinic.name} · ${cityLabel}` : data.clinic.name;
-  }, [data, previewMode]);
+  }, [data, previewMode, pagina]);
+
+  // Link de outra página para uma parte desta (#areas): a parte só existe depois que os dados chegam.
+  useEffect(() => {
+    if (data && !editando && window.location.hash) document.getElementById(decodeURIComponent(window.location.hash.slice(1)))?.scrollIntoView();
+  }, [data, editando]);
+
+  useEffect(() => {
+    if (!editando || !data) return;
+    const ouvir = (e: MessageEvent<RecadoDoEditor>) => {
+      if (e.origin === window.location.origin && e.source === window.parent && e.data?.de === "editor-site") setRascunho(e.data);
+    };
+    const avisar = (x: RecadoDaPrevia) => window.parent.postMessage(x, window.location.origin);
+    const clicar = (e: MouseEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const alvo = (e.target as Element).closest?.("[data-bloco]");
+      if (alvo) avisar({ de: "previa-site", bloco: alvo.getAttribute("data-bloco") || "" });
+    };
+    window.addEventListener("message", ouvir);
+    document.addEventListener("click", clicar, true);
+    avisar({ de: "previa-site", pronta: true });
+    return () => {
+      window.removeEventListener("message", ouvir);
+      document.removeEventListener("click", clicar, true);
+    };
+  }, [editando, data]);
+
+  useEffect(() => {
+    if (!rascunho?.selecionado || !rascunho.rolar) return;
+    // Rola só a prévia: scrollIntoView arrastaria junto a tela do editor.
+    const alvo = document.querySelector(`[data-bloco="${CSS.escape(rascunho.selecionado)}"]`);
+    if (alvo) window.scrollTo({ top: window.scrollY + alvo.getBoundingClientRect().top, behavior: "smooth" });
+  }, [rascunho?.selecionado, rascunho?.rolar]);
 
   const handleTriggerBooking = useCallback(
     (serviceId?: string, professionalId?: string) => {
@@ -249,734 +209,75 @@ export const ClinicLandingPage: React.FC<ClinicLandingPageProps> = ({
     );
   }
 
-  const { clinic, professionals, services, nextAvailableSlot } = data;
-  const cityState = [clinic.city, clinic.state].filter(Boolean).join(", ");
-  // Nota e avaliações só aparecem se a clínica tiver de verdade: nada de número inventado.
-  const ratingValue = Number(clinic.googleRating || 0);
-  const reviewsCount = Number(clinic.googleReviewsCount || 0);
-  const temNota = ratingValue > 0 && reviewsCount > 0;
-  const heroPhoto = clinic.heroImage || clinic.heroPhotoUrl || "/clinica/medico-1.webp";
-  const aboutPhoto =
-    clinic.aboutPhotoUrl ||
-    (heroPhoto.includes("medico-1") ? "/clinica/medico-2.webp" : "/clinica/medico-1.webp");
-
-  const nextSlotLabel = formatSlotFriendly(nextAvailableSlot);
-
-  const marqueeItems = Array.from(
-    new Set([
-      ...services.slice(0, 5).map((s) => s.name),
-      cityState || "Atendimento com hora marcada",
-      clinic.depositRequired ? "Sinal Pix 100% abatido" : "Confirmação em 1 clique",
-      "Pré-triagem digital em 2 min",
-      "Nota fiscal para reembolso",
-    ]),
-  );
-
-  const galleryPhotos = (() => {
-    const raw = Array.isArray(clinic.gallery) ? clinic.gallery.filter((g) => g && g.url) : [];
-    const merged: typeof raw = [];
-    for (const item of [...raw, ...MOSAIC_FALLBACK]) {
-      if (merged.length >= 5) break;
-      if (!merged.some((m) => photoFamily(m.url) === photoFamily(item.url))) merged.push(item);
-    }
-    return merged.slice(0, 5);
-  })();
-
-  const testimonials = Array.isArray(clinic.testimonials) ? clinic.testimonials.filter((t) => t && t.text) : [];
-
-  const faqs =
-    Array.isArray(clinic.faqs) && clinic.faqs.length > 0
-      ? clinic.faqs
-          .map((item) => ({
-            question: item.q || item.question || "",
-            answer: item.a || item.answer || "",
-          }))
-          .filter((f) => f.question && f.answer)
-      : [
-          {
-            question: "Por que há um sinal via Pix para reservar o horário?",
-            answer:
-              clinic.depositPolicy ||
-              "O sinal reserva sua vaga com exclusividade, evita atrasos causados por faltas e é 100% abatido do valor da consulta no dia.",
-          },
-          {
-            question: "Posso reagendar se tiver algum imprevisto?",
-            answer:
-              "Sim. Pelo link enviado no momento do agendamento você remarca em 1 clique com até 12 horas de antecedência mantendo o sinal.",
-          },
-          {
-            question: "Vocês emitem nota fiscal para reembolso de convênio?",
-            answer:
-              "Sim. Emitimos nota fiscal e relatório clínico completo logo após o atendimento para solicitação de reembolso.",
-          },
-        ];
-
-  const defaultWhatsAppHref = buildWhatsAppHref(
-    clinic.whatsapp || clinic.phone,
-    `Olá! Vi o site da ${clinic.name} e gostaria de tirar uma dúvida antes de agendar.`,
-  );
-
-  const reviewerInitials = testimonials.slice(0, 3).map((t) => getInitial(t.author || t.name));
-
+  const { clinic, professionals, services } = data;
+  const site = rascunho?.site || data.site;
+  const atual = rascunho ? site.paginas.find((p) => p.id === rascunho.pagina) || site.paginas[0] : site.paginas.find((p) => p.endereco === pagina);
+  if (!atual) {
+    return (
+      <div className="portal-page">
+        <div className="portal-container">
+          <div className="panel">
+            <p className="page-eyebrow">{clinic.name}</p>
+            <h1 className="page-title">Esta página não existe mais.</h1>
+            <p className="panel-sub">Ela pode ter mudado de endereço.</p>
+            <a className="btn btn-primary" href={casaDe(data)}>Ir para o início do site</a>
+          </div>
+        </div>
+      </div>
+    );
+  }
+  const ctx: ContextoDoSite = { data, site, pagina: atual, agendar: handleTriggerBooking };
+  const ancoras = ancorasDe(atual);
+  const menu = menuDoSite(site, data, atual);
+  const visiveis = atual.blocos.filter((b) => !b.oculto);
+  // Muitos nomes não cabem na barra: viram um menu. No celular ele aparece quando há outras páginas.
+  const recolhido = menu.length > 6;
+  const comMenu = recolhido || menu.some((x) => x.pagina) || atual.id !== site.paginas[0].id;
   return (
-    <div className="cl" data-palette={activePalette} id="topo">
-      {/* CAPITULO 0 — NAV FLUTUANTE EM PILULA */}
+    <div className={`cl${editando ? " cl-editando" : ""}`} data-palette={activePalette} id="topo">
+      {editando && rascunho?.selecionado && <style>{`[data-bloco="${CSS.escape(rascunho.selecionado)}"] { outline: 4px solid var(--cl-cor) !important; outline-offset: -4px; }`}</style>}
       <nav
-        className={`cl-nav ${scrolled ? "is-scrolled" : ""}`}
+        className={`cl-nav ${scrolled ? "is-scrolled" : ""}${recolhido ? " cl-nav-recolhida" : ""}`}
         aria-label="Navegação principal da clínica"
+        data-bloco="geral"
         style={previewMode ? { position: "sticky" } : undefined}
       >
-        <a className="cl-marca" href="#topo">
+        <a className="cl-marca" href={atual.id === site.paginas[0].id ? "#topo" : casaDe(data)}>
           {clinic.logoUrl ? <img className="cl-marca-logo" src={clinic.logoUrl} alt="" /> : <span className="cl-marca-dot" aria-hidden="true" />}
           <span>{clinic.name}</span>
         </a>
 
         <div className="cl-links">
-          <a href="#areas">Especialidades</a>
-          <a href="#quem">Equipe</a>
-          <a href="#como">Como funciona</a>
-          {testimonials.length > 0 && <a href="#avaliacoes">Avaliações</a>}
-          <a href="#duvidas">Dúvidas</a>
+          {menu.map((x) => <a key={x.href} href={x.href}>{x.rotulo}</a>)}
         </div>
 
-        <button type="button" className="cl-cta" onClick={() => handleTriggerBooking()}>
-          <CalendarCheck size={18} strokeWidth={2} aria-hidden="true" />
-          <span>Agendar agora</span>
-        </button>
+        <div className="cl-nav-fim">
+          <Acao ctx={ctx} b={valorDe<Botao>("geral", site.geral, "botao", data)} className="cl-cta" antes={<CalendarCheck size={18} strokeWidth={2} aria-hidden="true" />} />
+          {comMenu && (
+            <button type="button" className={`cl-menu-btn${recolhido ? " sempre" : ""}`} aria-label={menuAberto ? "Fechar o menu" : "Abrir o menu"} aria-expanded={menuAberto} onClick={() => setMenuAberto(!menuAberto)}>
+              {menuAberto ? <X size={20} aria-hidden="true" /> : <Menu size={20} aria-hidden="true" />}
+            </button>
+          )}
+        </div>
+        {menuAberto && (
+          <div className="cl-menu" onClick={() => setMenuAberto(false)}>
+            {menu.map((x) => <a key={x.href} href={x.href}>{x.rotulo}</a>)}
+          </div>
+        )}
       </nav>
 
-      {/* CAPITULO 1 — HERO ASSIMETRICO */}
-      <header className="cl-hero">
-        <div className="cl-hero-grade">
-          <div className="cl-hero-texto">
-            <span className="cl-chip">
-              <span className="cl-chip-dot" aria-hidden="true" />
-              {nextSlotLabel
-                ? `Agenda aberta · próximo livre ${nextSlotLabel}`
-                : `Agenda aberta em ${cityState || "atendimento presencial"}`}
-            </span>
-
-            <h1>
-              {clinic.heroHeadline ||
-                `Atendimento com hora marcada de verdade em ${clinic.city || "sua cidade"}.`}
-            </h1>
-
-            <p className="cl-funcao">
-              {clinic.heroSubheadline ||
-                clinic.tagline ||
-                "Veja os horários livres em tempo real, reserve direto no site sem fila de WhatsApp e chegue com a pré-triagem pronta."}
-            </p>
-
-            {temNota && (
-            <div className="cl-prova">
-              <div className="cl-rostos" aria-hidden="true">
-                {reviewerInitials.map((letter, idx) => (
-                  <span key={idx}>{letter}</span>
-                ))}
-              </div>
-              <div className="cl-prova-texto">
-                {renderFiveStars(ratingValue)}
-                <div className="cl-prova-nota">
-                  <strong>{ratingValue.toFixed(1).replace(".", ",")}</strong>
-                  <span>· {formatNumberBr(reviewsCount)} avaliações reais no Google</span>
-                </div>
-              </div>
-            </div>
-            )}
-
-            <div className="cl-acoes">
-              <button type="button" className="cl-cta" onClick={() => handleTriggerBooking()}>
-                <span>Agendar com horário garantido</span>
-                <ArrowRight size={18} strokeWidth={2} aria-hidden="true" />
-              </button>
-
-              <a className="cl-sec" href="#areas">
-                <span>Ver valores e especialidades</span>
-              </a>
-            </div>
-          </div>
-
-          <div className="cl-hero-foto">
-            <div className="cl-moldura">
-              <img
-                src={heroPhoto}
-                alt={`Equipe clínica da ${clinic.name}`}
-                width={900}
-                height={1125}
-                loading="eager"
-                fetchPriority="high"
-                decoding="async"
-              />
-            </div>
-
-            <div className="cl-flutua um">
-              <span className="cl-flutua-ico" aria-hidden="true">
-                <ShieldCheck size={20} strokeWidth={2} />
-              </span>
-              <div className="cl-flutua-texto">
-                <span>{clinic.depositRequired ? "Sem atraso por faltas" : "Horário garantido"}</span>
-                <strong>{clinic.depositRequired ? "Sinal Pix 100% abatido" : "Pague no dia da consulta"}</strong>
-              </div>
-            </div>
-
-            <div className="cl-flutua dois">
-              <span className="cl-flutua-ico" aria-hidden="true">
-                {nextSlotLabel ? (
-                  <Clock size={20} strokeWidth={2} />
-                ) : (
-                  <Phone size={20} strokeWidth={2} />
-                )}
-              </span>
-              <div className="cl-flutua-texto">
-                <span>{nextSlotLabel ? "Próximo horário livre" : "Atendimento direto"}</span>
-                <strong>
-                  {nextSlotLabel ? (
-                    nextSlotLabel
-                  ) : (
-                    <a href={buildTelHref(clinic.phone)}>{clinic.phone || "Agende online"}</a>
-                  )}
-                </strong>
-              </div>
-            </div>
-          </div>
-        </div>
-      </header>
-
-      {/* CAPITULO 2 — FAIXA CONTINUA */}
-      <div className="cl-faixa" aria-hidden="true">
-        <div className="mv-trilho">
-          <div className="cl-faixa-seq">
-            {marqueeItems.map((item, idx) => (
-              <span className="cl-faixa-item" key={`a-${idx}`}>
-                {item}
-              </span>
-            ))}
-          </div>
-          <div className="cl-faixa-seq">
-            {marqueeItems.map((item, idx) => (
-              <span className="cl-faixa-item" key={`b-${idx}`}>
-                {item}
-              </span>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      <main>
-        {/* CAPITULO 3 — SECAO ESCURA DE ESPECIALIDADES & VALORES */}
-        <section className="cl-areas" id="areas" aria-labelledby="cl-areas-heading">
-          <div className="cl-areas-dentro">
-            <div className="cl-areas-titulo">
-              <span className="cl-chip claro">Especialidades e valores</span>
-              <h2 className="cl-h2" id="cl-areas-heading">
-                Preço, duração e sinal claros antes de marcar
-              </h2>
-              <p className="cl-apoio">
-                Nada de ficar esperando horas no WhatsApp só para descobrir quanto custa a consulta.
-                Escolha o atendimento abaixo e trave seu horário em menos de 1 minuto.
-              </p>
-
-              <div className="cl-areas-nota">
-                <ShieldCheck size={20} strokeWidth={2} aria-hidden="true" />
-                <span>
-                  {clinic.depositPolicy ||
-                    "O sinal no Pix garante exclusividade na agenda e é 100% abatido no valor total no dia da consulta."}
-                </span>
-              </div>
-            </div>
-
-            <div className="cl-cards" data-n={services.length}>
-              {services.map((service, idx) => {
-                // Foto só quando a clínica pôs uma no serviço: foto genérica repetida não ajuda o paciente.
-                const photo = service.photoUrl;
-                return (
-                  <article className={`cl-card${photo ? "" : " sem-foto"}`} key={service.id}>
-                    {photo && (
-                      <div className="cl-card-foto">
-                        <img
-                          src={photo}
-                          alt={`${service.name} na ${clinic.name}`}
-                          width={800}
-                          height={500}
-                          loading="lazy"
-                          decoding="async"
-                        />
-                      </div>
-                    )}
-                    <div className="cl-card-texto">
-                      {!photo && (
-                        <span className="cl-card-ico" aria-hidden="true">
-                          <Stethoscope size={22} strokeWidth={2} />
-                        </span>
-                      )}
-                      <div className="cl-card-topo">
-                        <span className="cl-card-num">
-                          {String(idx + 1).padStart(2, "0")}
-                          {service.category ? ` · ${service.category}` : ""}
-                        </span>
-                        <span className="cl-card-duracao">
-                          <Clock size={13} strokeWidth={2} aria-hidden="true" />
-                          {service.durationMin} min
-                        </span>
-                      </div>
-
-                      <h3>{service.name}</h3>
-                      {service.description && <p>{service.description}</p>}
-
-                      <div className="cl-card-precos">
-                        <div className="cl-card-preco-item">
-                          <span>Consulta</span>
-                          <strong>{precoPublico(service.priceCents)}</strong>
-                        </div>
-                        <div className="cl-card-preco-item">
-                          <span>Sinal Pix (abatido)</span>
-                          <strong>
-                            {service.depositCents > 0
-                              ? formatCurrency(service.depositCents)
-                              : "Sem sinal"}
-                          </strong>
-                        </div>
-                      </div>
-
-                      <button
-                        type="button"
-                        className="cl-card-btn"
-                        onClick={() => handleTriggerBooking(service.id)}
-                      >
-                        <CalendarCheck size={17} strokeWidth={2} aria-hidden="true" />
-                        <span>Agendar este atendimento</span>
-                      </button>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          </div>
-        </section>
-
-        {/* CAPITULO 4 — QUEM VAI RECEBER VOCE + EQUIPE */}
-        <section className="cl-quem" id="quem" aria-labelledby="cl-quem-heading">
-          <div className="cl-quem-dentro">
-            <div className="cl-quem-foto">
-              <div className="cl-moldura">
-                <img
-                  src={aboutPhoto}
-                  alt={`Atendimento clínico na ${clinic.name}`}
-                  width={900}
-                  height={990}
-                  loading="lazy"
-                  decoding="async"
-                />
-              </div>
-              {temNota && (
-                <div className="cl-selo">
-                  <strong>{ratingValue.toFixed(1).replace(".", ",")}</strong>
-                  <span>nota no Google · {formatNumberBr(reviewsCount)} avaliações</span>
-                </div>
-              )}
-            </div>
-
-            <div>
-              <span className="cl-chip">Sobre a clínica</span>
-              <h2 className="cl-h2" id="cl-quem-heading">
-                Quem vai receber você
-              </h2>
-              <p className="cl-apoio">
-                {clinic.specialty} com tempo real para ouvir seu histórico, revisar exames com calma
-                e entregar um plano clínico claro no final da consulta.
-              </p>
-
-              <ul className="cl-fatos">
-                <li>
-                  <span className="cl-fatos-ico" aria-hidden="true">
-                    <Check size={16} strokeWidth={2.5} />
-                  </span>
-                  <span>
-                    <strong>Pontualidade protegida:</strong> a reserva com sinal elimina faltas e
-                    evita que você espere 1 hora na recepção.
-                  </span>
-                </li>
-                <li>
-                  <span className="cl-fatos-ico" aria-hidden="true">
-                    <Check size={16} strokeWidth={2.5} />
-                  </span>
-                  <span>
-                    <strong>Pré-triagem digital em 2 minutos:</strong> o especialista já lê suas
-                    queixas e medicações antes de você entrar na sala.
-                  </span>
-                </li>
-                <li>
-                  <span className="cl-fatos-ico" aria-hidden="true">
-                    <Check size={16} strokeWidth={2.5} />
-                  </span>
-                  <span>
-                    <strong>Reagendamento fácil e nota fiscal:</strong> altere seu horário em 1
-                    clique com 12h de aviso e receba NF para reembolso.
-                  </span>
-                </li>
-              </ul>
-            </div>
-          </div>
-
-          {professionals.length > 0 && (
-            <div className="cl-equipe-wrap">
-              <div className="cl-equipe-topo">
-                <div>
-                  <span className="cl-chip">Corpo clínico</span>
-                  <h3 className="cl-equipe-titulo" style={{ marginTop: "12px" }}>
-                    Especialistas com agenda aberta nesta unidade
-                  </h3>
-                </div>
-                <button type="button" className="cl-sec" onClick={() => handleTriggerBooking()}>
-                  <span>Consultar horários da equipe</span>
-                </button>
-              </div>
-
-              <div className="cl-equipe-grade">
-                {professionals.map((prof, idx) => {
-                  const avatar =
-                    prof.avatarUrl ||
-                    prof.photoUrl ||
-                    (idx % 2 === 0 ? "/clinica/medico-1.webp" : "/clinica/medico-2.webp");
-                  return (
-                    <article className="cl-prof" key={prof.id}>
-                      <div className="cl-prof-avatar">
-                        <img
-                          src={avatar}
-                          alt={prof.name}
-                          width={136}
-                          height={136}
-                          loading="lazy"
-                          decoding="async"
-                        />
-                      </div>
-                      <div className="cl-prof-info">
-                        <h3>{prof.name}</h3>
-                        <p className="cl-prof-meta">
-                          {prof.role || prof.specialty || prof.title || "Especialista"}
-                        </p>
-                        {(prof.registry || prof.roomName) && (
-                          <p className="cl-prof-reg">
-                            {[prof.registry, prof.roomName].filter(Boolean).join(" · ")}
-                          </p>
-                        )}
-                        {prof.bio && <p className="cl-prof-bio">{prof.bio}</p>}
-                        <button
-                          type="button"
-                          className="cl-prof-cta"
-                          onClick={() => handleTriggerBooking(undefined, prof.id)}
-                        >
-                          <CalendarCheck size={15} strokeWidth={2} aria-hidden="true" />
-                          <span>Agendar com este especialista</span>
-                        </button>
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-        </section>
-
-        {/* CAPITULO 5 — PASSO A PASSO EM ESCADA DIAGONAL */}
-        <section className="cl-etapas" id="como" aria-labelledby="cl-etapas-heading">
-          <div className="cl-etapas-dentro">
-            <span className="cl-chip">Passo a passo</span>
-            <h2 className="cl-h2" id="cl-etapas-heading" style={{ maxWidth: "15em" }}>
-              Como funciona da reserva até o consultório
-            </h2>
-
-            <div className="cl-etapas-lista">
-              <article className="cl-etapa">
-                <div className="cl-etapa-visual" aria-hidden="true">
-                  <div className="cl-mock">
-                    <div className="cl-mock-top">
-                      <CalendarCheck size={17} /> Horários livres
-                    </div>
-                    <div className="cl-mock-slots">
-                      <span>08:30</span>
-                      <span className="on">09:15</span>
-                      <span>10:00</span>
-                      <span>14:00</span>
-                      <span>15:30</span>
-                      <span>17:45</span>
-                    </div>
-                  </div>
-                </div>
-                <div className="cl-etapa-body">
-                  <span className="cl-etapa-num">01</span>
-                  <h3>Escolha o horário livre agora</h3>
-                  <p>
-                    Você vê a agenda real da equipe 24 horas por dia — inclusive à noite ou no
-                    domingo — sem esperar resposta da recepção.
-                  </p>
-                </div>
-              </article>
-
-              <article className="cl-etapa">
-                <div className="cl-etapa-visual" aria-hidden="true">
-                  <div className="cl-mock">
-                    <div className="cl-mock-top">
-                      <QrCode size={17} /> Sinal no Pix
-                    </div>
-                    <div className="cl-mock-pix">
-                      <span className="cl-mock-qr" />
-                      <div>
-                        <strong>{services[0]?.depositCents ? formatCurrency(services[0].depositCents) : "Sinal"}</strong>
-                        <small>abatido na consulta</small>
-                      </div>
-                    </div>
-                    <span className="cl-mock-ok">
-                      <Check size={14} /> Horário reservado
-                    </span>
-                  </div>
-                </div>
-                <div className="cl-etapa-body">
-                  <span className="cl-etapa-num">02</span>
-                  <h3>Confirme com sinal Pix abatido</h3>
-                  <p>
-                    O QR Code Pix trava sua vaga imediatamente. O valor pago é descontado
-                    integralmente da sua consulta no dia do atendimento.
-                  </p>
-                </div>
-              </article>
-
-              <article className="cl-etapa">
-                <div className="cl-etapa-visual" aria-hidden="true">
-                  <div className="cl-mock">
-                    <div className="cl-mock-top">
-                      <ClipboardCheck size={17} /> Pré-triagem
-                    </div>
-                    <div className="cl-mock-lista">
-                      <div>
-                        <i>
-                          <Check size={12} />
-                        </i>
-                        <b />
-                      </div>
-                      <div>
-                        <i>
-                          <Check size={12} />
-                        </i>
-                        <b style={{ maxWidth: "70%" }} />
-                      </div>
-                      <div>
-                        <i>
-                          <Check size={12} />
-                        </i>
-                        <b style={{ maxWidth: "85%" }} />
-                      </div>
-                    </div>
-                    <small>Pronta em 2 minutos, no celular</small>
-                  </div>
-                </div>
-                <div className="cl-etapa-body">
-                  <span className="cl-etapa-num">03</span>
-                  <h3>Pré-triagem rápida e consulta no horário</h3>
-                  <p>
-                    Você responde sua ficha em 2 minutos no celular e entra no consultório com o
-                    especialista já por dentro da sua história.
-                  </p>
-                </div>
-              </article>
-            </div>
-          </div>
-        </section>
-
-        {/* CAPITULO 6 — MOSAICO FOTOGRAFICO */}
-        <section aria-label="Estrutura da clínica">
-          <div className="cl-mosaico">
-            {galleryPhotos.map((photo, idx) => (
-              <figure key={`mosaic-${idx}`}>
-                <img
-                  src={photo.url}
-                  alt={photo.caption || `Ambiente da ${clinic.name}`}
-                  width={idx === 0 ? 1200 : 600}
-                  height={idx === 0 ? 750 : 600}
-                  loading="lazy"
-                  decoding="async"
-                />
-              </figure>
-            ))}
-          </div>
-        </section>
-
-        {/* CAPITULO 7 — AVALIACOES REAIS NO GOOGLE (só com depoimentos de verdade) */}
-        {testimonials.length > 0 && (
-        <section className="cl-depo" id="avaliacoes" aria-labelledby="cl-depo-heading">
-          <div className="cl-depo-dentro">
-            <div className="cl-depo-topo">
-              <span className="cl-chip">Avaliações no Google</span>
-              <h2 className="cl-h2" id="cl-depo-heading">
-                Quem já passou por aqui conta como foi
-              </h2>
-              {temNota && (
-                <p className="cl-apoio">
-                  Nota {ratingValue.toFixed(1).replace(".", ",")} de 5 em {formatNumberBr(reviewsCount)} avaliações no Google.
-                </p>
-              )}
-            </div>
-
-            <div className="cl-depo-lista" data-n={testimonials.length}>
-              {testimonials.slice(0, 3).map((item, idx) => {
-                const author = item.author || item.name || "Paciente";
-                const isFeatured = idx === 0 || Boolean(item.highlight);
-                return (
-                  <figure className={isFeatured ? "grande" : undefined} key={`depo-${idx}`}>
-                    <div>
-                      {renderFiveStars(item.rating || 5)}
-                      <blockquote>“{item.text}”</blockquote>
-                    </div>
-                    <figcaption>
-                      <i className="cl-depo-inicial" aria-hidden="true">
-                        {getInitial(author)}
-                      </i>
-                      <div className="cl-depo-autor">
-                        <strong>{author}</strong>
-                        <span>{item.role || "Paciente · Google"}</span>
-                      </div>
-                    </figcaption>
-                  </figure>
-                );
-              })}
-            </div>
-          </div>
-        </section>
-        )}
-
-        {/* CAPITULO 8 — FAQ INTERATIVO */}
-        <section className="cl-faq" id="duvidas" aria-labelledby="cl-faq-heading">
-          <div className="cl-faq-dentro">
-            <div className="cl-faq-lado">
-              <span className="cl-chip">Dúvidas</span>
-              <h2 className="cl-h2" id="cl-faq-heading">
-                Perguntas frequentes
-              </h2>
-              <div className="cl-faq-cartao sem-foto">
-                <div>
-                  <p>Ficou alguma dúvida sobre convênio, preparo ou horários?</p>
-                  <a
-                    className="cl-cta"
-                    href={defaultWhatsAppHref}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    <MessageCircle size={18} strokeWidth={2} aria-hidden="true" />
-                    <span>Falar no WhatsApp</span>
-                  </a>
-                </div>
-              </div>
-            </div>
-
-            <div className="cl-faq-lista">
-              {faqs.map((faq, idx) => (
-                <details key={`faq-${idx}`} open={idx === 0}>
-                  <summary>
-                    <span>{faq.question}</span>
-                    <span className="cl-faq-plus" aria-hidden="true">
-                      <Plus size={18} strokeWidth={2.2} />
-                    </span>
-                  </summary>
-                  <p>{faq.answer}</p>
-                </details>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        {/* CAPITULO 9 — RODAPE DE CONVERSAO */}
-        <section className="cl-final" id="contato" aria-labelledby="cl-final-heading">
-          <div className="cl-final-fundo" aria-hidden="true">
-            <img
-              src="/clinica/06.webp"
-              alt=""
-              width={1400}
-              height={900}
-              loading="lazy"
-              decoding="async"
-            />
-          </div>
-
-          <div className="cl-final-dentro">
-            <span className="cl-chip claro">Agenda aberta 24h</span>
-            <h2 id="cl-final-heading">
-              Reserve seu horário agora, sem esperar resposta no WhatsApp
-            </h2>
-            <p className="cl-apoio">
-              Escolha o melhor dia, garanta sua vaga com sinal Pix abatido na consulta e receba
-              confirmação imediata.
-            </p>
-
-            <div className="cl-final-acoes">
-              <button
-                type="button"
-                className="cl-cta-claro"
-                onClick={() => handleTriggerBooking()}
-              >
-                <CalendarCheck size={19} strokeWidth={2} aria-hidden="true" />
-                <span>Agendar consulta agora</span>
-              </button>
-
-              <a
-                className="cl-cta-escuro-sec"
-                href={defaultWhatsAppHref}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                <MessageCircle size={18} strokeWidth={2} aria-hidden="true" />
-                <span>Tirar dúvida no WhatsApp</span>
-              </a>
-            </div>
-
-            <div className="cl-dados">
-              <div>
-                <Phone size={22} strokeWidth={2} className="cl-dados-ico" aria-hidden="true" />
-                <p>
-                  <b>Telefone & WhatsApp</b>
-                  <span>
-                    <a href={buildTelHref(clinic.phone)}>{clinic.phone || "Consulte online"}</a>
-                  </span>
-                </p>
-              </div>
-
-              <div>
-                <MapPin size={22} strokeWidth={2} className="cl-dados-ico" aria-hidden="true" />
-                <p>
-                  <b>Endereço</b>
-                  <span>
-                    {[clinic.address, cityState].filter(Boolean).join(" · ")}{" "}
-                    {clinic.mapsUrl && (
-                      <>
-                        ·{" "}
-                        <a href={clinic.mapsUrl} target="_blank" rel="noopener noreferrer">
-                          Como chegar
-                        </a>
-                      </>
-                    )}
-                  </span>
-                </p>
-              </div>
-
-              <div>
-                <Clock size={22} strokeWidth={2} className="cl-dados-ico" aria-hidden="true" />
-                <p>
-                  <b>Horário de atendimento</b>
-                  <span>
-                    {clinic.openingHoursLabel || "Segunda a sexta, 8h às 19h · Sábado, 8h às 13h"}
-                  </span>
-                </p>
-              </div>
-            </div>
-          </div>
-        </section>
+      <main className={visiveis[0]?.tipo === "capa" ? undefined : "cl-sem-capa"}>
+        {visiveis.map((b) => <BlocoDaPagina key={b.id} b={b} id={ancoras.get(b.id) || b.id} ctx={ctx} />)}
+        {!visiveis.some((b) => b.tipo === "capa") && <h1 className="cl-so-leitor">{atual.titulo}</h1>}
       </main>
 
+
       {/* RODAPE INSTITUCIONAL + SELETORES DISCRETOS DE PALETA E UNIDADE */}
-      <footer className="cl-rodape">
+      <footer className="cl-rodape" data-bloco="geral">
         <div className="cl-rodape-dentro">
           <div>
             <p className="cl-rodape-nome">{clinic.name}</p>
-            <p>{[clinic.specialty, cityState].filter(Boolean).join(" · ")}</p>
+            <p>{valorDe<string>("geral", site.geral, "rodape", data)}</p>
           </div>
 
           <div className="cl-rodape-tools" role="group" aria-label="Paletas curadas da clínica">
