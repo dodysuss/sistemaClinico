@@ -233,7 +233,7 @@ const ALL_NAV_ITEMS: NavDef[] = [
   {
     id: "configuracoes",
     label: "Configurações",
-    shortDesc: "Funcionários, WhatsApp, atendimento e IA",
+    shortDesc: "Empresa, expediente, site, WhatsApp, equipe e segurança",
     group: "sistema",
     icon: Settings,
   },

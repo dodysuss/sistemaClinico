@@ -16,6 +16,7 @@ import {
   Link2,
   Loader2,
   MapPin,
+  Info,
   MessageCircle,
   QrCode,
   RefreshCw,
@@ -226,6 +227,7 @@ export const BookingDrawer: React.FC<BookingDrawerProps> = ({
   const [pixCopied, setPixCopied] = useState<boolean>(false);
   const [confirmLinkCopied, setConfirmLinkCopied] = useState<boolean>(false);
 
+  const pausado = clinic.online?.ativo === false;
   const bodyScrollRef = useRef<HTMLDivElement | null>(null);
   const todayStr = useMemo(() => getSaoPauloTodayStr(), [open]);
 
@@ -578,7 +580,9 @@ export const BookingDrawer: React.FC<BookingDrawerProps> = ({
             <h2 id="cl-booking-title">
               {bookedResult
                 ? "Horário reservado"
-                : step === 1
+                : pausado
+                  ? "Fale com a clínica"
+                  : step === 1
                   ? "Escolha o procedimento"
                   : step === 2
                     ? "Escolha o especialista"
@@ -598,7 +602,7 @@ export const BookingDrawer: React.FC<BookingDrawerProps> = ({
         </div>
 
         {/* STEPPER 4 PASSOS */}
-        {!bookedResult && (
+        {!bookedResult && !pausado && (
           <nav className="cl-stepper" aria-label="Etapas do agendamento">
             {STEP_ITEMS.map((item) => {
               const isCurrent = step === item.id;
@@ -629,9 +633,16 @@ export const BookingDrawer: React.FC<BookingDrawerProps> = ({
 
         {/* CORPO COM SCROLL */}
         <div className="cl-drawer-body" ref={bodyScrollRef}>
-          {/* ================= PASSO 1 — PROCEDIMENTO ================= */}
-          {!bookedResult && step === 1 && (
+          {pausado && !bookedResult && (
             <div className="cl-bk-section">
+              <p className="cl-bk-intro">O agendamento pelo site está pausado. Fale com a clínica para marcar o seu horário.</p>
+              {fallbackWhatsApp && <a className="cl-cta" href={fallbackWhatsApp} target="_blank" rel="noreferrer"><MessageCircle size={18} strokeWidth={2} aria-hidden="true" /><span>Falar no WhatsApp</span></a>}
+            </div>
+          )}
+          {/* ================= PASSO 1 — PROCEDIMENTO ================= */}
+          {!bookedResult && !pausado && step === 1 && (
+            <div className="cl-bk-section">
+              {clinic.online?.aviso && <div className="cl-bk-guarantee"><Info size={18} strokeWidth={2} aria-hidden="true" /><p>{clinic.online.aviso}</p></div>}
               <p className="cl-bk-intro">
                 Valores, duração e sinal Pix transparentes antes de reservar. O sinal é 100% abatido
                 no dia da consulta.
@@ -1187,6 +1198,7 @@ export const BookingDrawer: React.FC<BookingDrawerProps> = ({
                     <span className="cl-bk-pix-abatido">100% abatido no dia</span>
                   </div>
 
+                  {bookedResult.appointment.sinalAte && <p className="cl-bk-pix-meta">Pague até <strong>{formatDateBr(bookedResult.appointment.sinalAte)} às {formatTimeBr(bookedResult.appointment.sinalAte)}</strong> e avise na página da sua consulta. Depois disso, o horário volta a ficar livre.</p>}
                   <div className="cl-bk-pix-qr-wrap">
                     <img
                       src={bookedResult.pix.qrDataUrl}
@@ -1342,7 +1354,7 @@ export const BookingDrawer: React.FC<BookingDrawerProps> = ({
                 Voltar para o site
               </button>
             </div>
-          ) : step === 1 ? (
+          ) : pausado ? null : step === 1 ? (
             <>
               {selectedService && (
                 <button type="button" className="cl-cta" onClick={() => setStep(2)}>

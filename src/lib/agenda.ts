@@ -16,7 +16,7 @@ export interface HorarioLivre {
 }
 
 /**
- * Janelas livres do dia de cada profissional: expediente menos almoço, consultas e bloqueios.
+ * Janelas livres do dia de cada profissional: expediente menos os intervalos, consultas e bloqueios.
  * Hoje, o que já passou não conta (arredonda para o próximo quarto de hora). Ignora sobras de menos de 15 minutos.
  */
 export function horariosLivres(dia: string, professionalIds: string[], expediente: Expediente | undefined, agenda: AppointmentItem[], hoje: string, agora: number): HorarioLivre[] {
@@ -28,7 +28,7 @@ export function horariosLivres(dia: string, professionalIds: string[], expedient
     const ocupado = agenda
       .filter((a) => a.professionalId === id && a.date === dia && a.status !== "cancelled" && a.status !== "no_show")
       .map((a): [number, number] => [minutos(a.time), minutos(a.time) + a.durationMin]);
-    if (exp.almoco) ocupado.push(exp.almoco);
+    ocupado.push(...exp.pausas);
     ocupado.sort((a, b) => a[0] - b[0]);
     let cursor = dia === hoje ? Math.max(exp.inicio, Math.ceil(agora / 15) * 15) : exp.inicio;
     for (const [ini, fim] of [...ocupado, [exp.fim, exp.fim] as [number, number]]) {

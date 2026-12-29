@@ -552,11 +552,11 @@ export const App: React.FC = () => {
           {route.section === "planos" && <AdminPlanos context={adminCtx} accesses={accesses} />}
           {route.section === "vouchers" && <AdminVouchers context={adminCtx} accesses={accesses} />}
           {route.section === "estoque" && <AdminEstoque key={adminCtx.clinic?.id} accesses={accesses} />}
-          {route.section === "caixa" && <AdminCaixa clinicId={adminCtx.clinic?.id} abrir={route.id} />}
+          {route.section === "caixa" && <AdminCaixa clinicId={adminCtx.clinic?.id} cobrir={adminCtx.clinic?.preferencias?.esconderCaixa} abrir={route.id} />}
           {route.section === "automacoes" && <AdminAutomacoes />}
           {route.section === "perfil" && <MeuPerfil theme={theme} onToggleTheme={toggleTheme} onSaved={refreshActive} />}
           {route.section === "conversas" && <AdminConversas context={adminCtx} />}
-          {route.section === "configuracoes" && <AdminConexoes context={adminCtx} />}
+          {route.section === "configuracoes" && <AdminConexoes context={adminCtx} onRefreshContext={refreshActive} />}
           {route.section === "pedagio" && <AdminPedagio />}
           {route.section === "ia" && <AdminIa />}
           {route.section === "servicos" && <AdminServicos context={adminCtx} />}

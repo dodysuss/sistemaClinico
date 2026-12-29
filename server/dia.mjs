@@ -7,6 +7,7 @@
  */
 import express from "express";
 import { CBO_FORA_DA_LISTA, cboInfo, formatCbo, isOfficialCbo, listarCbosLiberados } from "./cbo.mjs";
+import { telefoneServe } from "./configuracoes.mjs";
 import { validCpf } from "./documentos-br.mjs";
 import fs from "node:fs";
 import path from "node:path";
@@ -338,8 +339,8 @@ export function createDiaRouter(db, { requireAuth, activeClinic, examesDir, ai =
       const name = cleanText(body.name, 140);
       const phone = normalizePhoneDigits(body.phone || "");
       if (name.length < 2) return res.status(400).json({ error: "Informe o nome do paciente.", code: "INVALID_NAME" });
-      if (phone.length < 10) return res.status(400).json({ error: "Informe o telefone com DDD.", code: "INVALID_PHONE" });
-      const existing = db.prepare("SELECT id FROM patients WHERE clinic_id = ? AND phone = ? LIMIT 1").get(req.clinic.id, phone);
+      if (!telefoneServe(req.clinic, phone)) return res.status(400).json({ error: "Informe o telefone com DDD.", code: "INVALID_PHONE" });
+      const existing = phone ? db.prepare("SELECT id FROM patients WHERE clinic_id = ? AND phone = ? LIMIT 1").get(req.clinic.id, phone) : null;
       if (existing) patientId = existing.id;
       else {
         patientId = makeId("pat");

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { Aparelhos } from "../components/config/Aparelhos";
 import { InstalarNoCelular } from "../components/InstalarNoCelular";
 import "../styles/caixa.css";
 import { Camera, CheckCircle2, Copy, KeyRound, Lock, LogOut, Moon, ShieldCheck, Sun } from "lucide-react";
@@ -478,9 +479,10 @@ export const MeuPerfil: React.FC<{ theme: "light" | "dark"; onToggleTheme: () =>
                 <ClinicIcon name="shieldCheck" tone="menta" />
                 <div>
                   <h2>Segurança</h2>
-                  <p>Esqueceu o Pulso aberto em outro computador?</p>
+                  <p>Esqueceu o Pulso aberto em outro computador? Encerre aqui.</p>
                 </div>
               </header>
+              <Aparelhos />
               <div style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 12, padding: 12, borderRadius: 10, border: "1px solid var(--border)" }}>
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
                   <strong style={{ fontSize: 13.5, display: "inline-flex", alignItems: "center", gap: 6 }}>

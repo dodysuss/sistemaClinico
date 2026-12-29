@@ -13,6 +13,7 @@ import { createGrowthAdminRouter, createPublicApiV1Router } from "./routes-growt
 import { createPublicRouter } from "./routes-public.mjs";
 import { createAssinaturas } from "./assinaturas.mjs";
 import { createAutomacoes } from "./automacoes.mjs";
+import { createConfiguracoesRouter, soltarSemSinal } from "./configuracoes.mjs";
 import { createFotos } from "./fotos.mjs";
 import { createClientesRouter, sinaisDosPacientes } from "./clientes.mjs";
 import { createEstoqueRouter } from "./estoque.mjs";
@@ -146,6 +147,7 @@ export function createApp({
   app.use("/api/admin/estoque", createEstoqueRouter(db));
   app.use("/api/admin/recursos", createRecursosRouter(db));
   app.use("/api/admin/injetaveis", createInjetaveisRouter(db));
+  app.use("/api/admin/configuracoes", createConfiguracoesRouter(db));
   app.use("/api/admin/automacoes", automacoes.router);
   app.use("/api/admin/primeiro-acesso", createPrimeiroAcessoRouter(db));
   app.use("/api/admin/whatsapp", createWhatsAppAdminRouter(db, wa, ai, team));
@@ -280,7 +282,7 @@ const isDirectRun = process.argv[1] && path.resolve(process.argv[1]) === fileURL
 if (isDirectRun) {
   const port = Number(process.env.PORT || 4320);
   const host = process.env.HOST || "127.0.0.1";
-  const { app, wa, automacoes } = createApp();
+  const { app, db, wa, automacoes } = createApp();
   app.listen(port, host, () => {
     console.log(`Pulso rodando em http://${host}:${port}`);
     // Avisos de configuração que mais pesam numa instalação de verdade.
@@ -292,5 +294,13 @@ if (isDirectRun) {
     }
     wa.resumeSavedSessions().catch(() => {});
     automacoes.iniciar();
+    // Horário marcado pelo site sem o sinal no prazo volta a ficar livre.
+    setInterval(() => {
+      try {
+        soltarSemSinal(db);
+      } catch (e) {
+        console.error("[pulso] liberar horários sem sinal:", e?.message);
+      }
+    }, 60_000).unref();
   });
 }

@@ -3,7 +3,7 @@
  * Cada serviço continua sendo um agendamento, com profissional, sala e valor próprios; visit_id e series_id só os ligam.
  */
 import { falha, ehData } from "./rotas-util.mjs";
-import { getDayRule } from "./routes-public.mjs";
+import { excecaoDoDia, getDayRule, pausaNoCaminho } from "./expediente.mjs";
 
 const MAX_SERVICOS = 6;
 const MAX_DATAS = 60;
@@ -35,17 +35,21 @@ export function encadear(ocorrencia, servicos, preparar) {
   });
 }
 
-/** Não impede de marcar, só avisa: folga, fora do expediente, almoço ou horário que já passou. */
-export function avisoDoHorario(clinic, p, agora = Date.now()) {
+/** Não impede de marcar, só avisa: folga, férias, fora do expediente, intervalo ou horário que já passou. */
+export function avisoDoHorario(db, clinic, p, agora = Date.now()) {
   if (p.kind === "block") return "";
   if (Date.parse(p.startsIso) < agora) return "Este horário já passou";
-  const regra = getDayRule(p.professional, clinic, p.startsIso.slice(0, 10));
+  const regra = getDayRule(db, p.professional, clinic, p.startsIso.slice(0, 10));
   const nome = String(p.professional.name || "").trim();
-  if (!regra) return `${nome} não atende neste dia`;
+  if (!regra) {
+    const motivo = { ferias: "férias", folga: "folga", feriado: "feriado" }[excecaoDoDia(db, clinic.id, p.professional.id, p.startsIso.slice(0, 10))?.kind];
+    return `${nome} não atende neste dia${motivo ? ` (${motivo})` : ""}`;
+  }
   const ini = minutosDe(p.startsIso.slice(11, 16));
   const fim = ini + p.durationMin;
   if (ini < regra.startMin || fim > regra.endMin) return "Fora do expediente";
-  if (regra.hasLunch && ini < regra.lunchEndMin && regra.lunchStartMin < fim) return "Pega o horário de almoço";
+  const pausa = pausaNoCaminho(regra, ini, fim);
+  if (pausa) return pausa[0] >= 660 && pausa[1] <= 900 ? "Pega o horário de almoço" : "Pega um intervalo";
   return "";
 }
 

@@ -49,6 +49,7 @@ import {
 } from "../lib/api";
 import { diaCurto, horaDe, horariosLivres, minutos } from "../lib/agenda";
 import { imprimirAgenda } from "../lib/agenda-impressa";
+import { AvisoParecido } from "../components/AvisoParecido";
 import { Janela } from "../components/Janela";
 import { Repeticao, type DataEscolhida } from "../components/agenda/Repeticao";
 import { useArrastar, type Destino } from "../components/agenda/useArrastar";
@@ -249,14 +250,15 @@ const KIND_LABELS: Record<AppointmentKind, string> = {
 };
 
 const VISAO_KEY = "pulso_agenda_visao";
-/** Última visão usada neste aparelho; na primeira vez, Lista no celular e Dia no computador. */
-function visaoInicial(): ViewMode {
+/** Última visão usada neste aparelho; na primeira vez, a que a clínica escolheu, ou Lista no celular e Dia no computador. */
+function visaoInicial(daClinica?: string): ViewMode {
   try {
     const v = window.localStorage.getItem(VISAO_KEY);
     if (v === "list" || v === "day" || v === "week" || v === "month") return v;
   } catch {
     /* sem localStorage */
   }
+  if (daClinica === "list" || daClinica === "day" || daClinica === "week" || daClinica === "month") return daClinica;
   return window.matchMedia("(max-width: 960px)").matches ? "list" : "day";
 }
 
@@ -269,11 +271,12 @@ const BLOCK_PRESETS = [
 
 export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, initialProfessionalId, abrir, consultorio = false }) => {
   const todayStr = useMemo(() => getSaoPauloTodayStr(), []);
-  const [viewMode, setViewMode] = useState<ViewMode>(visaoInicial);
+  const [viewMode, setViewMode] = useState<ViewMode>(() => visaoInicial(ctx.clinic?.preferencias?.agendaVisao));
   const [selectedDate, setSelectedDate] = useState<string>(todayStr);
   const [selectedProfId, setSelectedProfId] = useState<string>(initialProfessionalId || "all");
   const [quickFilter, setQuickFilter] = useState<QuickFilter>("all");
   /** No celular os filtros ficam recolhidos, para a agenda aparecer logo. */
+  const foneObrigatorio = ctx.clinic?.preferencias?.telefoneObrigatorio !== false;
   const [verFiltros, setVerFiltros] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [nowMinutes, setNowMinutes] = useState<number>(() => getSaoPauloNowMinutes());
@@ -833,9 +836,9 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
       }
       if (
         patientMode === "new" &&
-        (formPatientName.trim().length < 2 || formPatientPhone.replace(/\D/g, "").length < 10)
+        (formPatientName.trim().length < 2 || (formPatientPhone.replace(/\D/g, "").length < 10 && (foneObrigatorio || Boolean(formPatientPhone.trim()))))
       ) {
-        setFormError("Informe nome completo e WhatsApp com DDD do paciente.");
+        setFormError(foneObrigatorio ? "Informe nome completo e WhatsApp com DDD do paciente." : "Informe o nome completo e confira o telefone, ou deixe o telefone vazio.");
         return;
       }
     }
@@ -2014,7 +2017,7 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
                                   placeholder="WhatsApp com DDD (ex: 11999990000)"
                                   value={formPatientPhone}
                                   onChange={(e) => setFormPatientPhone(e.target.value)}
-                                  required
+                                  required={foneObrigatorio}
                                 />
                                 <input
                                   type="email"
@@ -2023,6 +2026,7 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
                                   value={formPatientEmail}
                                   onChange={(e) => setFormPatientEmail(e.target.value)}
                                 />
+                                <AvisoParecido nome={formPatientName} telefone={formPatientPhone} textoUsar="Usar este" onUsar={(p) => { setPatientMode("existing"); setFormPatientId(p.id); setFormPatientName(p.name); setFormPatientPhone(p.phone); setPatientSearch(p.name); }} />
                               </div>
                             )}
                           </div>

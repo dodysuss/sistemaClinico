@@ -1336,6 +1336,161 @@ try {
     assert.ok(aud.tabelas[0].linhas.length >= 3);
   });
 
+  await test("Configurações: empresa com endereço por campos, só a gestão, e o texto sai certo no site", async () => {
+    for (const quem of [rec, med]) assert.equal((await quem("GET", "/configuracoes")).status, 403);
+    const { empresa } = (await dono("GET", "/configuracoes")).json;
+    assert.ok(empresa.enderecoAntigo, "o endereço antigo aparece para separar");
+    const base = { ...empresa, razaoSocial: "Clínica Teste Ltda", cnpj: "11.222.333/0001-81", responsavelNome: "Responsável Fictícia", responsavelRegistro: "CRBM 0000", endereco: { cep: "01000-000", rua: "Rua das Flores", numero: "10", complemento: "Sala 2", bairro: "Centro", cidade: "São Paulo", uf: "SP" } };
+    for (const [troca, code] of [[{ cnpj: "11.222.333/0001-80" }, "INVALID_CNPJ"], [{ responsavelCpf: "111.111.111-11" }, "INVALID_CPF"], [{ email: "x" }, "INVALID_EMAIL"], [{ nome: "" }, "INVALID_NAME"], [{ endereco: { ...base.endereco, cep: "123" } }, "INVALID_CEP"]]) assert.equal((await dono("PUT", "/configuracoes/empresa", { ...base, ...troca })).code, code);
+    const ok = await dono("PUT", "/configuracoes/empresa", base);
+    assert.equal(ok.status, 200, JSON.stringify(ok.json));
+    assert.equal(ok.json.empresa.endereco.bairro, "Centro");
+    assert.equal(ok.json.empresa.enderecoAntigo, "");
+    const slug = db.prepare("SELECT slug FROM clinics WHERE id = ?").get(C).slug;
+    const site = await (await fetch(`${BASE}/api/public/clinic/${slug}`)).json();
+    assert.equal(site.clinic.address, "Rua das Flores, 10 · Sala 2 · Centro · CEP 01000-000");
+    const texto = JSON.stringify(site);
+    assert.ok(!texto.includes("Clínica Teste Ltda") && !texto.includes("Responsável Fictícia"), "dado interno não vai para o site");
+    // Trocar o texto pela tela do site: os campos separados deixam de valer.
+    await dono("PATCH", "/studio/clinic", { address: base.nome });
+    assert.equal((await dono("GET", "/configuracoes")).json.empresa.enderecoAntigo, base.nome);
+  });
+
+  await test("Expediente: vários períodos por dia, férias, folga, data especial e quem ficou fora", async () => {
+    const guardado = db.prepare("SELECT opening_hours_json AS h FROM clinics WHERE id = ?").get(C).h;
+    const propria = db.prepare("SELECT schedule_json AS h FROM professionals WHERE id = ?").get(prof).h;
+    const horas = async (dia) => (await rec("GET", `/appointments/livres?date=${dia}&professionalId=${prof}&durationMin=30`)).json.horarios;
+    let dia = addDaysToDateStr(hoje, 60);
+    while (new Date(`${dia}T12:00:00Z`).getUTCDay() !== 2) dia = addDaysToDateStr(dia, 1);
+    const p = (...l) => l.map(([start, end]) => ({ start, end }));
+    const semana = Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map((d) => [d, d ? p(["08:00", "12:00"], ["13:00", "16:00"], ["17:00", "19:00"]) : []]));
+    assert.equal((await rec("PUT", "/configuracoes/expediente", { semana })).status, 403);
+    assert.equal((await dono("PUT", "/configuracoes/expediente", { semana: { ...semana, 1: p(["08:00", "12:00"], ["11:00", "15:00"]) } })).code, "INVALID_PERIODS");
+    assert.equal((await dono("PUT", "/configuracoes/expediente", { semana: {} })).code, "INVALID_PERIODS");
+    assert.equal((await dono("PUT", "/configuracoes/expediente", { semana })).status, 200);
+    assert.equal((await dono("PUT", "/configuracoes/expediente", { professionalId: prof, semana: null })).status, 200);
+    const h = await horas(dia);
+    assert.ok(h.includes("15:30") && h.includes("17:00") && !h.includes("12:00") && !h.includes("16:00") && !h.includes("16:30"), h.join());
+    assert.deepEqual((await rec("GET", `/appointments?date=${dia}`)).json.expediente[dia][prof].pausas, [[720, 780], [960, 1020]]);
+    // Outra tela que salva o horário no formato antigo não perde o segundo intervalo.
+    await dono("PATCH", "/studio/clinic", { openingHours: JSON.parse(db.prepare("SELECT opening_hours_json AS h FROM clinics WHERE id = ?").get(C).h) });
+    assert.ok(!(await horas(dia)).includes("16:00"));
+
+    const marcado = await rec("POST", "/appointments", { professionalId: prof, date: dia, time: "10:00", durationMin: 30, serviceId: servico.id, patientName: "Fora Fictícia", patientPhone: "11900006601" });
+    assert.equal(marcado.status, 201);
+    const ferias = await dono("POST", "/configuracoes/excecoes", { tipo: "ferias", de: addDaysToDateStr(dia, -2), ate: addDaysToDateStr(dia, 9), professionalId: prof });
+    assert.equal(ferias.status, 201, JSON.stringify(ferias.json));
+    assert.ok(ferias.json.marcados.lista.some((m) => m.id === marcado.json.appointment.id), "avisa quem já estava marcado");
+    assert.deepEqual(await horas(dia), []);
+    const simular = await rec("POST", "/appointments/serie", { simular: true, professionalId: prof, serviceId: servico.id, durationMin: 30, ocorrencias: [{ date: dia, time: "14:00" }] });
+    assert.match(simular.json.datas[0].aviso, /férias/);
+    // A da pessoa ganha da que é de todos; a mais curta ganha da mais longa.
+    const especial = await dono("POST", "/configuracoes/excecoes", { tipo: "especial", de: dia, periodos: p(["09:00", "11:00"], ["14:00", "15:00"]), professionalId: prof });
+    await dono("POST", "/configuracoes/excecoes", { tipo: "feriado", de: dia, titulo: "Feriado" });
+    assert.deepEqual((await horas(dia)).filter((x) => x >= "14"), ["14:00", "14:30"]);
+    const outro = db.prepare("SELECT id FROM professionals WHERE clinic_id = ? AND active = 1 AND id != ?").get(C, prof).id;
+    assert.deepEqual((await rec("GET", `/appointments/livres?date=${dia}&professionalId=${outro}&durationMin=30`)).json.horarios, []);
+    assert.equal((await dono("POST", "/configuracoes/excecoes", { tipo: "especial", de: dia, periodos: [] })).code, "INVALID_PERIODS");
+    assert.equal((await dono("POST", "/configuracoes/excecoes", { tipo: "folga", de: dia, ate: hoje })).code, "INVALID_DATE");
+    for (const e of especial.json.excecoes) await dono("DELETE", `/configuracoes/excecoes/${e.id}`);
+    const resto = (await dono("GET", "/configuracoes")).json.excecoes;
+    for (const e of resto) assert.equal((await dono("DELETE", `/configuracoes/excecoes/${e.id}`)).status, 200);
+
+    // Horário próprio e volta a seguir a clínica.
+    await dono("PUT", "/configuracoes/expediente", { professionalId: prof, semana: { 2: p(["10:00", "11:00"]) } });
+    assert.deepEqual(await horas(addDaysToDateStr(dia, 7)), ["10:00", "10:30"]);
+    await dono("PUT", "/configuracoes/expediente", { professionalId: prof, semana: null });
+    assert.ok((await horas(addDaysToDateStr(dia, 7))).length > 5);
+    db.prepare("UPDATE clinics SET opening_hours_json = ? WHERE id = ?").run(guardado, C);
+    db.prepare("UPDATE professionals SET schedule_json = ? WHERE id = ?").run(propria, prof);
+  });
+
+  await test("Site: antecedência, link desligado, sem cancelar e horário liberado quando o sinal não vem", async () => {
+    const slug = db.prepare("SELECT slug FROM clinics WHERE id = ?").get(C).slug;
+    db.prepare("UPDATE clinics SET deposit_required = 1 WHERE id = ?").run(C);
+    const s = db.prepare("SELECT id FROM services WHERE clinic_id = ? AND active = 1 AND featured = 1 AND deposit_cents > 0 LIMIT 1").get(C);
+    const pub = async (url, body) => {
+      const r = await fetch(`${BASE}/api/public${url}`, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : undefined);
+      return { status: r.status, json: await r.json() };
+    };
+    const livres = async (extra = "") => (await pub(`/clinic/${slug}/slots?date=${hoje}&days=14&serviceId=${s.id}${extra}`)).json.slots;
+    const marcar = async (fone, slot) => pub(`/clinic/${slug}/book`, { serviceId: s.id, startsAt: slot.startsAt, professionalId: slot.professionalIds[0], patient: { name: "Site Fictícia", phone: fone } });
+
+    assert.equal((await dono("PUT", "/configuracoes/online", { antecedenciaMin: 7 })).code, "INVALID_NOTICE");
+    assert.equal((await dono("PUT", "/configuracoes/online", { aviso: "x".repeat(201) })).code, "NOTICE_TOO_LONG");
+    const cedo = (await livres())[0];
+    await dono("PUT", "/configuracoes/online", { antecedenciaMin: 4320, aviso: "Chegue 10 minutos antes." });
+    assert.ok((await livres()).every((x) => Date.parse(x.startsAt) >= Date.now() + 4319 * 60_000));
+    if (Date.parse(cedo.startsAt) < Date.now() + 70 * 3_600_000) assert.equal((await marcar("11900006611", cedo)).status, 409, "não dá para furar a antecedência");
+    assert.equal((await pub(`/clinic/${slug}`)).json.clinic.online.aviso, "Chegue 10 minutos antes.");
+
+    const longe = (await livres()).slice(-6);
+    const antigo = await marcar("11900006612", longe[0]);
+    assert.equal(antigo.status, 201, JSON.stringify(antigo.json));
+    await dono("PUT", "/configuracoes/online", { sinalHoras: 2, cancelar: false });
+    const novo = await marcar("11900006613", longe[2]);
+    const avisou = await marcar("11900006614", longe[4]);
+    const token = novo.json.appointment.confirmToken;
+    assert.ok(novo.json.appointment.sinalAte, "a pessoa vê o prazo");
+    assert.equal((await pub(`/confirm/${token}`)).json.clinic.podeCancelar, false);
+    assert.equal((await pub(`/confirm/${token}`, { action: "cancel" })).json.code, "CANCEL_OFF");
+    await pub(`/confirm/${avisou.json.appointment.confirmToken}`, { action: "declare_pix" });
+    const { soltarSemSinal } = await import("../server/configuracoes.mjs");
+    assert.deepEqual(soltarSemSinal(db), [], "no prazo, ninguém perde o horário");
+    const depois = Date.now() + 3 * 3_600_000;
+    assert.deepEqual(soltarSemSinal(db, { agora: depois }), [novo.json.appointment.id], "quem marcou antes da regra e quem avisou que pagou ficam");
+    const st = (id) => db.prepare("SELECT status FROM appointments WHERE id = ?").get(id).status;
+    assert.equal(st(novo.json.appointment.id), "cancelled");
+    assert.equal(db.prepare("SELECT status FROM transactions WHERE appointment_id = ?").get(novo.json.appointment.id).status, "cancelled");
+    // A equipe reabriu: não cai de novo.
+    await rec("POST", `/appointments/${novo.json.appointment.id}/status`, { status: "confirmed" });
+    assert.deepEqual(soltarSemSinal(db, { agora: depois }), []);
+    assert.equal(st(novo.json.appointment.id), "confirmed");
+
+    const r = await dono("PUT", "/configuracoes/online", { ativo: false });
+    assert.ok(r.json.site.site >= 3);
+    assert.deepEqual(await livres(), []);
+    assert.equal((await marcar("11900006615", longe[5])).json.code, "ONLINE_OFF");
+    assert.ok((await livres(`&token=${token}`)).length, "quem já tem horário ainda remarca");
+    await dono("PUT", "/configuracoes/online", { ativo: true, cancelar: true, sinalHoras: 0, antecedenciaMin: 15, aviso: "" });
+  });
+
+  await test("Preferências: telefone opcional, cadastro parecido e aparelhos conectados", async () => {
+    assert.equal((await rec("POST", "/patients", { name: "Sem Fone Um" })).code, "INVALID_PHONE");
+    await dono("PUT", "/configuracoes/preferencias", { telefoneObrigatorio: false, agendaVisao: "week", esconderCaixa: true });
+    assert.deepEqual((await rec("GET", "/context")).json.clinic.preferencias, { agendaVisao: "week", telefoneObrigatorio: false, avisoParecido: true, esconderCaixa: true });
+    for (const nome of ["Sem Fone Um", "Sem Fone Dois"]) assert.equal((await rec("POST", "/patients", { name: nome })).status, 201, "dois sem telefone não são a mesma pessoa");
+    assert.equal((await rec("POST", "/patients", { name: "Fone Torto", phone: "123" })).code, "INVALID_PHONE");
+    const parecidos = async (q) => (await rec("GET", `/configuracoes/parecidos?${new URLSearchParams(q)}`)).json.parecidos.map((x) => x.motivo);
+    await paciente("Beatriz Helena Parecida", { phone: "11955550101" });
+    assert.deepEqual(await parecidos({ nome: "beatriz parecida" }), ["nome parecido"]);
+    assert.deepEqual(await parecidos({ nome: "Outra Pessoa", telefone: "(11) 95555-0101" }), ["mesmo telefone"]);
+    assert.deepEqual(await parecidos({ nome: "Beatriz" }), []);
+    await dono("PUT", "/configuracoes/preferencias", { avisoParecido: false });
+    assert.deepEqual(await parecidos({ nome: "beatriz parecida" }), []);
+    await dono("PUT", "/configuracoes/preferencias", { telefoneObrigatorio: true, avisoParecido: true, agendaVisao: "", esconderCaixa: false });
+
+    const cookies = [];
+    for (let i = 0; i < 2; i += 1) {
+      const r = await fetch(`${BASE}/api/auth/demo-login`, { method: "POST", headers: { "Content-Type": "application/json", "User-Agent": "Mozilla/5.0 (Windows NT 10.0) Chrome/140.0" }, body: JSON.stringify({ as: "recepcao" }) });
+      cookies.push(r.headers.get("set-cookie").split(";")[0]);
+    }
+    const auth = async (i, method, url) => {
+      const r = await fetch(`${BASE}/api/auth${url}`, { method, headers: { Cookie: cookies[i] } });
+      return { status: r.status, json: await r.json() };
+    };
+    const lista = (await auth(0, "GET", "/sessions")).json.sessions;
+    const este = lista.find((x) => x.este);
+    const outra = (await auth(1, "GET", "/sessions")).json.sessions.find((x) => x.este);
+    assert.equal(este.nome, "Chrome no Windows");
+    assert.ok(!JSON.stringify(lista).includes("token"));
+    assert.equal((await auth(0, "DELETE", `/sessions/${este.id}`)).status, 400);
+    const doDono = db.prepare("SELECT s.id FROM sessions s JOIN users u ON u.id = s.user_id WHERE u.id != (SELECT user_id FROM sessions WHERE id = ?) LIMIT 1").get(este.id).id;
+    assert.equal((await auth(0, "DELETE", `/sessions/${doDono}`)).status, 404, "aparelho de outra pessoa não se encerra");
+    assert.equal((await auth(0, "DELETE", `/sessions/${outra.id}`)).status, 200);
+    assert.equal((await auth(1, "GET", "/sessions")).status, 401);
+  });
+
   await test("Agenda: expediente por dia, pontos na faixa de dias e horários livres sugeridos", async () => {
     let dia = addDaysToDateStr(hoje, 30);
     while (new Date(`${dia}T12:00:00Z`).getUTCDay() !== 3) dia = addDaysToDateStr(dia, 1);
@@ -1346,7 +1501,7 @@ try {
     assert.equal(r.json.appointment.status, "confirmed");
     assert.ok(!(await rec("GET", `/appointments/livres?date=${dia}&professionalId=${prof}&durationMin=30`)).json.horarios.includes("10:00"));
     assert.equal((await rec("GET", `/appointments/dias?from=${dia}&to=${dia}&professionalId=${prof}`)).json.dias[dia].n, 1);
-    assert.deepEqual((await rec("GET", `/appointments?date=${dia}`)).json.expediente[dia][prof], { inicio: 480, fim: 1140, almoco: [720, 780] });
+    assert.deepEqual((await rec("GET", `/appointments?date=${dia}`)).json.expediente[dia][prof], { inicio: 480, fim: 1140, pausas: [[720, 780]] });
     assert.equal((await rec("GET", "/appointments/dias?from=x&to=y")).status, 400);
   });
 

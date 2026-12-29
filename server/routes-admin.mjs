@@ -7,6 +7,8 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { createActiveClinicMiddleware, createRequireAuth, hasAccess, hasClinicalAccess, listClinicsForUser } from "./auth.mjs";
 import { CLINICAL_PATIENT_BODY_FIELDS } from "./dia.mjs";
+import { preferencias, segurarSemSinal, telefoneServe } from "./configuracoes.mjs";
+import { getDayRule } from "./expediente.mjs";
 import { alcanceDoCancelamento, avisoDoHorario, encadear, grupoDe, lerPedido } from "./agenda-serie.mjs";
 import { falha, transacao } from "./rotas-util.mjs";
 import { extrasDoServico, gravarRecursos, lerRecursos, listarRecursos, recursoOcupado, recursosDe } from "./recursos.mjs";
@@ -21,7 +23,6 @@ import { generatePixQr } from "./pix.mjs";
 import {
   addDaysToDateStr,
   computeAvailableSlots,
-  getDayRule,
   getSaoPauloTodayDateStr,
   toSaoPauloIso,
 } from "./routes-public.mjs";
@@ -240,6 +241,7 @@ function formatClinicBrief(clinic) {
     professionalScope: clinic.professional_scope === "own" ? "own" : "clinic",
     clinicalIdleTimeoutMin: Number(clinic.clinical_idle_timeout_min ?? 15),
     require2faClinical: Boolean(clinic.require_2fa_clinical),
+    preferencias: preferencias(clinic),
     logoUrl: clinic.logo_url || "",
     specialty: clinic.specialty,
     tagline: clinic.tagline,
@@ -1256,8 +1258,8 @@ export function createAdminRouter(db, { aoApagarPaciente, sinaisDosPacientes } =
       for (let d = de, n = 0; d <= ate && n < 45; d = addDaysToDateStr(d, 1), n += 1) {
         expediente[d] = {};
         for (const p of daEquipe) {
-          const r = getDayRule(p, clinic, d);
-          if (r) expediente[d][p.id] = { inicio: r.startMin, fim: r.endMin, almoco: r.hasLunch ? [r.lunchStartMin, r.lunchEndMin] : null };
+          const r = getDayRule(db, p, clinic, d);
+          if (r) expediente[d][p.id] = { inicio: r.startMin, fim: r.endMin, pausas: r.pausas };
         }
       }
     }
@@ -1425,13 +1427,13 @@ export function createAdminRouter(db, { aoApagarPaciente, sinaisDosPacientes } =
       const pName = String(body.patientName || "").trim();
       const pPhone = normalizePhoneDigits(body.patientPhone || "");
       const pEmail = String(body.patientEmail || "").trim().toLowerCase();
-      if (pName.length < 2 || pPhone.length < 10) {
+      if (pName.length < 2 || !telefoneServe(clinic, pPhone)) {
         throw falha(400, "Selecione um paciente existente ou informe patientName e patientPhone.", "MISSING_PATIENT");
       }
 
-      const existing = db
-        .prepare("SELECT * FROM patients WHERE clinic_id = ? AND phone = ? LIMIT 1")
-        .get(clinic.id, pPhone);
+      const existing = pPhone
+        ? db.prepare("SELECT * FROM patients WHERE clinic_id = ? AND phone = ? LIMIT 1").get(clinic.id, pPhone)
+        : null;
       if (existing) {
         patient = existing;
       } else {
@@ -1739,7 +1741,7 @@ export function createAdminRouter(db, { aoApagarPaciente, sinaisDosPacientes } =
     if (comum.simular) {
       const datas = visitas.map((v, i) => {
         const motivo = cruza(i) ? "Repete um horário desta mesma lista." : motivoDe(v);
-        const aviso = v.map((p) => avisoDoHorario(req.clinic, p)).find(Boolean) || "";
+        const aviso = v.map((p) => avisoDoHorario(db, req.clinic, p)).find(Boolean) || "";
         let sugestao = null;
         if (motivo || aviso) {
           const { date, time } = pedido.ocorrencias[i];
@@ -1747,7 +1749,7 @@ export function createAdminRouter(db, { aoApagarPaciente, sinaisDosPacientes } =
           const { slots } = computeAvailableSlots(db, req.clinic, { date, professionalId: v[0].professional.id, durationMin: v[0].durationMin, recursos: v[0].recursos });
           sugestao = slots.map((x) => x.time).sort((a, b) => perto(a) - perto(b)).slice(0, 30).find((h) => {
             const outra = montar({ date, time: h }, 1);
-            return !motivoDe(outra) && !outra.some((p) => avisoDoHorario(req.clinic, p));
+            return !motivoDe(outra) && !outra.some((p) => avisoDoHorario(db, req.clinic, p));
           }) || null;
         }
         return { ...pedido.ocorrencias[i], livre: !motivo, motivo, aviso, sugestao };
@@ -1982,6 +1984,7 @@ export function createAdminRouter(db, { aoApagarPaciente, sinaisDosPacientes } =
       }
     }
 
+    if (body.status !== undefined) segurarSemSinal(db, current.id, body.status);
     const updatedRow = db
       .prepare(`
         SELECT
@@ -2074,6 +2077,7 @@ export function createAdminRouter(db, { aoApagarPaciente, sinaisDosPacientes } =
       SET status = ?, confirmed_at = ?, checked_in_at = ?, updated_at = ?
       WHERE id = ?
     `).run(status, confirmedAt, checkedInAt, nowIso, current.id);
+    segurarSemSinal(db, current.id, status);
     if (status !== current.status) acertarMateriais(db, req, current.id);
 
     if (current.patient_id) {
@@ -2458,16 +2462,16 @@ export function createAdminRouter(db, { aoApagarPaciente, sinaisDosPacientes } =
     if (name.length < 2) {
       return res.status(400).json({ error: "Informe o nome do paciente.", code: "INVALID_NAME" });
     }
-    if (phone.length < 10) {
+    if (!telefoneServe(clinic, phone)) {
       return res.status(400).json({
         error: "Informe um WhatsApp/telefone valido com DDD.",
         code: "INVALID_PHONE",
       });
     }
 
-    const duplicate = db
-      .prepare("SELECT id, name, phone, stage FROM patients WHERE clinic_id = ? AND phone = ? LIMIT 1")
-      .get(clinic.id, phone);
+    const duplicate = phone
+      ? db.prepare("SELECT id, name, phone, stage FROM patients WHERE clinic_id = ? AND phone = ? LIMIT 1").get(clinic.id, phone)
+      : null;
     if (duplicate) {
       return res.status(409).json({
         error: `Ja existe um paciente cadastrado com este telefone (${duplicate.name}).`,
@@ -2858,11 +2862,11 @@ export function createAdminRouter(db, { aoApagarPaciente, sinaisDosPacientes } =
     const nextPhone =
       body.phone !== undefined ? normalizePhoneDigits(body.phone) : current.phone;
     // Cadastro importado pode vir sem telefone: dá para salvar o resto mesmo assim.
-    if (nextPhone.length < 10 && (nextPhone || current.phone)) {
+    if (!telefoneServe(clinic, nextPhone) && (nextPhone || current.phone)) {
       return res.status(400).json({ error: "Telefone do paciente invalido.", code: "INVALID_PHONE" });
     }
 
-    if (nextPhone !== current.phone) {
+    if (nextPhone && nextPhone !== current.phone) {
       const clash = db
         .prepare("SELECT id, name FROM patients WHERE clinic_id = ? AND phone = ? AND id != ? LIMIT 1")
         .get(clinic.id, nextPhone, current.id);

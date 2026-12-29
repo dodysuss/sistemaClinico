@@ -251,12 +251,9 @@ export const AdminSiteStudio: React.FC<{
                 />
               </div>
               <div>
-                <label className="field-label">Endereço completo</label>
-                <input
-                  className="input"
-                  value={clinicForm.address}
-                  onChange={(e) => setClinicForm({ ...clinicForm, address: e.target.value })}
-                />
+                <label className="field-label">Endereço</label>
+                <p className="field-hint">{clinicForm.address || "Ainda sem endereço."}</p>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => navigate("/admin/configuracoes#empresa")}>Mudar em Configurações</button>
               </div>
               <button type="submit" className="btn btn-primary" disabled={saving}>
                 <Save size={15} /> {saving ? "Salvando..." : "Salvar identidade"}

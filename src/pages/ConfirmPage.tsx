@@ -869,7 +869,9 @@ export const ConfirmPage: React.FC<ConfirmPageProps> = ({ token }) => {
 
               {!isFinalized && (
                 <div style={{ paddingTop: 4 }}>
-                  {!cancelOpen ? (
+                  {clinic.podeCancelar === false ? (
+                    <p className="cl-pt-hint">Para cancelar, fale com a clínica.</p>
+                  ) : !cancelOpen ? (
                     <button
                       type="button"
                       className="cl-pt-ghost-btn"
@@ -977,6 +979,13 @@ export const ConfirmPage: React.FC<ConfirmPageProps> = ({ token }) => {
                       {clinic.depositPolicy ||
                         "O sinal garante sua vaga exclusiva na agenda e é 100% abatido no valor total no dia da consulta."}
                     </p>
+
+                    {appointment.sinalAte && (
+                      <div className="cl-pt-banner">
+                        <Clock size={18} style={{ flex: "none", marginTop: 2 }} />
+                        <span>Pague até <strong>{formatDateBr(appointment.sinalAte)} às {formatTimeBr(appointment.sinalAte)}</strong> e toque em “Já paguei”. Depois disso, o horário volta a ficar livre.</span>
+                      </div>
+                    )}
 
                     {pix?.qrDataUrl && (
                       <div className="cl-pt-qr-frame">

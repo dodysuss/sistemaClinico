@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, BadgeCheck, Check, ExternalLink, MapPin, MessageCircle, Plus, QrCode, Trash2 } from "lucide-react";
 import { api, ApiError, type DadosProfissionalInput, type PrimeiroAcesso as Status } from "../lib/api";
+import { hora, rotuloDoHorario, type DiaDaSemana, type Semana } from "../lib/expediente";
 import { adminPathFor, navigate, type AdminSection } from "../lib/router";
 import { ArteCapa } from "./Novidades";
 import { DadosProfissional, cpfValido, dadosVazios } from "./DadosProfissional";
@@ -8,8 +9,8 @@ import "../styles/novidades.css";
 import "../styles/dados-profissional.css";
 import "../styles/primeiro-acesso.css";
 
-type Dia = { enabled: boolean; start: string; end: string; lunchStart: string; lunchEnd: string };
-type Horas = Record<number, Dia>;
+type Dia = DiaDaSemana;
+type Horas = Semana;
 type Servico = { nome: string; minutos: string; preco: string };
 type Pessoa = { nome: string; dados: DadosProfissionalInput };
 type Criado = { id: string; nome: string };
@@ -44,26 +45,6 @@ const TODOS: Array<{ id: PassoId; titulo: string }> = [
   { id: "pagamento", titulo: "Pagamento" },
   { id: "pronto", titulo: "Pronto" },
 ];
-
-const hora = (t: string) => {
-  const [h, m] = t.split(":");
-  return m === "00" ? `${Number(h)}h` : `${Number(h)}h${m}`;
-};
-
-/** "Seg a sex, 8h às 18h · Sáb, 8h às 12h": junta dias seguidos com o mesmo horário. */
-export function rotuloDoHorario(h: Horas): string {
-  const grupos: Array<{ de: number; ate: number; faixa: string }> = [];
-  for (const d of [1, 2, 3, 4, 5, 6, 0]) {
-    if (!h[d]?.enabled) continue;
-    const faixa = `${hora(h[d].start)} às ${hora(h[d].end)}`;
-    const ult = grupos[grupos.length - 1];
-    const seguido = ult && (ult.ate + 1) % 7 === d && ult.faixa === faixa;
-    if (seguido) ult.ate = d;
-    else grupos.push({ de: d, ate: d, faixa });
-  }
-  if (!grupos.length) return "Horário a combinar";
-  return grupos.map((g) => `${g.de === g.ate ? DIAS[g.de] : `${DIAS[g.de]} a ${DIAS[g.ate].toLowerCase()}`}, ${g.faixa}`).join(" · ");
-}
 
 const centavos = (v: string) => Math.round(Number(String(v).replace(/\./g, "").replace(",", ".")) * 100) || 0;
 const reais = (v: string) => (centavos(v) ? (centavos(v) / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) : "");

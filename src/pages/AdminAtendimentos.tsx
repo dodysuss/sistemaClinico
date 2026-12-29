@@ -33,6 +33,7 @@ import {
   type DiaResponse,
   type TarefaRecepcao,
 } from "../lib/api";
+import { AvisoParecido } from "../components/AvisoParecido";
 import { navigate, useRoute } from "../lib/router";
 import { nomeDaForma } from "../lib/pagamento";
 import { SPACES, canSeeClinical, type Access } from "../lib/spaces";
@@ -766,6 +767,7 @@ const EncaixeModal: React.FC<{ context: AdminContextResponse; onClose: () => voi
                   <input className="input" placeholder="Nome completo" value={novo.name || q} onChange={(e) => setNovo({ ...novo, name: e.target.value })} />
                   <input className="input mono" placeholder="(11) 99999-9999" inputMode="tel" value={novo.phone} onChange={(e) => setNovo({ ...novo, phone: e.target.value })} />
                 </div>
+                <AvisoParecido nome={novo.name || q} telefone={novo.phone} textoUsar="Usar este" onUsar={(p) => setPicked({ id: p.id, name: p.name })} />
               </div>
             )}
           </>

@@ -16,6 +16,8 @@ import { alterarServicosEmMassa, extrasDoServico, financeiroDoServico, gravarRec
 import { materiaisDe } from "./vendas.mjs";
 import { contaDe } from "./contas.mjs";
 import { comissoes, travaRepasse } from "./repasses.mjs";
+import { limparPausas } from "./expediente.mjs";
+import { normalizarCnpj } from "./documentos-br.mjs";
 import { comErro, transacao } from "./rotas-util.mjs";
 import {
   hashSecret,
@@ -134,19 +136,7 @@ function slugify(value) {
   return base || `clinica-${crypto.randomBytes(3).toString("hex")}`;
 }
 
-function normalizeClinicCnpj(value) {
-  const digits = String(value || "").replace(/\D/g, "");
-  if (!digits) return "";
-  if (digits.length !== 14 || /^([0-9])\1{13}$/.test(digits)) return null;
-  const digit = (base, weights) => {
-    const sum = [...base].reduce((total, char, index) => total + Number(char) * weights[index], 0);
-    const remainder = sum % 11;
-    return remainder < 2 ? 0 : 11 - remainder;
-  };
-  const first = digit(digits.slice(0, 12), [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]);
-  const second = digit(digits.slice(0, 12) + first, [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]);
-  return digits[12] === String(first) && digits[13] === String(second) ? digits : null;
-}
+const normalizeClinicCnpj = (value) => (String(value || "").trim() ? normalizarCnpj(value) : "");
 
 function ensureUniqueSlug(db, desiredSlug, excludeClinicId = null) {
   let candidate = slugify(desiredSlug);
@@ -186,6 +176,7 @@ function sanitizeOpeningHours(raw, fallback = DEFAULT_OPENING_HOURS) {
       end,
       lunchStart: lunchStart && lunchEnd ? lunchStart : "",
       lunchEnd: lunchStart && lunchEnd ? lunchEnd : "",
+      pausas: limparPausas(src?.pausas),
     };
   }
   return out;
@@ -1815,6 +1806,10 @@ export function createGrowthAdminRouter(db) {
       clinic.id,
     );
 
+    // Endereço trocado como texto: os campos separados deixam de valer até alguém preencher de novo.
+    if (["address", "city", "state"].some((k) => body[k] != null && String(body[k]).trim() !== String(clinic[k] || ""))) {
+      db.prepare("UPDATE clinics SET endereco_json = '' WHERE id = ?").run(clinic.id);
+    }
     if (body.payAtClinic != null) {
       db.prepare("UPDATE clinics SET pay_at_clinic = ? WHERE id = ?").run(body.payAtClinic ? 1 : 0, clinic.id);
     }

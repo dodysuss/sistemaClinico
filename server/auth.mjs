@@ -338,6 +338,8 @@ export function isAllowedByAccess(req) {
   if (/^\/cadastros\/[^/]+$/.test(path)) return m === "GET" && (R || clinical);
   // Histórico comercial da ficha. Os outros relatórios são da gestão.
   if (/^\/relatorios\/paciente\/[^/]+$/.test(path)) return R && m === "GET";
+  // Aviso de cadastro parecido: quem cadastra vê. O resto das configurações é da gestão.
+  if (path === "/configuracoes/parecidos") return m === "GET" && (R || clinical);
   if (path === "/patients") return m === "GET" || m === "POST";
   // Ficha: recepcao recebe a versao sem dado clinico e nao grava campo clinico (ver filtros).
   if (/^\/patients\/[^/]+$/.test(path)) return m === "GET" || m === "PATCH";
@@ -1047,6 +1049,37 @@ export function createAuthRouter(db, { rateLimiter = createRateLimiter() } = {})
     }
     clearSessionCookie(req, res);
     return res.json({ ok: true, authenticated: false });
+  });
+
+  /** "Chrome no Windows", para a pessoa reconhecer o aparelho. */
+  const aparelhoDe = (ua) => {
+    const nav = /Edg\//.test(ua) ? "Edge" : /OPR\//.test(ua) ? "Opera" : /Firefox\//.test(ua) ? "Firefox" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "Navegador";
+    const onde = /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) ? "iPad" : /Android/.test(ua) ? "Android" : /Windows/.test(ua) ? "Windows" : /Mac OS X/.test(ua) ? "Mac" : /Linux/.test(ua) ? "Linux" : "";
+    return { nome: onde ? `${nav} no ${onde}` : nav, celular: /iPhone|iPad|Android/.test(ua) };
+  };
+
+  /** Onde a própria pessoa está com o Pulso aberto. */
+  router.get("/sessions", (req, res) => {
+    const session = getSessionUser(db, req);
+    if (!session || session.locked) return res.status(401).json({ error: "Faça login para continuar.", code: "UNAUTHORIZED" });
+    const agora = Date.now();
+    const { idleMs } = getSessionPolicy();
+    const rows = db.prepare("SELECT id, ip, user_agent, created_at, last_seen_at FROM sessions WHERE user_id = ? AND expires_at > ? ORDER BY last_seen_at DESC").all(session.user.id, new Date(agora).toISOString());
+    return res.json({
+      sessions: rows
+        .filter((s) => agora - Date.parse(s.last_seen_at || s.created_at) <= idleMs)
+        .map((s) => ({ id: s.id, ...aparelhoDe(s.user_agent || ""), ip: s.ip || "", entrouEm: s.created_at, vistoEm: s.last_seen_at || s.created_at, este: s.id === session.sessionId })),
+    });
+  });
+
+  router.delete("/sessions/:id", (req, res) => {
+    const session = getSessionUser(db, req);
+    if (!session || session.locked) return res.status(401).json({ error: "Faça login para continuar.", code: "UNAUTHORIZED" });
+    if (req.params.id === session.sessionId) return res.status(400).json({ error: "Este é o aparelho que você está usando. Para sair dele, use Sair.", code: "CURRENT_SESSION" });
+    const r = db.prepare("DELETE FROM sessions WHERE id = ? AND user_id = ?").run(req.params.id, session.user.id);
+    if (!r.changes) return res.status(404).json({ error: "Este aparelho já saiu.", code: "NOT_FOUND" });
+    audit(db, req, "auth.session_ended", { userId: session.user.id, status: 200 });
+    return res.json({ ok: true });
   });
 
   router.post("/logout-all", (req, res) => {

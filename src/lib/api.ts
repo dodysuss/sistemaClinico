@@ -1,3 +1,4 @@
+import type { Periodo, Semana } from "./expediente";
 import { readVerComo } from "./ver-como";
 /* ==========================================================================
    Pulso — Cliente HTTP Tipado (Publico, Auth, Admin, Growth)
@@ -121,6 +122,7 @@ export interface ClinicBrief {
   role?: string;
   clinicalIdleTimeoutMin?: number;
   require2faClinical?: boolean;
+  preferencias?: PreferenciasClinica;
   /** Acessos da pessoa nesta clinica (recepcao, enfermagem, profissional, gestao). */
   accesses?: string[];
   professionalId?: string | null;
@@ -411,6 +413,7 @@ export interface PublicClinicPayload {
     pixKey?: string;
     pixHolderName?: string;
     isDemo?: boolean;
+    online?: { ativo: boolean; aviso: string; sinalHoras: number };
     hours?: Array<{ dayOfWeek: number; label?: string; open: string; close: string; closed?: boolean }>;
     testimonials?: PublicTestimonialItem[];
     faqs?: PublicFaqItem[];
@@ -461,6 +464,7 @@ export interface PublicBookAppointment {
   depositStatus: string;
   confirmToken: string;
   triageToken: string;
+  sinalAte?: string | null;
 }
 
 export interface PublicBookPix {
@@ -517,6 +521,7 @@ export interface PublicConfirmResponse {
     triageCompletedAt: string | null;
     confirmToken: string;
     triageToken: string | null;
+    sinalAte?: string | null;
     visita?: { title: string; startsAt: string; durationMin: number; professionalName: string }[];
   };
   clinic: {
@@ -533,6 +538,7 @@ export interface PublicConfirmResponse {
     palette?: string;
     primaryColor?: string;
     depositPolicy?: string;
+    podeCancelar?: boolean;
   };
   patient: {
     name: string;
@@ -1417,7 +1423,7 @@ export interface AppointmentItem {
 }
 
 /** Expediente por dia e por profissional, em minutos desde a meia-noite. */
-export type Expediente = Record<string, Record<string, { inicio: number; fim: number; almoco: [number, number] | null }>>;
+export type Expediente = Record<string, Record<string, { inicio: number; fim: number; pausas: Array<[number, number]> }>>;
 export interface DiaDaAgenda {
   n: number;
   semConfirmar: number;
@@ -1946,6 +1952,8 @@ export const api = {
         method: "POST",
         includeClinic: false,
       }),
+    aparelhos: () => request<{ sessions: AparelhoConectado[] }>("/api/auth/sessions", { includeClinic: false }),
+    encerrarAparelho: (id: string) => request<{ ok: boolean }>(`/api/auth/sessions/${encodeURIComponent(id)}`, { method: "DELETE", includeClinic: false }),
     changePassword: (data: { currentPassword: string; newPassword: string }) =>
       request<{ ok: boolean }>("/api/auth/password", {
         method: "POST",
@@ -2958,6 +2966,18 @@ export const api = {
     desfazer: (id: string) => request<{ ok: boolean }>(`/api/admin/finance/repasses/${encodeURIComponent(id)}/desfazer`, { method: "POST", body: {} }),
   },
 
+  /* ---------- CONFIGURAÇÕES ---------- */
+  configuracoes: {
+    tudo: () => request<ConfiguracoesClinica>("/api/admin/configuracoes"),
+    empresa: (body: ConfiguracoesClinica["empresa"]) => request<ConfiguracoesClinica>("/api/admin/configuracoes/empresa", { method: "PUT", body }),
+    online: (body: Partial<ConfiguracoesClinica["online"]>) => request<ConfiguracoesClinica>("/api/admin/configuracoes/online", { method: "PUT", body }),
+    preferencias: (body: PreferenciasClinica) => request<ConfiguracoesClinica>("/api/admin/configuracoes/preferencias", { method: "PUT", body }),
+    expediente: (body: { professionalId?: string; semana: Record<number, Periodo[]> | null; rotulo?: string }) => request<ConfiguracoesClinica>("/api/admin/configuracoes/expediente", { method: "PUT", body }),
+    novaExcecao: (body: ExcecaoInput) => request<ConfiguracoesClinica & { marcados: MarcadosFora }>("/api/admin/configuracoes/excecoes", { method: "POST", body }),
+    apagarExcecao: (id: string) => request<ConfiguracoesClinica>(`/api/admin/configuracoes/excecoes/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    parecidos: (query: { nome: string; telefone: string }) => request<{ parecidos: CadastroParecido[] }>("/api/admin/configuracoes/parecidos", { query }),
+  },
+
   /* ---------- CAIXA ---------- */
   caixa: {
     estado: () => request<CaixaEstado>("/api/admin/caixa"),
@@ -3501,4 +3521,19 @@ export type PrimeiroAcesso = {
   usuario?: { nome: string };
   clinica?: { id: string; nome: string; especialidade: string; whatsapp: string; cidade: string; uf: string; endereco: string; slug: string } | null;
   feito?: { profissionais: number; servicos: number; pix: boolean; euAtendo: boolean };
+};
+
+export type PreferenciasClinica = { agendaVisao: "" | "list" | "day" | "week" | "month"; telefoneObrigatorio: boolean; avisoParecido: boolean; esconderCaixa: boolean };
+export type ExcecaoTipo = "folga" | "ferias" | "feriado" | "especial";
+export type ExcecaoInput = { tipo: ExcecaoTipo; titulo: string; de: string; ate: string; professionalId: string; periodos: Periodo[] };
+export type MarcadosFora = { total: number; lista: Array<{ id: string; startsAt: string; paciente: string; profissional: string }> };
+export type CadastroParecido = { id: string; name: string; phone: string; birthDate: string; motivo: string };
+export type AparelhoConectado = { id: string; nome: string; celular: boolean; ip: string; entrouEm: string; vistoEm: string; este: boolean };
+export type ConfiguracoesClinica = {
+  empresa: { nome: string; razaoSocial: string; cnpj: string; ie: string; im: string; telefone: string; whatsapp: string; email: string; responsavelNome: string; responsavelCpf: string; responsavelRegistro: string; endereco: Endereco; enderecoAntigo: string };
+  online: { ativo: boolean; antecedenciaMin: number; aviso: string; cancelar: boolean; sinalHoras: number; sinalObrigatorio: boolean; caminho: string };
+  site: { total: number; site: number; cancelados: number; liberados: number; faltas: number; esperandoSinal: number };
+  preferencias: PreferenciasClinica;
+  expediente: { semana: Semana; profissionais: Array<{ id: string; name: string; semana: Semana | null }> };
+  excecoes: Array<{ id: string; tipo: ExcecaoTipo; titulo: string; de: string; ate: string; professionalId: string | null; profissional: string; periodos: Array<[number, number]> }>;
 };

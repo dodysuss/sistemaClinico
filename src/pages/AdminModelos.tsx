@@ -32,6 +32,9 @@ const DADOS: Array<[string, string]> = [
   ["clinica.cnpj", "CNPJ"],
   ["clinica.endereco", "Endereço da clínica"],
   ["clinica.cidade", "Cidade da clínica"],
+  ["clinica.razao_social", "Razão social"],
+  ["clinica.responsavel", "Responsável pela clínica"],
+  ["clinica.responsavel_registro", "Registro do responsável"],
   ["data.hoje", "Data de hoje"],
 ];
 

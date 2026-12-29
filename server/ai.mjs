@@ -591,7 +591,7 @@ ${agent.instructions ? `\nINSTRUÇÕES DESTE AGENTE:\n${agent.instructions}` : "
 
     const perm = settings.permissoes.whatsapp;
     if (!perm.proximaConsulta && contact.patient_id) patientLine = "Paciente cadastrado (dados de consulta não liberados para a IA).";
-    const bookingUrl = perm.linkAgendamento && settings.publicBaseUrl && clinic?.slug ? `${settings.publicBaseUrl}/c/${clinic.slug}` : "";
+    const bookingUrl = perm.linkAgendamento && settings.publicBaseUrl && clinic?.slug && clinic.online_ativo !== 0 ? `${settings.publicBaseUrl}/c/${clinic.slug}` : "";
     const servicesText = !perm.precos
       ? services.map((s) => `- ${s.name}${s.category ? ` (${s.category})` : ""}, ${s.duration_min} min`).join("\n") +
         "\n(Preços: não informe valores; diga que a equipe passa o orçamento e termine com " + HANDOFF_MARKER + " se a pessoa insistir.)"
