@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { AlertCircle, ArrowRight, Camera, CheckCircle2, Download, Eraser, Loader2, RotateCcw, ShieldCheck } from "lucide-react";
-import { paletaDe } from "../lib/paleta";
+import { visualDaPaleta } from "../lib/paleta";
 import { PulsoLogo } from "../components/PulsoLogo";
 import { FichaPerguntas, FichaRespostas, problemaNaFicha } from "../components/FichaCelular";
 import { problemaNosTermos, TermosPerguntas, TermosRespostas } from "../components/TermosCelular";
@@ -362,7 +362,7 @@ export const AssinarPage: React.FC<{ token: string }> = ({ token }) => {
   const pdfPronto = useCallback(() => setLeu(true), []);
 
   const moldura = (conteudo: React.ReactNode) => (
-    <div className="cl cl-pt as" data-palette={paletaDe(info?.clinic.palette)}>
+    <div className="cl cl-pt as" {...visualDaPaleta(info?.clinic.palette)}>
       <header className="cl-pt-bar">
         <div className="cl-pt-bar-in">
           <span className="cl-pt-brand">

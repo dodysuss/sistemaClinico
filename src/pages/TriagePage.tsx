@@ -13,7 +13,7 @@ import {
   Lock,
   ShieldCheck,
 } from "lucide-react";
-import { paletaDe } from "../lib/paleta";
+import { visualDaPaleta } from "../lib/paleta";
 import { PulsoLogo } from "../components/PulsoLogo";
 import {
   api,
@@ -202,7 +202,7 @@ export const TriagePage: React.FC<TriagePageProps> = ({ token }) => {
     }
   };
 
-  const palette = paletaDe(data?.clinic?.palette);
+  const visual = visualDaPaleta(data?.clinic?.palette);
 
   if (loading) {
     return (
@@ -241,7 +241,7 @@ export const TriagePage: React.FC<TriagePageProps> = ({ token }) => {
   const confirmLink = appointment.confirmToken ? `/confirmar/${appointment.confirmToken}` : null;
 
   return (
-    <div className="cl cl-pt" data-palette={palette}>
+    <div className="cl cl-pt" {...visual}>
       <header className="cl-pt-bar">
         <div className="cl-pt-bar-in">
           <button

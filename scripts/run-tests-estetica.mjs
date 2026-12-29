@@ -2371,6 +2371,19 @@ try {
     for (const x of [id, r2.json.id, r4.json.id]) db.prepare("DELETE FROM clinics WHERE id = ?").run(x);
   });
 
+  await test("Cores do site: paleta pronta, cores próprias e só cor de verdade", async () => {
+    const antes = db.prepare("SELECT palette, primary_color FROM clinics WHERE id = ?").get(C);
+    const minhas = "propria:#8e6276:#402c35:#fdf8fa";
+    assert.equal((await dono("PATCH", "/studio/clinic", { palette: minhas })).status, 200);
+    const site = await (await fetch(`${BASE}/api/public/clinic/dra-helena-vilar`)).json();
+    assert.equal(site.clinic.palette, minhas);
+    assert.equal(site.clinic.primaryColor, "#8e6276");
+    assert.equal((await dono("PATCH", "/studio/clinic", { palette: "propria:red;}:#402c35:#fdf8fa" })).code, "INVALID_COLORS");
+    await dono("PATCH", "/studio/clinic", { palette: "esmeralda", primaryColor: "#8e6276" });
+    assert.equal(db.prepare("SELECT primary_color AS v FROM clinics WHERE id = ?").get(C).v, "#0f766e", "a cor acompanha a paleta");
+    db.prepare("UPDATE clinics SET palette = ?, primary_color = ? WHERE id = ?").run(antes.palette, antes.primary_color, C);
+  });
+
   await test("LGPD: a exportação leva tudo e apagar limpa só quem nunca foi atendido", async () => {
     const pid = db.prepare("SELECT id FROM patients WHERE name = 'Paula Plano'").get().id;
     const ex = (await dono("GET", `/patients/${pid}/export`)).json;

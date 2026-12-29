@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Copy, Loader2, Pencil, Plus, Save, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Copy, Loader2, Pencil, Plus, RotateCcw, Save, Trash2 } from "lucide-react";
 import { api, type AreaEstetica, type CampoModelo, type CampoTipo, type Modelo, type ModeloKind } from "../lib/api";
 import { AREA_LABEL, erroTexto } from "../lib/estetica";
 import { CamposForm } from "../components/ficha/CamposForm";
 import { PerguntasProntas } from "../components/ficha/PerguntasProntas";
 import { Janela } from "../components/Janela";
+import { comoItens, ListaClausulas, semId, type ItemClausula } from "../components/EditorClausulas";
+import { juntar, modeloNovo, separar } from "../lib/modelo-clausulas";
 
 const ABAS: Array<{ id: ModeloKind; label: string; novo: string; dica: string }> = [
   { id: "anamnese", label: "Anamneses", novo: "Nova anamnese", dica: "O que a pessoa conta antes de começar: saúde, hábitos e queixa. A equipe preenche na aba Fichas ou o paciente responde pelo celular; o que for “Só a equipe responde” não vai para ele." },
@@ -62,6 +64,25 @@ const Editor: React.FC<{ inicial: Partial<Modelo> & { kind: ModeloKind }; onClos
   const [area, setArea] = useState<AreaEstetica>((inicial.area || "clinica") as AreaEstetica);
   const [body, setBody] = useState(inicial.body || "");
   const [campos, setCampos] = useState<CampoEd[]>(() => (inicial.fields || []).map(paraEditar));
+  // Contrato se escreve cláusula por cláusula; termo continua em um texto só.
+  const contrato = inicial.kind === "contrato";
+  const [partes] = useState(() => separar(contrato ? inicial.body || "" : ""));
+  const [abertura, setAbertura] = useState(partes.abertura);
+  const [fecho, setFecho] = useState(partes.fecho);
+  const [itens, setItens] = useState<ItemClausula[]>(() => comoItens(partes.clausulas));
+  const comecarDoPadrao = useCallback(async () => {
+    try {
+      const m = modeloNovo((await api.gestao.contratoPadrao()).clausulas);
+      setAbertura(m.abertura);
+      setFecho(m.fecho);
+      setItens(comoItens(m.clausulas));
+      setCampos((l) => [...l, ...m.fields.filter((f) => !l.some((x) => x.id === f.id)).map(paraEditar)]);
+    } catch (e) {
+      setErr(erroTexto(e, "Não foi possível trazer as cláusulas padrão. Escreva as suas ou tente de novo."));
+    }
+  }, []);
+  const novoContrato = contrato && !inicial.id && !inicial.body;
+  useEffect(() => { if (novoContrato) void comecarDoPadrao(); }, [novoContrato, comecarDoPadrao]);
   const [previa, setPrevia] = useState(false);
   const [respostas, setRespostas] = useState<Record<string, unknown>>({});
   const [busy, setBusy] = useState(false);
@@ -100,9 +121,13 @@ const Editor: React.FC<{ inicial: Partial<Modelo> & { kind: ModeloKind }; onClos
 
   const salvar = async (e: React.FormEvent) => {
     e.preventDefault();
+    const vazia = contrato ? itens.findIndex((x) => !x.titulo.trim() || !x.texto.trim()) : -1;
+    if (vazia >= 0) return setErr(`Escreva o título e o texto da cláusula ${vazia + 1}.`);
+    const corpo = contrato ? juntar({ abertura, clausulas: semId(itens), fecho }) : body;
+    if (corpo.length > 30000) return setErr("O contrato passou de 30 mil letras. Encurte alguma cláusula.");
     setBusy(true);
     setErr("");
-    const dados = { kind: inicial.kind, name, area: doc ? ("" as const) : area, body: doc ? body : "", fields: limpos(), active: inicial.active !== false };
+    const dados = { kind: inicial.kind, name, area: doc ? ("" as const) : area, body: doc ? corpo : "", fields: limpos(), active: inicial.active !== false };
     try {
       if (inicial.id) await api.modelos.salvar(inicial.id, dados);
       else await api.modelos.criar(dados);
@@ -119,7 +144,7 @@ const Editor: React.FC<{ inicial: Partial<Modelo> & { kind: ModeloKind }; onClos
         <div className="es-campos">
           <div className={`es-campo${doc ? " es-largo" : ""}`}>
             <label className="field-label" htmlFor="md-nome">Nome</label>
-            <input id="md-nome" className="input" maxLength={140} required value={name} onChange={(e) => setName(e.target.value)} placeholder={doc ? "Ex.: Termo para toxina botulínica" : "Ex.: Depilação a laser"} />
+            <input id="md-nome" className="input" maxLength={140} required value={name} onChange={(e) => setName(e.target.value)} placeholder={contrato ? "Ex.: Contrato de harmonização facial" : doc ? "Ex.: Termo para toxina botulínica" : "Ex.: Depilação a laser"} />
           </div>
           {!doc && (
             <div className="es-campo">
@@ -131,7 +156,21 @@ const Editor: React.FC<{ inicial: Partial<Modelo> & { kind: ModeloKind }; onClos
           )}
         </div>
 
-        {doc && (
+        {contrato && (
+          <div className="ct-form md-contrato">
+            <label className="field-label" htmlFor="md-abertura">Abertura (título e dados das partes)</label>
+            <textarea id="md-abertura" className="textarea" rows={5} maxLength={6000} value={abertura} onChange={(e) => setAbertura(e.target.value)} />
+            <div className="ct-cla-topo">
+              <span className="field-label">Cláusulas do contrato</span>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => { if (!itens.length || window.confirm("Trocar a abertura, as cláusulas e o fecho pelo texto padrão? O que foi escrito aqui se perde.")) void comecarDoPadrao(); }}><RotateCcw size={14} /> Texto padrão</button>
+            </div>
+            <p className="field-hint">Toque em uma cláusula para abrir e escrever. O que está entre {"{{ }}"} é preenchido sozinho na hora de enviar.</p>
+            <ListaClausulas itens={itens} onMudar={setItens} recolhida campos={[...DADOS, ...DA_VENDA, ...campos.filter((c) => c.id && c.type !== "titulo").map((c) => [`campo.${c.id}`, `Campo: ${c.label}`] as const)]} />
+            <label className="field-label" htmlFor="md-fecho">Fecho (cidade, data e assinatura)</label>
+            <textarea id="md-fecho" className="textarea" rows={4} maxLength={3000} value={fecho} onChange={(e) => setFecho(e.target.value)} />
+          </div>
+        )}
+        {doc && !contrato && (
           <>
             <label className="field-label" htmlFor="md-texto">Texto</label>
             <textarea id="md-texto" ref={texto} className="input" rows={12} maxLength={30000} value={body} onChange={(e) => setBody(e.target.value)} />
@@ -179,7 +218,7 @@ const Editor: React.FC<{ inicial: Partial<Modelo> & { kind: ModeloKind }; onClos
                     {!doc && (c.type === "sim_nao" || comOpcoes(c.type)) && (
                       <label className="es-check"><input type="checkbox" checked={Boolean(c.alerta)} onChange={(e) => mudar(c.uid, { alerta: e.target.checked })} /> Vira alerta na ficha</label>
                     )}
-                    {doc && c.id && <button type="button" className="btn btn-ghost btn-sm" onClick={() => inserir(`campo.${c.id}`)}><Plus size={14} /> Colocar no texto</button>}
+                    {doc && !contrato && c.id && <button type="button" className="btn btn-ghost btn-sm" onClick={() => inserir(`campo.${c.id}`)}><Plus size={14} /> Colocar no texto</button>}
                   </div>
                 )}
               </div>

@@ -20,7 +20,7 @@ import {
   ShieldCheck,
   XCircle,
 } from "lucide-react";
-import { paletaDe } from "../lib/paleta";
+import { visualDaPaleta } from "../lib/paleta";
 import { PulsoLogo } from "../components/PulsoLogo";
 import {
   api,
@@ -426,7 +426,7 @@ export const ConfirmPage: React.FC<ConfirmPageProps> = ({ token }) => {
     return groups.filter((g) => g.items.length > 0);
   }, [activeDaySlots]);
 
-  const palette = paletaDe(data?.clinic?.palette);
+  const visual = visualDaPaleta(data?.clinic?.palette);
 
   if (loading) {
     return (
@@ -472,7 +472,7 @@ export const ConfirmPage: React.FC<ConfirmPageProps> = ({ token }) => {
   const canMovePrevWindow = windowStart > getTodayStr();
 
   return (
-    <div className="cl cl-pt" data-palette={palette}>
+    <div className="cl cl-pt" {...visual}>
       <header className="cl-pt-bar">
         <div className="cl-pt-bar-in">
           <button

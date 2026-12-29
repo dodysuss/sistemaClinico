@@ -841,7 +841,7 @@ export function createGestaoRouter(db) {
       if (!t) throw fail(404, "Parcela não encontrada.", "NOT_FOUND");
       if (t.status !== "pending") throw fail(409, t.status === "paid" ? "Essa parcela já foi recebida." : "Parcela cancelada.", "NOT_PENDING");
       const clinic = db.prepare("SELECT * FROM clinics WHERE id = ?").get(req.clinic.id);
-      if (!clinic.pix_key || !clinic.pix_key.trim()) throw fail(400, "A clínica ainda não tem chave Pix. A gestão põe em Estúdio do site › Paleta & Pix.", "NO_PIX_KEY");
+      if (!clinic.pix_key || !clinic.pix_key.trim()) throw fail(400, "A clínica ainda não tem chave Pix. A gestão põe em Estúdio do site › Pix.", "NO_PIX_KEY");
       const txid = t.pix_txid || makePixTxid("CT");
       const pix = await generatePixQr({
         key: clinic.pix_key,

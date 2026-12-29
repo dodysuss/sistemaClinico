@@ -1760,15 +1760,13 @@ export function createGrowthAdminRouter(db) {
 
     const nextPalette = body.palette != null ? String(body.palette).trim().toLowerCase() : clinic.palette;
     const preset = PALETTE_PRESETS.find((p) => p.key === nextPalette);
-    let nextPrimaryColor =
-      body.primaryColor != null
-        ? String(body.primaryColor).trim()
-        : preset && body.palette != null
-          ? preset.primaryColor
-          : clinic.primary_color;
-    if (!/^#[0-9a-fA-F]{6}$/.test(nextPrimaryColor)) {
-      nextPrimaryColor = preset?.primaryColor || clinic.primary_color || "#1a5cff";
+    // Cores da própria clínica: "propria:#principal:#escura:#fundo" (src/lib/paleta.ts).
+    const propria = nextPalette.match(/^propria:(#[0-9a-f]{6}):#[0-9a-f]{6}:#[0-9a-f]{6}$/);
+    if (nextPalette.startsWith("propria") && !propria) {
+      return res.status(400).json({ error: "Confira as cores escolhidas.", code: "INVALID_COLORS" });
     }
+    const pedida = body.palette == null ? String(body.primaryColor || "").trim() : "";
+    const nextPrimaryColor = propria?.[1] || (/^#[0-9a-fA-F]{6}$/.test(pedida) ? pedida : preset?.primaryColor || clinic.primary_color || "#1a5cff");
 
     const nextPixKey = body.pixKey != null ? String(body.pixKey).trim().slice(0, 140) : clinic.pix_key;
     const nextPixKeyType =

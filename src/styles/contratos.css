@@ -68,3 +68,5 @@
 .cla-abre > span { min-width: 0; overflow-wrap: anywhere; }
 .cla-abre svg { flex: none; }
 .cla-abre[aria-expanded="true"] svg { transform: rotate(180deg); }
+.md-contrato { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.cla-campos > .select { flex: 1 1 200px; width: auto; }

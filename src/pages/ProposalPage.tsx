@@ -16,7 +16,7 @@ import {
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
-import { paletaDe } from "../lib/paleta";
+import { visualDaPaleta } from "../lib/paleta";
 import { PulsoLogo } from "../components/PulsoLogo";
 import {
   api,
@@ -187,7 +187,7 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({ token }) => {
     }
   };
 
-  const palette = paletaDe(data?.clinic?.palette);
+  const visual = visualDaPaleta(data?.clinic?.palette);
 
   if (loading) {
     return (
@@ -231,7 +231,7 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({ token }) => {
   const pixDueCents = proposal.depositCents > 0 ? proposal.depositCents : proposal.finalCents;
 
   return (
-    <div className="cl cl-pt" data-palette={palette}>
+    <div className="cl cl-pt" {...visual}>
       <header className="cl-pt-bar">
         <div className="cl-pt-bar-in">
           <button

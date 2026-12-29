@@ -4,12 +4,13 @@ import { api, type ClinicBrief, type PublicClinicPayload } from "../lib/api";
 import { ancorasDe, casaDe, menuDoSite, valorDe, type Botao, type RecadoDaPrevia, type RecadoDoEditor } from "../lib/site";
 import { Acao, BlocoDaPagina, type ContextoDoSite } from "../components/BlocosDoSite";
 import { navigate } from "../lib/router";
-import { PALETAS, paletaConhecida, paletaDe, type Paleta } from "../lib/paleta";
+import { coresProprias, PALETAS, paletaConhecida, paletaDe, visualDaPaleta } from "../lib/paleta";
 import { BookingDrawer } from "../components/BookingDrawer";
 
-function readUrlPaletteOverride(): Paleta | null {
+function readUrlPaletteOverride(): string | null {
   if (typeof window === "undefined") return null;
-  return paletaConhecida(new URLSearchParams(window.location.search).get("paleta"));
+  const v = new URLSearchParams(window.location.search).get("paleta");
+  return coresProprias(v) || paletaConhecida(v) ? v : null;
 }
 
 export interface ClinicLandingPageProps {
@@ -17,7 +18,7 @@ export interface ClinicLandingPageProps {
   /** Endereço da página dentro do site. Vazio é a inicial. */
   pagina?: string;
   initialData?: PublicClinicPayload | null;
-  paletteOverride?: Paleta | null;
+  paletteOverride?: string | null;
   previewMode?: boolean;
   onOpenBooking?: (serviceId?: string, professionalId?: string) => void;
 }
@@ -39,7 +40,7 @@ export const ClinicLandingPage: React.FC<ClinicLandingPageProps> = ({
   const [rascunho, setRascunho] = useState<RecadoDoEditor | null>(null);
   const [menuAberto, setMenuAberto] = useState(false);
   const [scrolled, setScrolled] = useState<boolean>(false);
-  const [selectedPalette, setSelectedPalette] = useState<Paleta | null>(
+  const [selectedPalette, setSelectedPalette] = useState<string | null>(
     () => paletteOverride || readUrlPaletteOverride(),
   );
 
@@ -74,7 +75,7 @@ export const ClinicLandingPage: React.FC<ClinicLandingPageProps> = ({
         setData(clinicRes);
         setOtherClinics(listRes.clinics || []);
         if (!paletteOverride && !readUrlPaletteOverride()) {
-          setSelectedPalette(paletaDe(clinicRes.clinic.palette));
+          setSelectedPalette(clinicRes.clinic.palette);
         }
       })
       .catch((err) => {
@@ -166,9 +167,9 @@ export const ClinicLandingPage: React.FC<ClinicLandingPageProps> = ({
       .catch(() => {});
   }, [slug, initialData]);
 
-  const activePalette: Paleta = useMemo(() => {
+  const activePalette: string = useMemo(() => {
     if (selectedPalette) return selectedPalette;
-    return paletaDe(data?.clinic?.palette);
+    return data?.clinic?.palette || "azul";
   }, [selectedPalette, data?.clinic?.palette]);
 
   if (loading) {
@@ -234,7 +235,7 @@ export const ClinicLandingPage: React.FC<ClinicLandingPageProps> = ({
   const recolhido = menu.length > 6;
   const comMenu = recolhido || menu.some((x) => x.pagina) || atual.id !== site.paginas[0].id;
   return (
-    <div className={`cl${editando ? " cl-editando" : ""}`} data-palette={activePalette} id="topo">
+    <div className={`cl${editando ? " cl-editando" : ""}`} {...visualDaPaleta(activePalette)} id="topo">
       {editando && rascunho?.selecionado && <style>{`[data-bloco="${CSS.escape(rascunho.selecionado)}"] { outline: 4px solid var(--cl-cor) !important; outline-offset: -4px; }`}</style>}
       <nav
         className={`cl-nav ${scrolled ? "is-scrolled" : ""}${recolhido ? " cl-nav-recolhida" : ""}`}
@@ -280,19 +281,20 @@ export const ClinicLandingPage: React.FC<ClinicLandingPageProps> = ({
             <p>{valorDe<string>("geral", site.geral, "rodape", data)}</p>
           </div>
 
-          <div className="cl-rodape-tools" role="group" aria-label="Paletas curadas da clínica">
+          {/* Trocar as cores pelo rodapé é só da demonstração: no site de verdade, quem escolhe é a clínica. */}
+          {clinic.isDemo && !coresProprias(activePalette) && <div className="cl-rodape-tools" role="group" aria-label="Paletas curadas da clínica">
             {PALETAS.map((pal) => (
               <button
                 key={pal.id}
                 type="button"
-                className={`cl-palette-pill ${activePalette === pal.id ? "is-active" : ""}`}
-                onClick={() => setSelectedPalette(pal.id)}
-                aria-pressed={activePalette === pal.id}
+                className={`cl-palette-pill ${paletaDe(activePalette) === pal.id ? "is-active" : ""}`}
+                onClick={() => setSelectedPalette(pal.chave)}
+                aria-pressed={paletaDe(activePalette) === pal.id}
               >
                 <span>{pal.label}</span>
               </button>
             ))}
-          </div>
+          </div>}
 
           {!previewMode && (
             <div className="cl-rodape-tools">

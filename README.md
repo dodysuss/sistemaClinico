@@ -77,6 +77,8 @@ Abra o sistema sempre por **`iniciar.bat`** (dois cliques). Antes de ligar, ele 
 
 ## Atualizações
 
+- **29/12/2026 · Cores do site.** Em **Estúdio do site → Cores do site**, escolha uma paleta pronta ou **Minhas cores** (principal, escura e fundo), com prévia antes de salvar. Valem também nas páginas que o paciente abre. O tom é ajustado sozinho quando o texto ficaria difícil de ler.
+- **29/12/2026 · Modelo de contrato por cláusulas.** Em **Modelos e fichas → Contratos**, o contrato novo já começa com as cláusulas padrão e cada uma é editada, movida ou tirada separada. Os modelos antigos abrem do mesmo jeito.
 - **29/12/2026 · Site por partes e páginas novas.** Em **Estúdio do site → Páginas e partes**, cada parte do site pode ser mudada, escondida, tirada ou trocada de lugar, com a prévia ao lado antes de salvar. Dá para **criar páginas** com endereço próprio, rascunho ou publicadas, no menu ou não.
 - **29/12/2026 · Atualização automática no Windows** pelo `iniciar.bat`.
 - **29/12/2026 · Contratos, planos e pacotes.** Vender um plano, pacote, serviço ou orçamento **cria o contrato na ficha do paciente**, com os pagamentos da própria venda; dá para imprimir ou mandar assinar pelo WhatsApp. O texto do contrato é **editado cláusula por cláusula**, e a clínica pode ter o próprio texto padrão. **Planos e Pacotes têm cadastros separados**, o pacote é montado marcando os serviços cadastrados, e o orçamento puxa serviços, planos e pacotes com o preço.

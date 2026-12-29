@@ -2,6 +2,7 @@ import React, { useRef, useState } from "react";
 import { ArrowDown, ArrowUp, ChevronDown, Loader2, Plus, RotateCcw, Save, Trash2 } from "lucide-react";
 import type { Clausula } from "../lib/api";
 import { erroTexto } from "../lib/estetica";
+import "../styles/contratos.css";
 
 const QUADROS = [["servicos", "Quadro dos serviços"], ["pagamentos", "Quadro dos pagamentos"], ["riscos", "Riscos dos procedimentos"]] as const;
 const DADOS = [["contrato", "Nome do contrato"], ["paciente", "Paciente"], ["clinica", "Clínica"], ["total", "Valor total"], ["vigencia", "Vigência"], ["pagamento", "Como paga"], ["sessoes", "Total de sessões"]] as const;
@@ -18,10 +19,11 @@ export const semId = (l: ItemClausula[]): Clausula[] => l.map(({ titulo, texto }
 export const ListaClausulas: React.FC<{
   itens: ItemClausula[];
   onMudar: (fn: (l: ItemClausula[]) => ItemClausula[]) => void;
-  campos: keyof typeof CAMPOS;
+  campos: keyof typeof CAMPOS | ReadonlyArray<readonly [string, string]>;
   /** Só o título de cada uma; toca para abrir. Usado dentro do formulário do contrato. */
   recolhida?: boolean;
 }> = ({ itens, onMudar: setItens, campos, recolhida = false }) => {
+  const opcoes: ReadonlyArray<readonly [string, string]> = typeof campos === "string" ? CAMPOS[campos] : campos;
   const [abertas, setAbertas] = useState<Set<number>>(new Set());
   const areas = useRef(new Map<number, HTMLTextAreaElement>());
   const mudar = (id: number, p: Partial<Clausula>) => setItens((l) => l.map((x) => (x.id === id ? { ...x, ...p } : x)));
@@ -67,7 +69,12 @@ export const ListaClausulas: React.FC<{
             <textarea ref={(el) => { if (el) areas.current.set(x.id, el); else areas.current.delete(x.id); }} className="textarea" aria-label={`Texto da cláusula ${n + 1}`} placeholder="Texto da cláusula" rows={Math.min(14, Math.max(4, Math.ceil(x.texto.length / 85) + x.texto.split("\n").length))} maxLength={12000} value={x.texto} onChange={(e) => mudar(x.id, { texto: e.target.value })} />
             <div className="cla-campos">
               <span>Pôr no texto:</span>
-              {CAMPOS[campos].map(([k, l]) => <button key={k} type="button" className="ex-chip" onClick={() => inserir(x, k)}>{l}</button>)}
+              {opcoes.length > 12 ? (
+                <select className="select" aria-label={`Pôr um dado no texto da cláusula ${n + 1}`} value="" onChange={(e) => inserir(x, e.target.value)}>
+                  <option value="" disabled>Escolha um dado…</option>
+                  {opcoes.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                </select>
+              ) : opcoes.map(([k, l]) => <button key={k} type="button" className="ex-chip" onClick={() => inserir(x, k)}>{l}</button>)}
             </div>
             <button type="button" className="btn btn-ghost btn-sm cla-mais" onClick={() => nova(n + 1)}><Plus size={14} /> Nova cláusula aqui</button>
             </>)}

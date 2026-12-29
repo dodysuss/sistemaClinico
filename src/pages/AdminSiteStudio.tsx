@@ -9,12 +9,12 @@ import {
 } from "lucide-react";
 import { api, type AdminContextResponse } from "../lib/api";
 import { navigate } from "../lib/router";
-import { PALETAS, paletaDe } from "../lib/paleta";
+import { CoresDoSite } from "../components/CoresDoSite";
 import { EditorDoSite } from "../components/EditorDoSite";
 import { FotosDoSite } from "../components/FotosDoSite";
 import { CboPicker } from "../components/CboPicker";
 
-type StudioTab = "paginas" | "identidade" | "fotos" | "pix" | "servicos" | "equipe" | "faqs";
+type StudioTab = "paginas" | "identidade" | "fotos" | "cores" | "pix" | "servicos" | "equipe" | "faqs";
 
 interface StudioPayload {
   clinic: Record<string, unknown>;
@@ -136,7 +136,7 @@ export const AdminSiteStudio: React.FC<{
   };
 
   const slug = String(data?.clinic?.slug || context?.clinic?.slug || "");
-  const previewUrl = `/c/${encodeURIComponent(slug)}?v=${previewRev}`;
+  const previewUrl = `/c/${encodeURIComponent(slug)}?v=${previewRev}${tab === "cores" ? `&paleta=${encodeURIComponent(clinicForm.palette)}` : ""}`;
 
   return (
     <div style={{ display: "grid", gap: 16 }}>
@@ -179,7 +179,8 @@ export const AdminSiteStudio: React.FC<{
               ["paginas", "Páginas e partes"],
               ["identidade", "Identidade"],
               ["fotos", "Fotos"],
-              ["pix", "Paleta & Pix"],
+              ["cores", "Cores do site"],
+              ["pix", "Pix"],
               ["servicos", "Serviços"],
               ["equipe", "Equipe"],
               ["faqs", "FAQs"],
@@ -269,40 +270,17 @@ export const AdminSiteStudio: React.FC<{
             />
           )}
 
+          {tab === "cores" && (
+            <form onSubmit={handleSaveClinic} style={{ display: "grid", gap: 14 }}>
+              <CoresDoSite valor={clinicForm.palette} onChange={(palette) => setClinicForm((f) => ({ ...f, palette }))} />
+              <button type="submit" className="btn btn-primary" disabled={saving}>
+                <Save size={15} /> {saving ? "Salvando..." : "Salvar cores"}
+              </button>
+            </form>
+          )}
+
           {tab === "pix" && (
             <form onSubmit={handleSaveClinic} style={{ display: "grid", gap: 12 }}>
-              <div>
-                <label className="field-label">Paleta curada</label>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-                  {PALETAS.map((p) => (
-                    <button
-                      key={p.id}
-                      aria-pressed={paletaDe(clinicForm.palette) === p.id}
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      style={{
-                        justifyContent: "flex-start",
-                        borderColor: paletaDe(clinicForm.palette) === p.id ? p.cor : "var(--linha-forte)",
-                        borderWidth: paletaDe(clinicForm.palette) === p.id ? 2 : 1,
-                      }}
-                      onClick={() =>
-                        setClinicForm({ ...clinicForm, palette: p.chave })
-                      }
-                    >
-                      <span
-                        style={{
-                          width: 12,
-                          height: 12,
-                          borderRadius: 99,
-                          background: p.cor,
-                          display: "inline-block",
-                        }}
-                      />
-                      {p.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
               <div>
                 <label className="field-label">Chave Pix da clínica</label>
                 <input
@@ -339,7 +317,7 @@ export const AdminSiteStudio: React.FC<{
                 />
               </div>
               <button type="submit" className="btn btn-primary" disabled={saving}>
-                <Save size={15} /> Salvar Paleta & Pix
+                <Save size={15} /> Salvar Pix
               </button>
             </form>
           )}

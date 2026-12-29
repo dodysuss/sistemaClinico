@@ -527,7 +527,7 @@ export function createPlanosRouter(db) {
     const v = vendaDe(req);
     const t = parcelaDe(req, v);
     const c = db.prepare("SELECT * FROM clinics WHERE id = ?").get(req.clinic.id);
-    if (!String(c.pix_key || "").trim()) throw falha(400, "A clínica ainda não tem chave Pix. A gestão põe em Estúdio do site › Paleta & Pix.", "NO_PIX_KEY");
+    if (!String(c.pix_key || "").trim()) throw falha(400, "A clínica ainda não tem chave Pix. A gestão põe em Estúdio do site › Pix.", "NO_PIX_KEY");
     const pix = await generatePixQr({
       key: c.pix_key,
       keyType: c.pix_key_type,
