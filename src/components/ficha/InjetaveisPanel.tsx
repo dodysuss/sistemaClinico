@@ -21,7 +21,7 @@ function somar(pontos: PontoInjetavel[]) {
   const m = new Map<string, { nome: string; total: number; unidade: string; pontos: number }>();
   for (const p of pontos) {
     if (!p.dose) continue;
-    const nome = p.produto || pontoTipo(p.tipo).label;
+    const nome = p.produto || p.previsto || pontoTipo(p.tipo).label;
     const k = `${nome}|${p.unidade}`;
     const t = m.get(k) || { nome, total: 0, unidade: p.unidade, pontos: 0 };
     t.total = Math.round((t.total + p.dose) * 1000) / 1000;
@@ -76,8 +76,9 @@ const mesBr = (v: string) => v.split("-").reverse().join("/");
 const lotesDe = (estoque: EstoqueProduto[], atual?: string) =>
   estoque.flatMap((p) => (p.tipo && p.active ? p.lotes.filter((l) => l.saldo > 0 || l.id === atual).map((l) => ({ p, l })) : []));
 
-const CamposPonto: React.FC<{ v: Padrao; onChange: (v: Partial<Padrao>) => void; prefixo: string; estoque: EstoqueProduto[] }> = ({ v, onChange, prefixo, estoque }) => {
-  const lotes = lotesDe(estoque, v.loteId);
+const CamposPonto: React.FC<{ v: Padrao; onChange: (v: Partial<Padrao>) => void; prefixo: string; estoque: EstoqueProduto[]; grupo?: boolean }> = ({ v, onChange, prefixo, estoque, grupo }) => {
+  // Para vários pontos de uma vez, só entram lotes do mesmo tipo e unidade: a quantidade planejada continua valendo.
+  const lotes = lotesDe(estoque, v.loteId).filter(({ p, l }) => !grupo || l.id === v.loteId || (p.tipo === v.tipo && p.unit === v.unidade));
   const doEstoque = Boolean(v.loteId);
   const escolher = (id: string) => {
     const x = lotes.find((y) => y.l.id === id);
@@ -91,22 +92,22 @@ const CamposPonto: React.FC<{ v: Padrao; onChange: (v: Partial<Padrao>) => void;
         <label className="field-label" htmlFor={`${prefixo}-est`}>Do estoque</label>
         <select id={`${prefixo}-est`} className="select" value={v.loteId || ""} onChange={(e) => escolher(e.target.value)}>
           <option value="">Digitar à mão (não dá baixa)</option>
-          {doEstoque && !lotes.some((x) => x.l.id === v.loteId) && <option value={v.loteId}>{v.produto} · lote {v.lote}</option>}
-          {lotes.map(({ p, l }) => <option key={l.id} value={l.id}>{p.name} · lote {l.lote} · {numeroBr(l.saldo)} {p.unit} · {l.situacao === "vencido" ? "VENCIDO" : `val. ${mesBr(l.validade)}`}</option>)}
+          {doEstoque && !lotes.some((x) => x.l.id === v.loteId) && <option value={v.loteId}>{[v.produto, v.lote && `lote ${v.lote}`].filter(Boolean).join(" · ")}</option>}
+          {lotes.map(({ p, l }) => <option key={l.id} value={l.id}>{[p.name, l.lote ? `lote ${l.lote}` : "sem lote", `${numeroBr(l.saldo)} ${p.unit}`, l.situacao === "vencido" ? "VENCIDO" : l.validade && `val. ${mesBr(l.validade)}`].filter(Boolean).join(" · ")}</option>)}
         </select>
       </div>
     )}
-    <div className="es-campo">
+    {!grupo && <div className="es-campo">
       <label className="field-label" htmlFor={`${prefixo}-tipo`}>Tipo</label>
       <select id={`${prefixo}-tipo`} className="select" disabled={doEstoque} value={v.tipo} onChange={(e) => { const t = pontoTipo(e.target.value as Padrao["tipo"]); onChange({ tipo: t.id, unidade: t.unidade }); }}>
         {PONTO_TIPOS.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
       </select>
-    </div>
+    </div>}
     <div className="es-campo">
       <label className="field-label" htmlFor={`${prefixo}-prod`}>Produto</label>
       <input id={`${prefixo}-prod`} className="input" disabled={doEstoque} maxLength={120} value={v.produto} onChange={(e) => onChange({ produto: e.target.value })} placeholder="Marca" />
     </div>
-    <div className="es-campo es-dose">
+    {!grupo && <div className="es-campo es-dose">
       <label className="field-label" htmlFor={`${prefixo}-dose`}>Quantidade</label>
       <div>
         <Dose id={`${prefixo}-dose`} valor={v.dose} onChange={(dose) => onChange({ dose })} />
@@ -114,7 +115,7 @@ const CamposPonto: React.FC<{ v: Padrao; onChange: (v: Partial<Padrao>) => void;
           {["U", "mL", "mg", "un"].map((u) => <option key={u}>{u}</option>)}
         </select>
       </div>
-    </div>
+    </div>}
     <div className="es-campo">
       <label className="field-label" htmlFor={`${prefixo}-plano`}>Plano de aplicação</label>
       <select id={`${prefixo}-plano`} className="select" value={v.plano} onChange={(e) => onChange({ plano: e.target.value })}>
@@ -123,11 +124,11 @@ const CamposPonto: React.FC<{ v: Padrao; onChange: (v: Partial<Padrao>) => void;
       </select>
     </div>
     <div className="es-campo">
-      <label className="field-label" htmlFor={`${prefixo}-lote`}>Lote</label>
+      <label className="field-label" htmlFor={`${prefixo}-lote`}>Lote (opcional)</label>
       <input id={`${prefixo}-lote`} className="input mono" disabled={doEstoque} maxLength={60} value={v.lote} onChange={(e) => onChange({ lote: e.target.value })} />
     </div>
     <div className="es-campo">
-      <label className="field-label" htmlFor={`${prefixo}-val`}>Validade</label>
+      <label className="field-label" htmlFor={`${prefixo}-val`}>Validade (opcional)</label>
       <input id={`${prefixo}-val`} className="input" disabled={doEstoque} type="month" value={v.validade} onChange={(e) => onChange({ validade: e.target.value })} />
     </div>
   </div>
@@ -141,7 +142,7 @@ const TabelaPontos: React.FC<{ pontos: PontoInjetavel[]; sel?: number | null; on
         <span className="es-pin" style={{ background: pontoTipo(p.tipo).cor }}>{i + 1}</span>
         <button type="button" className="es-ponto-nome" onClick={() => onSel?.(i)} disabled={!onSel}>
           <strong>{p.label}</strong>
-          <span>{[p.produto || pontoTipo(p.tipo).label, doseTexto(p), p.plano, p.lote && `lote ${p.lote}`, p.nota].filter(Boolean).join(" · ")}</span>
+          <span>{[p.produto || (p.previsto ? `${p.previsto} (falta o produto)` : pontoTipo(p.tipo).label), doseTexto(p), p.plano, p.lote && `lote ${p.lote}`, p.nota].filter(Boolean).join(" · ")}</span>
         </button>
         {onDel && <button type="button" className="pulso-icon-btn" onClick={() => onDel(i)} aria-label={`Tirar o ponto ${i + 1}`}><Trash2 size={14} /></button>}
       </li>
@@ -150,7 +151,7 @@ const TabelaPontos: React.FC<{ pontos: PontoInjetavel[]; sel?: number | null; on
 );
 
 /** Mapa de injetáveis: planejador facial e corporal em 3D. */
-export const InjetaveisPanel: React.FC<{ patientId: string; appointmentId?: string }> = ({ patientId, appointmentId }) => {
+export const InjetaveisPanel: React.FC<{ patientId: string; appointmentId?: string; inicial?: { id: string; fora: number } | null; onInicial?: () => void }> = ({ patientId, appointmentId, inicial, onInicial }) => {
   const [lista, setLista] = useState<MapaInjetaveis[] | null>(null);
   const [r, setR] = useState<Rascunho | null>(null);
   const [aberto, setAberto] = useState<string | null>(null);
@@ -188,7 +189,20 @@ export const InjetaveisPanel: React.FC<{ patientId: string; appointmentId?: stri
     setErr("");
     setSujo(false);
     setAberto(null);
+    setFora(0);
   };
+  // Mapa que acabou de vir do planejamento 3D: já abre para escolher produto e lote.
+  const [fora, setFora] = useState(0);
+  useEffect(() => {
+    if (!inicial || !lista) return;
+    const m = lista.find((x) => x.id === inicial.id && x.status === "planejado");
+    if (m) {
+      abrir({ id: m.id, area: m.area, title: m.title, notes: m.notes, pontos: m.pontos });
+      setFora(inicial.fora);
+    }
+    onInicial?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inicial, lista]);
   const muda = (x: Partial<Rascunho>) => {
     setR((v) => (v ? { ...v, ...x } : v));
     setSujo(true);
@@ -245,6 +259,10 @@ export const InjetaveisPanel: React.FC<{ patientId: string; appointmentId?: stri
     if (!sujo || window.confirm("Sair sem salvar o mapa?")) setR(null);
   };
 
+  // Mesmo nome com outro tipo ou unidade é outro item.
+  const itemDe = (p: PontoInjetavel) => `${p.previsto}|${p.tipo}|${p.unidade}`;
+  const grupos = [...new Set((r?.pontos || []).filter((p) => p.previsto).map(itemDe))];
+  const mudaGrupo = (item: string, x: Partial<Padrao>) => r && muda({ pontos: r.pontos.map((p) => (p.previsto && itemDe(p) === item ? { ...p, ...x } : p)) });
   const ponto = r && sel !== null ? r.pontos[sel] : null;
   const regioes = r ? REGIOES.filter((x) => x.area === r.area) : [];
   const mapa3d = (x: { area: "facial" | "corporal"; pontos: PontoInjetavel[] }, editavel: boolean) =>
@@ -304,6 +322,25 @@ export const InjetaveisPanel: React.FC<{ patientId: string; appointmentId?: stri
               <input id="inj-titulo" className="input" maxLength={140} value={r.title} onChange={(e) => muda({ title: e.target.value })} placeholder={r.area === "facial" ? "Ex.: Toxina terço superior" : "Ex.: Bioestimulador glúteo"} />
             </div>
 
+            {grupos.length > 0 && (
+              <div className="es-caixa">
+                <strong>Produto de cada item</strong>
+                <span className="es-fraco">Vale para todos os pontos do item. Os pontos vieram do planejamento 3D para outro modelo de rosto: confira as posições antes de aplicar.</span>
+                {fora > 0 && <span className="es-fraco">{fora === 1 ? "1 marcação ficou" : `${fora} marcações ficaram`} só no planejamento, por não ser injetável.</span>}
+                {grupos.map((g, i) => {
+                  const doGrupo = r.pontos.filter((p) => p.previsto && itemDe(p) === g);
+                  const v = doGrupo[0];
+                  const outraUnidade = !v.loteId && lotesDe(estoque).some(({ p }) => p.tipo === v.tipo && p.unit !== v.unidade) && !lotesDe(estoque).some(({ p }) => p.tipo === v.tipo && p.unit === v.unidade);
+                  return (
+                    <fieldset key={g} className="es-campo inj-grupo">
+                      <legend>{v.previsto} · {doGrupo.length} {doGrupo.length === 1 ? "ponto" : "pontos"}</legend>
+                      <CamposPonto grupo prefixo={`gr${i}`} estoque={estoque} v={v} onChange={(x) => mudaGrupo(g, x)} />
+                      {outraUnidade && <span className="es-fraco">O estoque controla este produto em outra unidade, não em {v.unidade}. Escolha o lote em cada ponto e confira a quantidade.</span>}
+                    </fieldset>
+                  );
+                })}
+              </div>
+            )}
             {ponto && sel !== null ? (
               <div className="es-caixa">
                 <div className="es-linha-topo">

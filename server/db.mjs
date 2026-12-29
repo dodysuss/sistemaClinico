@@ -585,6 +585,8 @@ export function openDatabase(dbPath = process.env.PULSO_DB_PATH || DEFAULT_DB_PA
   ensureColumn(db, "services", "room_id", "TEXT DEFAULT NULL");
   ensureColumn(db, "services", "equipment_id", "TEXT DEFAULT NULL");
   ensureColumn(db, "services", "hide_price", "INTEGER NOT NULL DEFAULT 0");
+  // Tipo no planejamento 3D: vazio = pelo nome do serviço (ver servicos-no-plano.mjs).
+  ensureColumn(db, "services", "plan_tipo", "TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, "services", "online_professionals_json", "TEXT NOT NULL DEFAULT '[]'");
   ensureColumn(db, "appointments", "room_id", "TEXT DEFAULT NULL");
   ensureColumn(db, "appointments", "equipment_id", "TEXT DEFAULT NULL");

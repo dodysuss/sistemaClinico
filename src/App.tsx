@@ -445,7 +445,7 @@ export const App: React.FC = () => {
   const uidNovidades = adminCtx?.user?.id || auth.user?.id || "";
   const novidadesPendentes = Boolean(uidNovidades) && !novidadesVistas(uidNovidades) && novidadesPara(accesses).length > 0;
   const abrindo = (
-    <div className="auth-stage" style={{ background: "#050a1c" }}>
+    <div className="auth-stage" style={{ background: "#150e0c" }}>
       <span className="pulso-brand-mark">
         <PulsoLogo size={22} />
       </span>

@@ -26,7 +26,7 @@ export const FormProduto: React.FC<{ p: EstoqueProduto | null; inicial?: { name:
       <Campo id="et-nome" label="Nome"><input id="et-nome" className="input" required maxLength={100} value={f.name} onChange={(e) => set({ name: e.target.value })} placeholder="Ex.: Toxina botulínica 100 U" /></Campo>
       <Campo id="et-marca" label="Marca (opcional)"><EscolherDaLista id="et-marca" tipo="marca" valor={f.brand} onChange={(brand) => set({ brand })} /></Campo>
       <Campo id="et-cat" label="Categoria (opcional)"><EscolherDaLista id="et-cat" tipo="categoria" valor={f.categoria} onChange={(categoria) => set({ categoria })} /></Campo>
-      <Campo id="et-tipo" label="É injetável?" dica="Injetável aparece no mapa e pede lote e validade.">
+      <Campo id="et-tipo" label="É injetável?" dica="Injetável aparece no mapa do paciente.">
         <select id="et-tipo" className="select" value={f.tipo} onChange={(e) => { const tipo = e.target.value as PontoTipo | ""; const u = PONTO_TIPOS.find((t) => t.id === tipo)?.unidade; set({ tipo, ...(u && !p ? { unit: u } : {}) }); }}>
           <option value="">Não, é material de uso</option>
           {PONTO_TIPOS.map((t) => <option key={t.id} value={t.id}>Sim: {t.label}</option>)}

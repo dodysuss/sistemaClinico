@@ -98,3 +98,19 @@
   .sv-recursos li .input { grid-column: 1 / -1; }
   .sv-recursos li:last-child { border-bottom: 0; }
 }
+
+/* Materiais e custo do serviço */
+.mt-linha { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; padding: 12px; border-radius: 14px; background: var(--rebaixo); }
+.mt-linha label, .mt-total { display: grid; gap: 4px; flex: 0 1 118px; min-width: 0; font-size: 13px; color: var(--tinta-2); }
+.mt-linha label > span { white-space: nowrap; }
+.mt-linha .mt-nome { flex: 1 1 100%; }
+.mt-linha .input { width: 100%; min-width: 0; background: var(--superficie); }
+.mt-total { flex: 1 1 80px; }
+.mt-total strong { min-height: 44px; display: flex; align-items: center; font-size: 15px; color: var(--tinta-1); }
+.mt-botoes { display: flex; flex-wrap: wrap; gap: 8px; }
+.mt-botoes .btn { min-height: 44px; }
+.mt-custo { align-items: end; }
+.mt-custo output { font-size: 20px; font-weight: 700; color: var(--tinta-1); min-height: 44px; display: flex; align-items: center; }
+@media (max-width: 720px) {
+  .mt-linha label { flex: 1 1 calc(50% - 5px); }
+}

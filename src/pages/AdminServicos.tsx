@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Cadastros, EscolherDaLista } from "../components/Cadastros";
 import { AlertCircle, Archive, Clock, DoorOpen, Download, EyeOff, Globe, Loader2, Pencil, Plus, Save, Search, Tags, Trash2 } from "lucide-react";
-import { api, ApiError, formatCurrency, type AdminContextResponse, type EstoqueProduto, type Recurso } from "../lib/api";
-import { deCentavos, erroTexto, paraCentavos } from "../lib/estetica";
+import { api, ApiError, formatCurrency, type AdminContextResponse, type EstoqueProduto, type MaterialDoServico, type Recurso } from "../lib/api";
+import { PONTO_TIPOS, deCentavos, erroTexto, paraCentavos } from "../lib/estetica";
 import { Janela } from "../components/Janela";
-import { LinhasDeProduto, type LinhaProduto } from "../components/LinhasDeProduto";
+import { MateriaisDoServico, linhasDe, materiaisParaSalvar, somaDosMateriais } from "../components/MateriaisDoServico";
 import "../styles/equipes.css";
 import "../styles/whatsapp.css";
 import "../styles/estoque.css";
@@ -29,9 +29,11 @@ interface Servico {
   roomId: string | null;
   equipmentId: string | null;
   hidePrice: boolean;
+  /** Tipo no planejamento 3D: vazio = pelo nome. */
+  planTipo: string;
   onlineProfessionalIds: string[];
   /** O que cada atendimento gasta do estoque. */
-  materiais: { produtoId: string; qty: number }[];
+  materiais: MaterialDoServico[];
 }
 
 const DURACOES = [30, 45, 60, 90];
@@ -42,7 +44,7 @@ const soDigitos = (v: string) => v.replace(/\D/g, "").slice(0, 5);
 
 const NOVO: Servico = {
   id: "", name: "", category: "", description: "", durationMin: 60, priceCents: 0, depositCents: 0, returnCycleDays: 180, featured: true, active: true,
-  color: "", costCents: 0, commissionPct: null, roomId: null, equipmentId: null, hidePrice: false, onlineProfessionalIds: [], materiais: [],
+  color: "", costCents: 0, commissionPct: null, roomId: null, equipmentId: null, hidePrice: false, planTipo: "", onlineProfessionalIds: [], materiais: [],
 };
 
 const Campo: React.FC<{ id: string; label: string; dica?: string; largo?: boolean; children: React.ReactNode }> = ({ id, label, dica, largo, children }) => (
@@ -57,26 +59,32 @@ const ServicoModal: React.FC<{
   inicial: Servico;
   recursos: Recurso[];
   profissionais: { id: string; name: string }[];
-  produtos: EstoqueProduto[];
+  /** null = o estoque não carregou. */
+  produtos: EstoqueProduto[] | null;
   onClose: () => void;
   onSaved: (msg: string) => void;
 }> = ({ inicial, recursos, profissionais, produtos, onClose, onSaved }) => {
   const [f, setF] = useState(inicial);
   const [dur, setDur] = useState(String(inicial.durationMin));
   const [preco, setPreco] = useState(inicial.priceCents ? deCentavos(inicial.priceCents) : "");
-  const [custo, setCusto] = useState(inicial.costCents ? deCentavos(inicial.costCents) : "");
   const [sinal, setSinal] = useState(inicial.depositCents ? deCentavos(inicial.depositCents) : "");
   const [comissao, setComissao] = useState(inicial.commissionPct === null ? "" : String(inicial.commissionPct).replace(".", ","));
   const [retorno, setRetorno] = useState(String(inicial.returnCycleDays));
   const [todos, setTodos] = useState(!inicial.onlineProfessionalIds.length);
-  const [materiais, setMateriais] = useState<LinhaProduto[]>(inicial.materiais.map((m) => ({ produtoId: m.produtoId, qty: String(m.qty).replace(".", ",") })));
+  const [materiais, setMateriais] = useState(() => linhasDe(inicial.materiais));
+  // Outros custos = o custo gravado menos os materiais. Fica nulo até alguém mexer, para abrir e salvar não mudar o total.
+  const [outrosDigitado, setOutros] = useState<string | null>(null);
+  const estoque = produtos || [];
+  const materiaisCents = somaDosMateriais(materiais, estoque);
+  const outros = outrosDigitado ?? deCentavos(Math.max(0, inicial.costCents - somaDosMateriais(linhasDe(inicial.materiais), estoque)));
+  const custoCents = materiaisCents + (paraCentavos(outros) || 0);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const set = <K extends keyof Servico>(k: K, v: Servico[K]) => setF((x) => ({ ...x, [k]: v }));
 
   const pct = comissao.trim() ? Number(comissao.replace(",", ".")) : null;
   const precoCents = paraCentavos(preco) || 0;
-  const sobra = precoCents - (paraCentavos(custo) || 0) - Math.round((precoCents * (pct || 0)) / 100);
+  const sobra = precoCents - custoCents - Math.round((precoCents * (pct || 0)) / 100);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -90,7 +98,7 @@ const ServicoModal: React.FC<{
       description: f.description,
       durationMin: Number(dur),
       priceCents: precoCents,
-      costCents: paraCentavos(custo) || 0,
+      ...(produtos ? { costCents: custoCents } : {}),
       depositCents: paraCentavos(sinal) || 0,
       commissionPct: pct,
       returnCycleDays: Number(retorno) || 180,
@@ -98,11 +106,12 @@ const ServicoModal: React.FC<{
       roomId: f.roomId,
       equipmentId: f.equipmentId,
       hidePrice: f.hidePrice,
+      planTipo: f.planTipo,
       onlineProfessionalIds: todos ? [] : f.onlineProfessionalIds,
       featured: f.featured,
       active: f.active,
       // Se a lista do estoque não carregou, não mexe no que já estava gravado.
-      ...(produtos.length ? { materiais: materiais.filter((m) => m.produtoId) } : {}),
+      ...(produtos ? { materiais: materiaisParaSalvar(materiais, estoque) } : {}),
     };
     setBusy(true);
     setErr("");
@@ -165,13 +174,27 @@ const ServicoModal: React.FC<{
           <Campo id="sv-dep" label="Sinal no agendamento (R$)">
             <input id="sv-dep" className="input mono" inputMode="decimal" placeholder="0,00" value={sinal} onChange={(e) => setSinal(e.target.value)} />
           </Campo>
-          <Campo id="sv-custo" label="Custo (R$)" dica="Material e outros gastos por atendimento.">
-            <input id="sv-custo" className="input mono" inputMode="decimal" placeholder="0,00" value={custo} onChange={(e) => setCusto(e.target.value)} />
-          </Campo>
           <Campo id="sv-com" label="Comissão deste serviço (%)" dica="Vazio usa a comissão de cada profissional.">
             <input id="sv-com" className="input mono" inputMode="decimal" placeholder="Padrão" value={comissao} onChange={(e) => setComissao(e.target.value.replace(/[^\d.,]/g, "").slice(0, 5))} />
           </Campo>
         </div>
+
+        <h3 className="sv-secao">Materiais e custo</h3>
+        {produtos ? (
+          <>
+            <MateriaisDoServico linhas={materiais} produtos={produtos} onMudar={setMateriais} />
+            <div className="es-campos mt-custo">
+              <Campo id="sv-custo" label="Outros custos (R$)" dica="Ex.: aluguel de aparelho. Não some os materiais aqui.">
+                <input id="sv-custo" className="input mono" inputMode="decimal" placeholder="0,00" value={outros} onChange={(e) => setOutros(e.target.value)} />
+              </Campo>
+              <Campo id="sv-custo-total" label="Preço de custo do serviço" dica={`Materiais ${formatCurrency(materiaisCents)} + outros ${formatCurrency(custoCents - materiaisCents)}`}>
+                <output id="sv-custo-total">{formatCurrency(custoCents)}</output>
+              </Campo>
+            </div>
+          </>
+        ) : (
+          <p className="field-hint">Os materiais não carregaram. Feche e abra de novo para mudar os materiais e o custo; o resto pode ser salvo.</p>
+        )}
         {precoCents > 0 && (
           <p className={`sv-sobra${sobra < 0 ? " is-neg" : ""}`}>
             Sobra para a clínica: <strong>{formatCurrency(sobra)}</strong>
@@ -179,12 +202,16 @@ const ServicoModal: React.FC<{
           </p>
         )}
 
-        <h3 className="sv-secao">Materiais do estoque</h3>
-        {produtos.length > 0 ? (
-          <LinhasDeProduto titulo="Quanto cada atendimento gasta" dica="Ao concluir o atendimento, isso sai do estoque sozinho. Injetável fica de fora: a baixa é pelo mapa do paciente." linhas={materiais} opcoes={produtos.filter((p) => !p.tipo && (p.active || materiais.some((m) => m.produtoId === p.id)))} onMudar={setMateriais} />
-        ) : (
-          <p className="field-hint">Cadastre os produtos em Estoque para o material de cada atendimento baixar sozinho.</p>
-        )}
+        <h3 className="sv-secao">Planejamento 3D</h3>
+        <div className="es-campos">
+          <Campo id="sv-plano" label="No planejamento 3D" dica="Todo serviço ativo aparece lá. O tipo define a unidade e se ele vai para Injetáveis." largo>
+            <select id="sv-plano" className="input" value={f.planTipo} onChange={(e) => set("planTipo", e.target.value)}>
+              <option value="">Descobrir pelo nome</option>
+              <option value="nenhum">Não é injetável (marca só o lugar)</option>
+              {PONTO_TIPOS.map((t) => <option key={t.id} value={t.id}>{t.id === "outro" ? "Outro injetável" : t.label} ({t.unidade})</option>)}
+            </select>
+          </Campo>
+        </div>
 
         <h3 className="sv-secao">Sala e equipamento</h3>
         {recursos.some((r) => r.active) ? (
@@ -306,7 +333,7 @@ function celula(v: string | number) {
 export const AdminServicos: React.FC<{ context: AdminContextResponse }> = ({ context }) => {
   const [list, setList] = useState<Servico[] | null>(null);
   const [recursos, setRecursos] = useState<Recurso[]>([]);
-  const [produtos, setProdutos] = useState<EstoqueProduto[]>([]);
+  const [produtos, setProdutos] = useState<EstoqueProduto[] | null>(null);
   const [editing, setEditing] = useState<Servico | null>(null);
   const [verRecursos, setVerRecursos] = useState(false);
   const [notice, setNotice] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
@@ -328,7 +355,7 @@ export const AdminServicos: React.FC<{ context: AdminContextResponse }> = ({ con
       const [res, r] = await Promise.all([api.growth.listServices() as unknown as Promise<{ services: Servico[] }>, api.recursos.listar()]);
       setList(res.services);
       setRecursos(r.recursos);
-      api.estoque.ver().then((e) => setProdutos(e.produtos), () => setProdutos([]));
+      api.estoque.ver().then((e) => setProdutos(e.produtos), () => setProdutos(null));
     } catch (e) {
       flash("err", e instanceof ApiError ? e.message : "Não foi possível carregar os serviços.");
       setList([]);

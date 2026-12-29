@@ -208,6 +208,7 @@ export interface ServiceItem {
   roomId?: string | null;
   equipmentId?: string | null;
   hidePrice?: boolean;
+  planTipo?: string;
 }
 
 /** Sala ou equipamento. `exclusive` = um atendimento por vez. */
@@ -308,7 +309,16 @@ export interface Anexo {
   sizeBytes: number;
   createdBy: string;
   createdAt: string;
+  /** Último envio pelo WhatsApp. */
+  sentAt: string | null;
   mine: boolean;
+}
+
+/** Envio de um arquivo pelo WhatsApp da clínica. */
+export interface ArquivoEnviado {
+  enviado: boolean;
+  erro: string;
+  whatsappUrl: string;
 }
 
 export interface MemberAccess {
@@ -1079,6 +1089,19 @@ async function baixarArquivo(path: string, headers: Record<string, string>): Pro
   return res.blob();
 }
 
+
+export interface Planejamento3d {
+  id: string;
+  title: string;
+  marcas: number;
+  version: number;
+  createdBy: string;
+  createdAt: string;
+  updatedBy: string;
+  updatedAt: string;
+  /** Mapa de injetáveis mais recente que saiu dele. */
+  mapa?: { id: string; status: "planejado" | "aplicado"; appliedAt: string | null } | null;
+}
 
 /* ================= WHATSAPP (CONVERSAS + CONEXOES) ================= */
 
@@ -2159,6 +2182,7 @@ export const api = {
     anexar: (body: { patientId: string; appointmentId?: string | null; title?: string; file: { name: string; mime: string; dataBase64: string } }) =>
       request<{ anexo: Anexo }>("/api/admin/anexos", { method: "POST", body }),
     anexoUrl: (id: string) => `/api/admin/anexos/${encodeURIComponent(id)}/arquivo`,
+    enviarAnexo: (id: string) => request<ArquivoEnviado>(`/api/admin/anexos/${encodeURIComponent(id)}/whatsapp`, { method: "POST", body: {} }),
     apagarAnexo: (id: string) => request<{ ok: boolean }>(`/api/admin/anexos/${encodeURIComponent(id)}`, { method: "DELETE" }),
     avaliarExame: (id: string, body: { resultNote: string; recado: string; acao: "entregar" | "agendar_retorno"; resultValue?: string; unit?: string; refRange?: string; isCritical?: boolean }) =>
       request<{ exam: Exame }>(`/api/admin/exames/${encodeURIComponent(id)}/avaliar`, { method: "POST", body }),
@@ -2583,6 +2607,7 @@ export const api = {
           recordedBy: string;
           recordedAt: string;
           revocationReason: string;
+          signatureId: string;
         }>;
         latestByCategory: Record<string, {
           id: string;
@@ -2598,6 +2623,7 @@ export const api = {
           recordedBy: string;
           recordedAt: string;
           revocationReason: string;
+          signatureId: string;
         }>;
       }>(`/api/admin/patients/${encodeURIComponent(patientId)}/consents`),
     recordPatientConsent: (
@@ -2823,8 +2849,9 @@ export const api = {
 
   /* ---------- DOCUMENTOS PARA ASSINAR ---------- */
   assinaturas: {
+    termos: () => request<{ termos: TermoModelo[] }>("/api/admin/assinaturas/termos"),
     listar: (patientId: string) => request<{ assinaturas: Assinatura[] }>("/api/admin/assinaturas", { query: { patientId } }),
-    criar: (body: { patientId: string; title?: string; days: number; templateId?: string; text?: string; file?: { name: string; dataBase64: string } }) =>
+    criar: (body: { patientId: string; title?: string; days: number; templateId?: string; termos?: Array<{ category: string; detalhe?: string }>; text?: string; file?: { name: string; dataBase64: string } }) =>
       request<AssinaturaEnvio>("/api/admin/assinaturas", { method: "POST", body }),
     reenviar: (id: string) => request<AssinaturaEnvio>(`/api/admin/assinaturas/${encodeURIComponent(id)}/reenviar`, { method: "POST", body: {} }),
     cancelar: (id: string) => request<{ ok: boolean }>(`/api/admin/assinaturas/${encodeURIComponent(id)}/cancelar`, { method: "POST", body: {} }),
@@ -2835,11 +2862,20 @@ export const api = {
     },
   },
 
+  /** Recibo de pagamento do paciente. */
+  recibos: {
+    pdf: (id: string) => {
+      const clinicId = getStoredClinicId();
+      return baixarArquivo(`/api/admin/recibos/${encodeURIComponent(id)}/pdf`, clinicId ? { "X-Clinic-Id": clinicId } : {});
+    },
+    enviar: (id: string) => request<ArquivoEnviado>(`/api/admin/recibos/${encodeURIComponent(id)}/whatsapp`, { method: "POST", body: {} }),
+  },
+
   /** Página pública do paciente (link do WhatsApp). */
   assinar: {
     info: (token: string) => request<AssinarInfo>(`/api/public/assinar/${encodeURIComponent(token)}`),
     entrar: (token: string, body: { cpf?: string; nascimento?: string }) =>
-      request<{ chave: string; paciente: string; documento: { title: string; kind: "pdf" | "texto" | "ficha"; text: string; campos?: CampoModelo[] } }>(`/api/public/assinar/${encodeURIComponent(token)}/entrar`, { method: "POST", body }),
+      request<{ chave: string; paciente: string; documento: { title: string; kind: "pdf" | "texto" | "ficha" | "termos"; text: string; campos?: CampoModelo[]; termos?: TermoDoLink[] } }>(`/api/public/assinar/${encodeURIComponent(token)}/entrar`, { method: "POST", body }),
     documento: (token: string, chave: string) => baixarArquivo(`/api/public/assinar/${encodeURIComponent(token)}/documento`, { "X-Assinatura-Chave": chave }),
     assinar: (
       token: string,
@@ -2881,6 +2917,26 @@ export const api = {
       return baixarArquivo(`/api/admin/fotos/${encodeURIComponent(id)}/arquivo`, clinicId ? { "X-Clinic-Id": clinicId } : {});
     },
     remover: (id: string, motivo: string) => request<{ ok: boolean }>(`/api/admin/fotos/${encodeURIComponent(id)}/remover`, { method: "POST", body: { motivo } }),
+  },
+
+  /* ---------- PLANEJAMENTO FACIAL 3D ---------- */
+  planejamento3d: {
+    listar: (patientId: string) => request<{ planejamentos: Planejamento3d[]; rostoEm: string | null }>("/api/admin/planejamento3d", { query: { patientId } }),
+    criar: (patientId: string, title: string) => request<{ planejamento: Planejamento3d }>("/api/admin/planejamento3d", { method: "POST", body: { patientId, title } }),
+    abrir: (id: string) => request<{ planejamento: Planejamento3d; plano: unknown; profissional: string; servicos: unknown[] }>(`/api/admin/planejamento3d/${encodeURIComponent(id)}`),
+    salvar: (id: string, body: { version: number; title?: string; plano?: unknown }) => request<{ planejamento: Planejamento3d }>(`/api/admin/planejamento3d/${encodeURIComponent(id)}`, { method: "PUT", body }),
+    apagar: (id: string) => request<{ ok: boolean }>(`/api/admin/planejamento3d/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    levarParaInjetaveis: (id: string, body: { appointmentId?: string; outro?: boolean }) => request<{ mapaId: string; pontos: number; fora: number }>(`/api/admin/planejamento3d/${encodeURIComponent(id)}/injetaveis`, { method: "POST", body }),
+    lerRosto: (patientId: string) => {
+      const clinicId = getStoredClinicId();
+      return baixarArquivo(`/api/admin/planejamento3d/rosto/${encodeURIComponent(patientId)}`, clinicId ? { "X-Clinic-Id": clinicId } : {});
+    },
+    salvarRosto: async (patientId: string, bytes: Uint8Array) => {
+      const clinicId = getStoredClinicId();
+      const r = await fetch(`/api/admin/planejamento3d/rosto/${encodeURIComponent(patientId)}`, { method: "PUT", credentials: "same-origin", headers: { "Content-Type": "application/octet-stream", ...(clinicId ? { "X-Clinic-Id": clinicId } : {}) }, body: bytes as BodyInit });
+      if (!r.ok) throw new ApiError(((await r.json().catch(() => null)) as { error?: string } | null)?.error || "Não foi possível guardar o rosto.", r.status, `HTTP_${r.status}`);
+    },
+    apagarRosto: (patientId: string) => request<{ ok: boolean }>(`/api/admin/planejamento3d/rosto/${encodeURIComponent(patientId)}`, { method: "DELETE" }),
   },
 
   /* ---------- MAPA DE INJETÁVEIS ---------- */
@@ -3140,6 +3196,8 @@ export interface PontoInjetavel {
   nota: string;
   /** Lote do estoque: aplicar o mapa dá baixa nele. */
   loteId?: string;
+  /** O que o planejamento 3D previa (sem marca). */
+  previsto?: string;
 }
 export interface EstoqueLote {
   id: string;
@@ -3149,6 +3207,12 @@ export interface EstoqueLote {
   saldo: number;
   fornecedor: string;
   valorCents?: number;
+}
+export interface MaterialDoServico {
+  produtoId: string;
+  qty: number;
+  /** Centavos por unidade de uso, com fração. Ausente = nunca informado. */
+  custoCents?: number;
 }
 export interface EstoqueProduto {
   id: string;
@@ -3416,7 +3480,7 @@ export interface Assinatura {
   id: string;
   patientId: string;
   title: string;
-  kind: "pdf" | "texto" | "ficha";
+  kind: "pdf" | "texto" | "ficha" | "termos";
   status: "pendente" | "visualizado" | "assinado" | "recusado" | "expirado" | "cancelado";
   blocked: boolean;
   createdBy: string;
@@ -3461,7 +3525,23 @@ export interface AssinarInfo {
   pede: "cpf" | "nascimento";
   signedAt: string | null;
   clinic: { name: string; logoUrl: string; palette: string; phone: string };
-  aceite: { versao: string; documento: string; ficha: string; selfie: string };
+  aceite: { versao: string; documento: string; ficha: string; termos: string; selfie: string };
+}
+
+/** Texto do termo como a equipe lê antes de enviar; `detalhe` é o que ela precisa preencher. */
+export interface TermoModelo {
+  category: string;
+  titulo: string;
+  detalhe: string;
+  texto: string;
+}
+
+/** Termo de privacidade no link: `ciencia` só pede para confirmar que leu. */
+export interface TermoDoLink {
+  category: string;
+  titulo: string;
+  texto: string;
+  ciencia: boolean;
 }
 
 export interface CboGrupo {

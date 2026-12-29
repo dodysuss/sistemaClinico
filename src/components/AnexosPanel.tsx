@@ -1,9 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { FileText, Loader2, Paperclip, Trash2, Upload } from "lucide-react";
-import { api, ApiError, type Anexo } from "../lib/api";
+import { FileText, Loader2, MessageCircle, Paperclip, Send, Trash2, Upload } from "lucide-react";
+import { api, ApiError, type Anexo, type ArquivoEnviado } from "../lib/api";
+import { AvisoArquivo } from "./AvisoArquivo";
 import { fileToBase64 } from "./ExamesPanel";
 
 const ACEITA = ["application/pdf", "image/jpeg", "image/png"];
+/** O Windows às vezes não diz o tipo do arquivo: vale a extensão, e o servidor confere o conteúdo. */
+const POR_EXTENSAO: Record<string, string> = { pdf: "application/pdf", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png" };
+const tipoDe = (f: File) => f.type || POR_EXTENSAO[f.name.split(".").pop()?.toLowerCase() || ""] || "";
 const MAX = 8 * 1024 * 1024;
 
 function tamanho(bytes: number) {
@@ -18,14 +22,17 @@ function quando(iso: string) {
 /** Fotos, laudos e documentos do paciente. Arraste ou escolha; só a equipe clínica vê. */
 export const AnexosPanel: React.FC<{
   patientId: string;
+  phone?: string | null;
   appointmentId?: string | null;
   canDeleteAll?: boolean;
   onCount?: (n: number) => void;
-}> = ({ patientId, appointmentId = null, canDeleteAll = false, onCount }) => {
+}> = ({ patientId, phone = "", appointmentId = null, canDeleteAll = false, onCount }) => {
   const [anexos, setAnexos] = useState<Anexo[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [over, setOver] = useState(false);
+  const [mandar, setMandar] = useState<string | null>(null);
+  const [envio, setEnvio] = useState<(ArquivoEnviado & { anexo: Anexo }) | null>(null);
   const [apagar, setApagar] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -51,16 +58,32 @@ export const AnexosPanel: React.FC<{
     setBusy(true);
     try {
       for (const f of list) {
-        if (!ACEITA.includes(f.type)) throw new Error(`${f.name}: envie PDF, JPG ou PNG.`);
+        const mime = tipoDe(f);
+        if (!ACEITA.includes(mime)) throw new Error(`${f.name}: envie PDF, JPG ou PNG.`);
         if (f.size > MAX) throw new Error(`${f.name}: maior que 8 MB.`);
         const dataBase64 = await fileToBase64(f);
-        await api.dia.anexar({ patientId, appointmentId, file: { name: f.name, mime: f.type, dataBase64 } });
+        await api.dia.anexar({ patientId, appointmentId, file: { name: f.name, mime, dataBase64 } });
       }
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Não deu para anexar.");
     } finally {
       setBusy(false);
       await load();
+    }
+  };
+
+  const mandarPeloWhatsapp = async (anexo: Anexo) => {
+    setBusy(true);
+    setErr("");
+    setEnvio(null);
+    try {
+      setEnvio({ anexo, ...(await api.dia.enviarAnexo(anexo.id)) });
+      await load();
+    } catch (e) {
+      setErr(e instanceof ApiError ? e.message : "Não deu para enviar pelo WhatsApp.");
+    } finally {
+      setMandar(null);
+      setBusy(false);
     }
   };
 
@@ -86,9 +109,10 @@ export const AnexosPanel: React.FC<{
         multiple
         hidden
         onChange={(e) => {
-          const f = e.target.files;
+          // Copia antes de limpar: a lista do campo é viva e esvazia junto com ele.
+          const f = Array.from(e.target.files || []);
           e.target.value = "";
-          if (f) void enviar(f);
+          void enviar(f);
         }}
       />
       <button
@@ -120,6 +144,8 @@ export const AnexosPanel: React.FC<{
         </p>
       )}
 
+      {envio && <AvisoArquivo nome={envio.anexo.fileName} envio={envio} url={api.dia.anexoUrl(envio.anexo.id)} />}
+
       {anexos === null ? (
         <p className="anx-empty">
           <Loader2 size={14} className="wa-spin" /> Carregando…
@@ -147,8 +173,22 @@ export const AnexosPanel: React.FC<{
                     {a.appointmentId && a.appointmentId === appointmentId ? " · nesta consulta" : ""}
                   </span>
                   <span>{a.createdBy}</span>
+                  {a.sentAt && <span>Enviado pelo WhatsApp em {quando(a.sentAt)}</span>}
                 </div>
-                {(a.mine || canDeleteAll) &&
+                {mandar === a.id ? (
+                  <div className="anx-enviar">
+                    <span>Enviar para {phone}?</span>
+                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => setMandar(null)}>Voltar</button>
+                    <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => void mandarPeloWhatsapp(a)}>
+                      {busy ? <Loader2 size={14} className="wa-spin" /> : <Send size={14} />} Enviar
+                    </button>
+                  </div>
+                ) : (
+                  <button type="button" className="btn btn-ghost btn-sm" disabled={!phone || busy} title={phone ? undefined : "O paciente está sem telefone na ficha."} aria-label={`Enviar ${a.fileName} pelo WhatsApp`} onClick={() => { setApagar(null); setMandar(a.id); }}>
+                    <MessageCircle size={14} /> Enviar
+                  </button>
+                )}
+                {mandar !== a.id && (a.mine || canDeleteAll) &&
                   (apagar === a.id ? (
                     <div className="anx-confirm">
                       <button type="button" className="btn btn-ghost btn-sm" onClick={() => setApagar(null)}>
@@ -159,7 +199,7 @@ export const AnexosPanel: React.FC<{
                       </button>
                     </div>
                   ) : (
-                    <button type="button" className="pulso-icon-btn anx-del" aria-label={`Apagar ${a.fileName}`} onClick={() => setApagar(a.id)}>
+                    <button type="button" className="pulso-icon-btn anx-del" aria-label={`Apagar ${a.fileName}`} onClick={() => { setMandar(null); setApagar(a.id); }}>
                       <Trash2 size={15} />
                     </button>
                   ))}

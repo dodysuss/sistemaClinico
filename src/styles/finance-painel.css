@@ -74,14 +74,14 @@
 .fp-metodos i { width: 10px; height: 10px; border-radius: 4px; background: var(--tc); }
 .fp-metodos small { min-width: 92px; text-align: right; font-size: 12px; color: var(--tinta-2); font-variant-numeric: tabular-nums; }
 
-.fp-faixa { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-radius: 26px; overflow: hidden; background: #171a22; color: #fff; }
+.fp-faixa { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-radius: 26px; overflow: hidden; background: #1f1b1a; color: #fff; }
 .fp-faixa > div { display: grid; gap: 4px; padding: 16px 14px; }
 .fp-faixa > div + div { box-shadow: inset 1px 0 0 rgb(255 255 255 / 0.08); }
 .fp-faixa strong { font: 800 24px/1 var(--fonte-titulo); font-variant-numeric: tabular-nums; }
 .fp-faixa span { font-size: 11.5px; line-height: 1.3; color: rgb(255 255 255 / 0.7); }
 .fp-faixa .is-destaque { background: #f08a24; color: #1b1205; }
 .fp-faixa .is-destaque span { color: rgb(27 18 5 / 0.75); }
-[data-theme="dark"] .fp-faixa { background: #0d0f14; }
+[data-theme="dark"] .fp-faixa { background: #12100f; }
 
 @media (max-width: 1180px) {
   .fp-saldos { grid-template-columns: repeat(2, minmax(0, 1fr)); }

@@ -126,9 +126,9 @@ function allowPrivateGateways() {
 }
 
 /** Gateway configurado pela clinica: em producao so endereco publico (evita SSRF entre clinicas). */
-async function gatewayFetch(url, init) {
-  if (allowPrivateGateways()) return fetch(url, { ...init, signal: AbortSignal.timeout(12000) });
-  const { res } = await safeFetch(url, { ...init, timeoutMs: 12000, maxBytes: 1024 * 1024 });
+async function gatewayFetch(url, init, timeoutMs = 12000) {
+  if (allowPrivateGateways()) return fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
+  const { res } = await safeFetch(url, { ...init, timeoutMs, maxBytes: 1024 * 1024 });
   return res;
 }
 
@@ -505,6 +505,111 @@ export function createWhatsAppService(db, { dataDir = process.env.PULSO_WHATSAPP
     return { sent: false, reason: "Provedor não configurado." };
   }
 
+  /** Manda o próprio arquivo (imagem ou documento), com legenda. */
+  async function sendFileViaProvider(clinicId, contact, { buf, mime, name }, caption) {
+    const provider = getConnection(clinicId).provider;
+    const digits = digitsOnly(contact.phone);
+    const cfg = getProviderConfig(clinicId, provider);
+    const imagem = mime.startsWith("image/");
+    const tipo = imagem ? "image" : "document";
+    const base = String(cfg.url || "").replace(/\/+$/, "");
+    const json = { "Content-Type": "application/json" };
+    const ESPERA = 60_000;
+    const fim = (rotulo, resp) => (resp.ok ? { sent: true } : { sent: false, reason: `${rotulo} HTTP ${resp.status}` });
+
+    try {
+      if (provider === "baileys") {
+        const s = sessions.get(clinicId);
+        if (!s?.sock || s.status !== "connected") return { sent: false, reason: "WhatsApp não conectado. Leia o QR em Conexões." };
+        const jid = contact.jid || `${digits}@s.whatsapp.net`;
+        const conteudo = imagem ? { image: buf, mimetype: mime, caption } : { document: buf, mimetype: mime, fileName: name, caption };
+        const result = await humanSend(s, jid, conteudo, -1);
+        if (result?.key?.id) rememberSent(s, result.key.id);
+        return { sent: true, waId: result?.key?.id || null };
+      }
+
+      if (provider === "meta") {
+        if (!cfg.phoneNumberId || !cfg.token) return { sent: false, reason: "API oficial não configurada." };
+        const url = `https://graph.facebook.com/v21.0/${encodeURIComponent(cfg.phoneNumberId)}`;
+        const auth = { Authorization: `Bearer ${cfg.token}` };
+        const form = new FormData();
+        form.set("messaging_product", "whatsapp");
+        form.set("type", mime);
+        form.set("file", new Blob([buf], { type: mime }), name);
+        const up = await fetch(`${url}/media`, { method: "POST", headers: auth, body: form, signal: AbortSignal.timeout(ESPERA) });
+        const midia = await up.json().catch(() => ({}));
+        if (!up.ok || !midia.id) return { sent: false, reason: midia?.error?.message || `Meta HTTP ${up.status}` };
+        const resp = await fetch(`${url}/messages`, {
+          method: "POST",
+          headers: { ...auth, ...json },
+          body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", to: digits, type: tipo, [tipo]: { id: midia.id, caption, ...(imagem ? {} : { filename: name }) } }),
+          signal: AbortSignal.timeout(ESPERA),
+        });
+        const r = await resp.json().catch(() => ({}));
+        return resp.ok ? { sent: true, waId: r?.messages?.[0]?.id || null } : { sent: false, reason: r?.error?.message || `Meta HTTP ${resp.status}` };
+      }
+
+      const b64 = buf.toString("base64");
+      const dataUri = `data:${mime};base64,${b64}`;
+      if (provider === "evolution") {
+        return fim("Evolution", await gatewayFetch(`${base}/message/sendMedia/${encodeURIComponent(cfg.instancia)}`, {
+          method: "POST",
+          headers: { apikey: cfg.apiKey, ...json },
+          body: JSON.stringify({ number: digits, mediatype: tipo, mimetype: mime, media: b64, fileName: name, caption }),
+        }, ESPERA));
+      }
+      if (provider === "zapi") {
+        const ext = MEDIA_EXT[mime] || "pdf";
+        return fim("Z-API", await fetch(
+          `https://api.z-api.io/instances/${encodeURIComponent(cfg.instancia)}/token/${encodeURIComponent(cfg.token)}/${imagem ? "send-image" : `send-document/${ext}`}`,
+          {
+            method: "POST",
+            headers: cfg.clientToken ? { ...json, "Client-Token": cfg.clientToken } : json,
+            body: JSON.stringify({ phone: digits, [tipo]: dataUri, caption, ...(imagem ? {} : { fileName: name }) }),
+            signal: AbortSignal.timeout(ESPERA),
+          },
+        ));
+      }
+      if (provider === "uazapi") {
+        return fim("UAZAPI", await gatewayFetch(`${base}/send/media`, {
+          method: "POST",
+          headers: { token: cfg.token, ...json },
+          body: JSON.stringify({ number: digits, type: tipo, file: dataUri, text: caption, ...(imagem ? {} : { docName: name }) }),
+        }, ESPERA));
+      }
+      if (provider === "waha") {
+        return fim("WAHA", await gatewayFetch(`${base}/api/${imagem ? "sendImage" : "sendFile"}`, {
+          method: "POST",
+          headers: cfg.apiKey ? { ...json, "X-Api-Key": cfg.apiKey } : json,
+          body: JSON.stringify({ session: cfg.session || "default", chatId: `${digits}@c.us`, file: { mimetype: mime, filename: name, data: b64 }, caption }),
+        }, ESPERA));
+      }
+    } catch (err) {
+      return { sent: false, reason: err?.message || "Erro de rede ao enviar." };
+    }
+    return { sent: false, reason: "Provedor não configurado." };
+  }
+
+  /**
+   * Envia um arquivo. Na conversa fica só o `registro` (texto): a recepção lê as conversas,
+   * e o arquivo pode ser da equipe clínica.
+   */
+  async function sendFile(clinicId, contactId, file, { caption = "", registro, author = "", meta = {}, userId = null }) {
+    const contact = db.prepare("SELECT * FROM wa_contacts WHERE id = ? AND clinic_id = ?").get(contactId, clinicId);
+    if (!contact) throw Object.assign(new Error("Conversa não encontrada."), { status: 404 });
+    fireHook("onHumanReply", { clinicId, contactId: contact.id, userId });
+    const result = await sendFileViaProvider(clinicId, contact, file, caption);
+    return insertMessage(clinicId, contact.id, {
+      direction: "out",
+      author,
+      body: registro,
+      meta,
+      waId: result.waId || null,
+      status: result.sent ? "sent" : "failed",
+      error: result.sent ? null : result.reason || "Não enviado.",
+    });
+  }
+
   /**
    * Envia texto para um contato. A mensagem fica na conversa mesmo se o envio falhar
    * (marcada "não enviada", com o motivo), para o atendente ver e tentar de novo.
@@ -871,6 +976,7 @@ export function createWhatsAppService(db, { dataDir = process.env.PULSO_WHATSAPP
     insertMessage,
     handleInbound,
     sendText,
+    sendFile,
     mediaFilePath,
     checkWebhookAuth,
     verifyMetaChallenge,

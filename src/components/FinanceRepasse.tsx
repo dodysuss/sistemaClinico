@@ -52,7 +52,7 @@ const Regras: React.FC<{ config: RepassesEstado["config"]; onClose: () => void; 
         {(Object.keys(CUSTO) as Array<keyof typeof CUSTO>).map((k) => (
           <label key={k} className="et-check"><input type="radio" name="rp-custo" checked={custo === k} onChange={() => setCusto(k)} /> {CUSTO[k]}</label>
         ))}
-        <span className="field-hint">{custo === "estoque" ? "Usa o preço de compra do lote: materiais do serviço e injetáveis do mapa ligado ao atendimento." : custo === "cadastro" ? "É o Custo de cada serviço, em Serviços." : "A comissão é calculada sobre todo o valor recebido."}</span>
+        <span className="field-hint">{custo === "estoque" ? "Usa o preço de compra do lote (ou o custo informado no serviço, se a compra não tem valor): materiais do serviço e injetáveis do mapa ligado ao atendimento." : custo === "cadastro" ? "É o Custo de cada serviço, em Serviços." : "A comissão é calculada sobre todo o valor recebido."}</span>
       </fieldset>
       <Campo id="rp-produto" label="Comissão de produto vendido (%)" dica="Vale para o produto que teve um profissional escolhido na venda." largo>
         <input id="rp-produto" className="input mono" inputMode="decimal" placeholder="0" value={produto} onChange={(e) => setProduto(e.target.value.replace(/[^\d.,]/g, "").slice(0, 5))} />

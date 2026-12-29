@@ -20,6 +20,7 @@ import {
   ShieldCheck,
   XCircle,
 } from "lucide-react";
+import { paletaDe } from "../lib/paleta";
 import { PulsoLogo } from "../components/PulsoLogo";
 import {
   api,
@@ -64,13 +65,6 @@ const MONTH_LONG = [
   "novembro",
   "dezembro",
 ];
-
-function normalizePalette(raw?: string): string {
-  const v = String(raw || "azul").toLowerCase();
-  if (v === "verde" || v === "botanico") return "verde";
-  if (v === "grafite" || v === "editorial") return "grafite";
-  return "azul";
-}
 
 function getTodayStr(): string {
   const now = new Date();
@@ -432,11 +426,11 @@ export const ConfirmPage: React.FC<ConfirmPageProps> = ({ token }) => {
     return groups.filter((g) => g.items.length > 0);
   }, [activeDaySlots]);
 
-  const palette = normalizePalette(data?.clinic?.palette);
+  const palette = paletaDe(data?.clinic?.palette);
 
   if (loading) {
     return (
-      <div className="cl cl-pt" data-palette="azul">
+      <div className="cl cl-pt" data-palette="rose">
         <div className="cl-pt-wrap cl-pt-wrap--narrow">
           <div className="cl-pt-sheet cl-pt-empty">
             <Loader2 size={28} className="cl-spin" aria-hidden="true" />
@@ -450,7 +444,7 @@ export const ConfirmPage: React.FC<ConfirmPageProps> = ({ token }) => {
 
   if (error || !data) {
     return (
-      <div className="cl cl-pt" data-palette="azul">
+      <div className="cl cl-pt" data-palette="rose">
         <div className="cl-pt-wrap cl-pt-wrap--narrow">
           <div className="cl-pt-sheet cl-pt-empty">
             <AlertCircle size={32} aria-hidden="true" />

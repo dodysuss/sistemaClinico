@@ -12,8 +12,9 @@ import { validCpf } from "./documentos-br.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { hasAccess, hasClinicalAccess, parseAccesses, ACCESSES } from "./auth.mjs";
-import { hashPassword, makeId, normalizePhoneDigits, safeJsonParse } from "./db.mjs";
+import { ensureColumn, hashPassword, makeId, normalizePhoneDigits, safeJsonParse } from "./db.mjs";
 import { ensurePlanosSchema, sessaoDisponivel, sessaoUsada } from "./planos.mjs";
+import { comErro, conversaDoPaciente, falha, pacienteDe } from "./rotas-util.mjs";
 import { gravarRecursos, recursosDe } from "./recursos.mjs";
 import { acertarMateriais, travaVendaAberta } from "./vendas.mjs";
 import { audit } from "./security.mjs";
@@ -273,9 +274,10 @@ export function ensureDiaTables(db) {
     );
     CREATE INDEX IF NOT EXISTS idx_anexos_patient ON anexos(clinic_id, patient_id);
   `);
+  ensureColumn(db, "anexos", "sent_at", "TEXT DEFAULT NULL");
 }
 
-export function createDiaRouter(db, { requireAuth, activeClinic, examesDir, ai = null }) {
+export function createDiaRouter(db, { requireAuth, activeClinic, examesDir, ai = null, wa = null }) {
   ensureDiaTables(db);
   ensurePlanosSchema(db);
   const router = express.Router();
@@ -724,6 +726,7 @@ export function createDiaRouter(db, { requireAuth, activeClinic, examesDir, ai =
     sizeBytes: Number(a.size_bytes || 0),
     createdBy: a.created_by,
     createdAt: a.created_at,
+    sentAt: a.sent_at || null,
     mine: false,
   });
   const getAnexo = (req) => db.prepare("SELECT * FROM anexos WHERE id = ? AND clinic_id = ?").get(req.params.id, req.clinic.id);
@@ -773,6 +776,36 @@ export function createDiaRouter(db, { requireAuth, activeClinic, examesDir, ai =
     if (!fp.startsWith(root + path.sep) || !fs.existsSync(fp)) return res.status(404).json({ error: "Arquivo não encontrado.", code: "NOT_FOUND" });
     return sendPatientFile(res, fp, a.file_mime, a.file_name);
   });
+
+  /** Manda o arquivo ao WhatsApp do paciente. Se a clínica não estiver conectada, a tela oferece abrir a conversa. */
+  router.post("/anexos/:id/whatsapp", comErro("anexos")(async (req, res) => {
+    if (!hasClinicalAccess(req)) return deny(res, "Anexos do atendimento são enviados pela equipe clínica.");
+    const a = getAnexo(req);
+    if (!a) throw falha(404, "Anexo não encontrado.", "NOT_FOUND");
+    const p = pacienteDe(db, req, a.patient_id);
+    const root = path.resolve(anexosRoot);
+    const fp = path.resolve(a.file_path);
+    if (!fp.startsWith(root + path.sep) || !fs.existsSync(fp)) throw falha(404, "Arquivo não encontrado.", "NOT_FOUND");
+    const { numero, contato } = conversaDoPaciente(db, wa, req.clinic.id, p);
+    if (!numero) throw falha(400, "O paciente está sem telefone válido na ficha.", "INVALID_PHONE");
+    const primeiro = String(p.name || "").trim().split(/\s+/)[0] || "";
+    const caption = `Olá${primeiro ? `, ${primeiro}` : ""}! A ${req.clinic.name} enviou este arquivo para você.`;
+    const msg = await wa.sendFile(req.clinic.id, contato().id, { buf: fs.readFileSync(fp), mime: a.file_mime, name: a.file_name }, {
+      caption,
+      registro: "📎 Arquivo da ficha enviado ao paciente (a equipe clínica vê em Anexos)",
+      author: who(req),
+      userId: req.user.id,
+      meta: { anexo: a.id },
+    });
+    const enviado = msg.status !== "failed";
+    if (enviado) db.prepare("UPDATE anexos SET sent_at = ? WHERE id = ?").run(nowIso(), a.id);
+    audit(db, req, "patient.file_sent", { meta: { patientId: p.id, anexoId: a.id, enviado } });
+    return res.json({
+      enviado,
+      erro: enviado ? "" : msg.error || "O WhatsApp não enviou.",
+      whatsappUrl: enviado ? "" : `https://wa.me/${numero}?text=${encodeURIComponent(caption)}`,
+    });
+  }));
 
   router.delete("/anexos/:id", (req, res) => {
     if (!hasClinicalAccess(req)) return deny(res);

@@ -21,6 +21,7 @@ import {
   Save,
   ShieldAlert,
   Stethoscope,
+  ScanFace,
   Syringe,
   Trash2,
   UserRound,
@@ -42,6 +43,7 @@ import { ExamesPanel } from "./ExamesPanel";
 import { AnexosPanel } from "./AnexosPanel";
 import { FolhaDeRosto } from "./FolhaDeRosto";
 import { AssinaturasPanel } from "./AssinaturasPanel";
+import { paraCentavos } from "../lib/estetica";
 import { ConsentimentosPanel } from "./ConsentimentosPanel";
 import { DocumentoClinico, type DocPrescriptionItem } from "./DocumentoClinico";
 import { ClinicalProvenancePanel } from "./ClinicalProvenancePanel";
@@ -50,7 +52,9 @@ import { checkPrescriptionCds, type PrescriptionType, type RxDraftItem } from ".
 import { FichasPanel } from "./ficha/FichasPanel";
 import { FotosPanel } from "./ficha/FotosPanel";
 import { InjetaveisPanel } from "./ficha/InjetaveisPanel";
+import { Planejamento3dPanel } from "./ficha/Planejamento3dPanel";
 import { PlanosPanel } from "./ficha/PlanosPanel";
+import { PagamentoJanela, type PagamentoDaFicha } from "./PagamentoJanela";
 import { nomeDaForma } from "../lib/pagamento";
 import { accessesOf, canSeeClinical } from "../lib/spaces";
 
@@ -191,6 +195,7 @@ type DrawerTab =
   | "prontuario"
   | "fotos"
   | "injetaveis"
+  | "planejamento"
   | "planos"
   | "propostas"
   | "financeiro"
@@ -210,6 +215,13 @@ const STATUS_ATENDIMENTO: Record<string, { l: string; c: string }> = {
 const STATUS_ORCAMENTO: Record<string, string> = { draft: "Rascunho", sent: "Enviado", viewed: "Visto", accepted: "Aceito", paid: "Pago", declined: "Recusado", rejected: "Recusado", expired: "Vencido" };
 
 type DesfechoTipo = "liberar" | "retorno" | "encaminhar";
+
+const CONDICOES = [
+  { id: "parcelas", antes: "Até", depois: "vezes sem juros", numero: "Número de parcelas", min: 2, max: 24 },
+  { id: "avista", antes: "Desconto de", depois: "% à vista no Pix", numero: "Desconto à vista em porcentagem", min: 1, max: 90 },
+  { id: "retorno", antes: "Retorno incluso por", depois: "dias", numero: "Dias de retorno incluso", min: 1, max: 730 },
+] as const;
+const CONDICOES_VAZIAS: Record<(typeof CONDICOES)[number]["id"], { on: boolean; n: number }> = { parcelas: { on: false, n: 6 }, avista: { on: false, n: 10 }, retorno: { on: false, n: 90 } };
 
 export const PatientDrawer360: React.FC<{
   patientId: string | null;
@@ -239,6 +251,7 @@ export const PatientDrawer360: React.FC<{
   }, [patientId]);
   const [loading, setLoading] = useState(false);
   const [tab, setTab] = useState<DrawerTab>("resumo");
+  const [mapaInicial, setMapaInicial] = useState<{ id: string; fora: number } | null>(null);
   const [desfecho, setDesfecho] = useState<{ open: boolean; tipo: DesfechoTipo; retornoDias: string; encaminhamento: string; recado: string; busy: boolean }>({
     open: false,
     tipo: "liberar",
@@ -356,6 +369,9 @@ export const PatientDrawer360: React.FC<{
   const [propItems, setPropItems] = useState<Array<{ title: string; qty: number; unitReais: string }>>([
     { title: "", qty: 1, unitReais: "" },
   ]);
+  /** Condições que aparecem para o paciente: só as marcadas. */
+  const [condicoes, setCondicoes] = useState(CONDICOES_VAZIAS);
+  const [pagamento, setPagamento] = useState<PagamentoDaFicha | null>(null);
   const [copiedToken, setCopiedToken] = useState<string | null>(null);
 
   // Acesso emergencial (break-glass) quando a clínica usa escopo restrito por profissional
@@ -655,15 +671,20 @@ export const PatientDrawer360: React.FC<{
   const handleCreateProposal = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!patient) return;
+    // Linha em branco não conta; linha pela metade avisa, em vez de sumir do total.
     const validItems = propItems
-      .filter((it) => it.title.trim())
-      .map((it) => ({
-        title: it.title.trim(),
-        qty: Math.max(1, Number(it.qty) || 1),
-        unitCents: Math.round((parseFloat(it.unitReais.replace(",", ".")) || 0) * 100),
-      }));
-    if (!propTitle.trim() || validItems.length === 0) {
-      setFeedback({ kind: "err", msg: "Informe o título e ao menos um item do orçamento." });
+      .filter((it) => it.title.trim() || it.unitReais.trim())
+      .map((it) => ({ name: it.title.trim(), qty: Math.max(1, Math.round(Number(it.qty)) || 1), unitCents: paraCentavos(it.unitReais) }));
+    const semNome = validItems.some((it) => !it.name);
+    const semValor = validItems.find((it) => !(it.unitCents > 0));
+    const falta =
+      propTitle.trim().length < 3 ? "Escreva o título do orçamento, com pelo menos 3 letras."
+        : !validItems.length ? "Informe ao menos um item, com o valor."
+          : semNome ? "Há um item com valor e sem nome."
+            : semValor ? `Informe o valor de “${semValor.name}”.`
+              : CONDICOES.some((c) => condicoes[c.id].on && !(condicoes[c.id].n >= c.min && condicoes[c.id].n <= c.max)) ? "Confira os números das condições marcadas." : "";
+    if (falta) {
+      setFeedback({ kind: "err", msg: falta });
       return;
     }
     try {
@@ -671,11 +692,14 @@ export const PatientDrawer360: React.FC<{
         title: propTitle.trim(),
         notes: propNotes.trim(),
         items: validItems,
+        installmentsLabel: [condicoes.parcelas.on && `Até ${condicoes.parcelas.n}x sem juros`, condicoes.avista.on && `${condicoes.avista.n}% de desconto à vista no Pix`].filter(Boolean).join(" ou "),
+        guaranteeText: condicoes.retorno.on ? `Acompanhamento de retorno incluso por ${condicoes.retorno.n} dias.` : "",
       });
+      setCondicoes(CONDICOES_VAZIAS);
       setPropTitle("");
       setPropNotes("");
       setPropItems([{ title: "", qty: 1, unitReais: "" }]);
-      setFeedback({ kind: "ok", msg: "Orçamento criado com link Pix pronto." });
+      setFeedback({ kind: "ok", msg: "Orçamento criado. Copie o link para mandar ao paciente." });
       await loadPatient();
       onChanged();
     } catch (err) {
@@ -724,6 +748,7 @@ export const PatientDrawer360: React.FC<{
       clinical && { id: "anamnese", label: "Fichas", Icon: ClipboardList },
       clinical && { id: "prontuario", label: `Prontuário${n(data?.notes)}`, Icon: Stethoscope },
       clinical && { id: "fotos", label: "Antes e depois", Icon: Camera },
+      clinical && { id: "planejamento", label: "Planejamento 3D", Icon: ScanFace },
       clinical && { id: "injetaveis", label: "Injetáveis", Icon: Syringe },
       { id: "planos", label: "Planos", Icon: Layers },
       canPlans && { id: "propostas", label: `Orçamentos${n(data?.proposals)}`, Icon: FileText },
@@ -842,7 +867,7 @@ export const PatientDrawer360: React.FC<{
                 role="tab"
                 aria-selected={tab === id}
                 className={`p360-tab${tab === id ? " is-active" : ""}`}
-                onClick={() => { setEnviarFicha(false); setTab(id); }}
+                onClick={() => { setEnviarFicha(false); setFeedback(null); setTab(id); }}
               >
                 {Icon && <Icon size={14} />} {label}
               </button>
@@ -984,7 +1009,8 @@ export const PatientDrawer360: React.FC<{
 
                 {tab === "anamnese" && patient && clinical && <FichasPanel patientId={patient.id} appointmentId={atendimento?.appointmentId} onEnviar={() => { setEnviarFicha(true); setTab("assinaturas"); }} />}
                 {tab === "fotos" && patient && clinical && <FotosPanel patientId={patient.id} appointmentId={atendimento?.appointmentId} />}
-                {tab === "injetaveis" && patient && clinical && <InjetaveisPanel patientId={patient.id} appointmentId={atendimento?.appointmentId} />}
+                {tab === "planejamento" && patient && clinical && <Planejamento3dPanel patientId={patient.id} patientName={patient.name} appointmentId={atendimento?.appointmentId} onInjetaveis={(m) => { setMapaInicial(m); setTab("injetaveis"); }} />}
+                {tab === "injetaveis" && patient && clinical && <InjetaveisPanel patientId={patient.id} appointmentId={atendimento?.appointmentId} inicial={mapaInicial} onInicial={() => setMapaInicial(null)} />}
                 {tab === "planos" && patient && (
                   <PlanosPanel
                     patientId={patient.id}
@@ -1003,7 +1029,7 @@ export const PatientDrawer360: React.FC<{
                 )}
 
                 {tab === "anexos" && patient && clinical && (
-                  <AnexosPanel patientId={patient.id} appointmentId={atendimento?.appointmentId} canDeleteAll={isGestao} />
+                  <AnexosPanel patientId={patient.id} phone={patient.phone} appointmentId={atendimento?.appointmentId} canDeleteAll={isGestao} />
                 )}
 
                 {tab === "resumo" && (
@@ -1358,7 +1384,7 @@ export const PatientDrawer360: React.FC<{
                   </label>
                 )}
 
-                {tab === "resumo" && patient?.id && (
+                {tab === "resumo" && patient?.id && isGestao && (
                   <ConsentimentosPanel patientId={patient.id} />
                 )}
 
@@ -2007,6 +2033,18 @@ export const PatientDrawer360: React.FC<{
                       >
                         <Plus size={13} /> Adicionar item
                       </button>
+                      <fieldset className="orc-cond">
+                        <legend className="field-label">Condições que o paciente vê no orçamento</legend>
+                        {CONDICOES.map((c) => (
+                          <div key={c.id}>
+                            <input id={`orc-${c.id}`} type="checkbox" checked={condicoes[c.id].on} onChange={(e) => setCondicoes({ ...condicoes, [c.id]: { ...condicoes[c.id], on: e.target.checked } })} />
+                            <label htmlFor={`orc-${c.id}`}>{c.antes}</label>
+                            <input type="number" className="input mono" aria-label={c.numero} min={c.min} max={c.max} step={1} disabled={!condicoes[c.id].on} value={condicoes[c.id].n || ""} onChange={(e) => setCondicoes({ ...condicoes, [c.id]: { on: true, n: Math.trunc(Number(e.target.value)) } })} />
+                            <label htmlFor={`orc-${c.id}`}>{c.depois}</label>
+                          </div>
+                        ))}
+                        <span className="field-hint">Nada marcado, nada aparece. O desconto é só um aviso: não muda o total.</span>
+                      </fieldset>
                     </form>
 
                     <div className="p360-list" style={{ marginTop: 16 }}>
@@ -2055,7 +2093,7 @@ export const PatientDrawer360: React.FC<{
                     </h3>
                     <div className="p360-list">
                       {(data?.transactions || []).map((tx) => (
-                        <div key={tx.id} className="p360-list-row">
+                        <button key={tx.id} type="button" className="p360-list-row pg-linha" onClick={() => setPagamento(tx)}>
                           <div className="p360-row-top">
                             <div>
                               <strong>{tx.description}</strong>
@@ -2074,9 +2112,10 @@ export const PatientDrawer360: React.FC<{
                               </span>
                             </div>
                           </div>
-                        </div>
+                        </button>
                       ))}
                     </div>
+                    {pagamento && <PagamentoJanela pagamento={pagamento} phone={patient?.phone} onClose={() => setPagamento(null)} />}
                   </div>
                 )}
               </>

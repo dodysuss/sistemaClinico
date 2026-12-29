@@ -91,11 +91,12 @@
   margin: 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
   gap: var(--sp-3);
 }
 .anx-item {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-3);
   padding: var(--sp-2);
@@ -116,7 +117,7 @@
   overflow: hidden;
 }
 .anx-thumb img { width: 100%; height: 100%; object-fit: cover; }
-.anx-meta { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
+.anx-meta { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1 1 110px; }
 .anx-name {
   font-size: 13.5px;
   font-weight: 600;
@@ -129,6 +130,8 @@
 .anx-name:hover { color: var(--acao); }
 .anx-meta span { font-size: 12px; color: var(--tinta-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .anx-del { flex: none; color: var(--tinta-3); }
+.anx-enviar { display: flex; flex: 1 1 100%; align-items: center; justify-content: flex-end; gap: 6px; flex-wrap: wrap; font-size: 13px; color: var(--tinta-1); }
+.anx-enviar > span { flex: 1 1 auto; }
 .anx-confirm { display: flex; gap: 4px; flex: none; }
 
 /* ---------- Relatório do atendimento (A4) ---------- */

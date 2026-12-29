@@ -1,6 +1,6 @@
 /* ============================================================================
    PULSO — Redesign Bento + Sidebar Escura (Flux + Medix + Automatic Payment)
-   100% em tokens de tokens.css. Zero hex solto. Claro (#EAEDF2 + #FFF) e Escuro.
+   100% em tokens de tokens.css. Zero hex solto. Claro (#f4ebe8 + #FFF) e Escuro.
    ============================================================================ */
 
 /* -------- Browser Surfaces -------- */
@@ -25,7 +25,7 @@ a {
 }
 
 /* ============================================================================
-   1. SHELL FLUX + MEDIX (Sidebar Escura Fixa + Topbar Limpa + Canvas #EAEDF2)
+   1. SHELL FLUX + MEDIX (Sidebar Escura Fixa + Topbar Limpa + Canvas #f4ebe8)
    ============================================================================ */
 
 .fx-shell {
@@ -225,7 +225,7 @@ a {
   width: 26px;
   height: 26px;
   border-radius: var(--raio-pilula);
-  background-color: rgba(20, 21, 25, 0.1);
+  background-color: rgba(24, 22, 21, 0.1);
   display: grid;
   place-items: center;
 }

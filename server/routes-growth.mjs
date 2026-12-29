@@ -44,8 +44,10 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_CLINICA_DIR = path.resolve(__dirname, "..", "public", "clinica");
 
 export const PALETTE_PRESETS = [
+  { key: "rose", label: "Rosé", primaryColor: "#93575c" },
   { key: "azul", label: "Azul Clínico", primaryColor: "#1a5cff" },
   { key: "esmeralda", label: "Esmeralda Saúde", primaryColor: "#0f766e" },
+  { key: "vinho", label: "Vinho Boutique", primaryColor: "#7a1f3d" },
   { key: "terracota", label: "Terracota Acolhedor", primaryColor: "#b45309" },
   { key: "petroleo", label: "Petróleo Cirúrgico", primaryColor: "#0369a1" },
   { key: "grafite", label: "Grafite Editorial", primaryColor: "#18181b" },
@@ -677,7 +679,7 @@ export function buildRecoveryReport(
     const publicPath = `/p/${prop.token}`;
     const publicUrl = baseOrigin ? `${baseOrigin}${publicPath}` : publicPath;
     const scriptText =
-      `Olá ${firstName}! Aqui é da ${clinic.name}. Vi que você recebeu o plano ${prop.title} (${formatMoneyBr(prop.final_cents)} — ${prop.installments_label || "condição facilitada"}). ` +
+      `Olá ${firstName}! Aqui é da ${clinic.name}. Vi que você recebeu o plano ${prop.title} (${formatMoneyBr(prop.final_cents)}${prop.installments_label ? ` — ${prop.installments_label}` : ""}). ` +
       `Ficou alguma dúvida técnica ou sobre o parcelamento? ${prop.guarantee_text ? prop.guarantee_text + " " : ""}Se quiser, já reservo sua vaga esta semana por aqui: ${publicUrl}`;
 
     stalledProposals.push({
@@ -2167,7 +2169,7 @@ export function createGrowthAdminRouter(db) {
     const slug = ensureUniqueSlug(db, body.slug || name);
     const specialty = String(body.specialty || "Clínica Médica & Especialidades").trim().slice(0, 160);
     const palette = String(body.palette || "azul").trim().toLowerCase();
-    const preset = PALETTE_PRESETS.find((p) => p.key === palette) || PALETTE_PRESETS[0];
+    const preset = PALETTE_PRESETS.find((p) => p.key === palette) || PALETTE_PRESETS.find((p) => p.key === "azul");
     const primaryColor =
       body.primaryColor && /^#[0-9a-fA-F]{6}$/.test(String(body.primaryColor))
         ? String(body.primaryColor)

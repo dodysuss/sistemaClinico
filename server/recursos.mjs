@@ -3,6 +3,7 @@
  * pelo link). O agendamento guarda a sala e o equipamento que usa: mudar o serviço não reescreve o passado.
  * Recurso "um por vez" só recebe um atendimento por horário, em qualquer caminho de agendamento.
  */
+import { PLANO_TIPOS } from "./servicos-no-plano.mjs";
 import express from "express";
 import { createActiveClinicMiddleware, createRequireAuth, hasAccess } from "./auth.mjs";
 import { makeId, safeJsonParse } from "./db.mjs";
@@ -66,6 +67,7 @@ export const extrasDoServico = (s) => ({
   roomId: s.room_id || null,
   equipmentId: s.equipment_id || null,
   hidePrice: Boolean(s.hide_price),
+  planTipo: s.plan_tipo || "",
 });
 /** Só para a gestão. */
 export const financeiroDoServico = (s) => ({ costCents: s.cost_cents || 0, commissionPct: s.commission_pct ?? null });
@@ -92,8 +94,10 @@ export function salvarExtras(db, clinicId, servico, body) {
     if (ids.some((id) => !daCasa.has(id))) throw falha(400, "Escolha profissionais desta clínica.", "INVALID_PROFESSIONAL");
     online = JSON.stringify(ids);
   }
-  db.prepare("UPDATE services SET color = ?, cost_cents = ?, commission_pct = ?, room_id = ?, equipment_id = ?, hide_price = ?, online_professionals_json = ? WHERE id = ?")
-    .run(cor, custo, comissao, novo.roomId, novo.equipmentId, body.hidePrice === undefined ? servico.hide_price : body.hidePrice ? 1 : 0, online, servico.id);
+  const planTipo = body.planTipo === undefined ? servico.plan_tipo || "" : String(body.planTipo || "");
+  if (!PLANO_TIPOS.has(planTipo)) throw falha(400, "Escolha o tipo no planejamento 3D.", "INVALID_PLAN_TYPE");
+  db.prepare("UPDATE services SET plan_tipo = ?, color = ?, cost_cents = ?, commission_pct = ?, room_id = ?, equipment_id = ?, hide_price = ?, online_professionals_json = ? WHERE id = ?")
+    .run(planTipo, cor, custo, comissao, novo.roomId, novo.equipmentId, body.hidePrice === undefined ? servico.hide_price : body.hidePrice ? 1 : 0, online, servico.id);
 
   if (body.materiais !== undefined) salvarMateriais(db, clinicId, servico.id, body.materiais);
 

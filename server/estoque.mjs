@@ -101,6 +101,8 @@ export function ensureEstoqueSchema(db) {
   `);
   // Preço de venda no balcão, por item (0 = não é vendido).
   ensureColumn(db, "stock_products", "sale_cents", "INTEGER NOT NULL DEFAULT 0");
+  // Preço de custo por unidade de uso (centavos, com fração) que a clínica informou no serviço.
+  ensureColumn(db, "service_materials", "cost_unit_cents", "REAL DEFAULT NULL");
   ensureColumn(db, "stock_products", "barcode", "TEXT NOT NULL DEFAULT ''");
   ensureComprasSchema(db);
   ensureColumn(db, "stock_moves", "sale_id", "TEXT DEFAULT NULL");
@@ -445,11 +447,11 @@ export function createEstoqueRouter(db) {
     res.json({ id: f.id, ...estado(req) });
   }));
 
+  // Lote e validade são opcionais, também nos injetáveis. Sem validade, o sistema não tem como avisar do vencimento.
   const lerLote = (p, b) => {
     const lote = limpo(b.lote, 60);
     const validade = String(b.validade || "");
     if (validade && !mesValido(validade)) throw falha(400, `${nomeProduto(p)}: confira o mês e o ano da validade.`, "INVALID_EXPIRY");
-    if (p.tipo && (!lote || !validade)) throw falha(400, `${nomeProduto(p)}: injetável precisa de lote e validade.`, "LOT_REQUIRED");
     return { lote, validade };
   };
   montarCompras(router, db, { rota, soGestao, produtoDe, fornecedorDe, estado, milli, lerLote, gravarMovimento, nomeProduto });

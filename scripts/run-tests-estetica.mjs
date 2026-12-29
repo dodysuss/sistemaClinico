@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 /** Testes da estética: modelos e anamneses, fotos, mapa de injetáveis, planos, vouchers e mensagens automáticas. Só dados fictícios. */
 import { createModelosRouter } from "../server/modelos.mjs";
+import { porExtenso } from "../server/recibos.mjs";
+import { custoDeEstoque } from "../server/repasses.mjs";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -156,7 +158,6 @@ try {
     const produtoId = (await dono("POST", "/estoque/produtos", cad)).json.id;
     assert.equal((await dono("POST", "/estoque/produtos", { ...cad, name: "TOXINA ESTOQUE" })).code, "PRODUCT_EXISTS");
     const ent = { produtoId, embalagens: 2, lote: "L1", validade: `${Number(hoje.slice(0, 4)) + 2}-05`, fornecedorId: f.id };
-    assert.equal((await dono("POST", "/estoque/entradas", { ...ent, lote: "" })).code, "LOT_REQUIRED");
     assert.equal((await dono("POST", "/estoque/entradas", { ...ent, embalagens: 0 })).code, "INVALID_QTY");
     assert.equal((await rec("POST", "/estoque/entradas", { ...ent, totalCents: 100 })).status, 403);
     const e1 = await dono("POST", "/estoque/entradas", { ...ent, totalCents: 150000, pagamento: { pago: false, vence: addDaysToDateStr(hoje, 10), method: "pix" } });
@@ -677,10 +678,10 @@ try {
     const toxina = await produto("Toxina Serviço", { tipo: "toxina", unit: "U" });
     await dono("POST", "/estoque/entradas", { produtoId: gaze, embalagens: 5 });
     const base = { name: "Serviço com material", category: "Facial", durationMin: 30, priceCents: 10000 };
-    assert.equal((await dono("POST", "/studio/services", { ...base, materiais: [{ produtoId: toxina, qty: 1 }] })).code, "INJECTABLE_MATERIAL");
+    assert.equal((await dono("POST", "/studio/services", { ...base, materiais: [{ produtoId: gaze, qty: 1, custoCents: -1 }] })).code, "INVALID_COST");
     assert.ok(!db.prepare("SELECT 1 FROM services WHERE name = ?").get(base.name), "erro no material não cria o serviço");
-    const srv = (await dono("POST", "/studio/services", { ...base, materiais: [{ produtoId: gaze, qty: 2 }, { produtoId: cera, qty: "1,5" }] })).json.service;
-    assert.deepEqual(srv.materiais, [{ produtoId: gaze, qty: 2 }, { produtoId: cera, qty: 1.5 }]);
+    const srv = (await dono("POST", "/studio/services", { ...base, materiais: [{ produtoId: gaze, qty: 2 }, { produtoId: cera, qty: "1,5" }, { produtoId: toxina, qty: 20, custoCents: 900 }] })).json.service;
+    assert.deepEqual(srv.materiais, [{ produtoId: gaze, qty: 2 }, { produtoId: cera, qty: 1.5 }, { produtoId: toxina, qty: 20, custoCents: 900 }]);
     assert.ok(!(await rec("GET", "/studio/services")).buf.toString().includes("materiais"));
     await dono("PATCH", `/studio/services/${srv.id}`, { featured: false });
     const saldo = async (id) => (await dono("GET", "/estoque")).json.produtos.find((p) => p.id === id).saldo;
@@ -693,6 +694,7 @@ try {
     const a = marcar();
     assert.equal((await med("POST", `/dia/${a}/finalizar`, { tipo: "liberar" })).status, 200);
     assert.deepEqual([await saldo(gaze), await saldo(cera)], [3, -1.5], "sem saldo fica negativo para contar");
+    assert.equal(await saldo(toxina), 0, "injetável entra no custo, mas a baixa é pelo mapa");
     assert.equal((await rec("PATCH", `/appointments/${a}`, { notes: "Só uma observação" })).status, 200);
     assert.equal((await rec("POST", `/appointments/${a}/status`, { status: "completed" })).status, 200);
     assert.equal(await saldo(gaze), 3, "não baixa duas vezes");
@@ -843,6 +845,16 @@ try {
     await rec("POST", `/appointments/${b}/status`, { status: "completed" });
     await pagar(b, "pix", 10000);
     assert.deepEqual(nums(await meu()), [10000, 0, 1500, 4250]);
+    // Entrada sem valor: vale o preço de custo informado no serviço, inclusive de material criado ali mesmo.
+    const luva = { novo: { nome: "Luva Criada no Serviço", unidade: "un" }, qty: 2, custoCents: 35.5 };
+    const s2 = (await dono("POST", "/studio/services", { name: "Usa luva", category: "Facial", durationMin: 30, priceCents: 10000, costCents: 571, materiais: [luva] })).json.service;
+    assert.deepEqual([s2.costCents, s2.materiais[0].custoCents], [571, 35.5]);
+    const np = (await dono("GET", "/estoque")).json.produtos.find((p) => p.id === s2.materiais[0].produtoId);
+    assert.deepEqual([np.name, np.unit, np.tipo, np.saldo], ["Luva Criada no Serviço", "un", "", 0]);
+    assert.equal((await dono("POST", "/studio/services", { name: "Repete luva", category: "Facial", durationMin: 30, materiais: [luva] })).code, "PRODUCT_EXISTS");
+    const c = atendimento(pid, { serviceId: s2.id, status: "in_progress" });
+    await rec("POST", `/appointments/${c}/status`, { status: "completed" });
+    assert.equal(custoDeEstoque(db, C).get(c), 71);
     await cfg(false, "nao");
   });
 
@@ -1285,7 +1297,6 @@ try {
     assert.equal((await rec("POST", "/estoque/compras", compra)).status, 403);
     assert.equal((await rec("GET", "/estoque/compras")).status, 403);
     assert.equal((await dono("POST", "/estoque/compras", { ...compra, itens: [] })).code, "NO_ITEMS");
-    assert.equal((await dono("POST", "/estoque/compras", { ...compra, itens: [{ produtoId: toxina, embalagens: 1, valorCents: 1 }] })).code, "LOT_REQUIRED");
     assert.equal((await dono("POST", "/estoque/compras", { ...compra, descontoCents: 0 })).code, "INSTALLMENTS_MISMATCH");
     assert.equal((await dono("POST", "/estoque/compras", { ...compra, emitidaEm: addDaysToDateStr(hoje, 1) })).code, "INVALID_DATE");
     const r = await dono("POST", "/estoque/compras", compra);
@@ -1850,6 +1861,227 @@ try {
     const depois = (await dono("GET", "/modelos?kind=anamnese&todos=1")).json.modelos;
     assert.deepEqual(depois.find((x) => x.id === facial.id).fields, facial.fields);
     assert.deepEqual(depois.find((x) => x.id === m.id).fields, m.fields);
+  });
+
+  await test("Orçamento da ficha: o que a tela envia soma os itens, e sem valor é recusado", async () => {
+    const pid = await paciente("Otto Orçamento", { cpf: "", phone: "11900470099" });
+    const criar = (items) => dono("POST", `/patients/${pid}/proposals`, { title: "Pacote facial", notes: "", items });
+    for (const chave of ["name", "title"]) {
+      const r = await criar([{ [chave]: "Sessão", qty: 2, unitCents: 30000 }]);
+      assert.equal(r.status, 201, JSON.stringify(r.json));
+      assert.equal(r.json.proposal.finalCents, 60000);
+      assert.deepEqual([r.json.proposal.installmentsLabel, r.json.proposal.guaranteeText], ["", ""], "sem condição marcada, nada é prometido");
+    }
+    const com = await dono("POST", `/patients/${pid}/proposals`, { title: "Pacote facial", items: [{ name: "Sessão", qty: 1, unitCents: 100 }], installmentsLabel: "Até 3x sem juros" });
+    assert.deepEqual([com.json.proposal.installmentsLabel, com.json.proposal.guaranteeText], ["Até 3x sem juros", ""]);
+    assert.equal((await criar([{ name: "Sessão", qty: 1, unitCents: 0 }])).code, "INVALID_AMOUNT");
+  });
+
+  await test("Termos LGPD pelo WhatsApp: uma resposta por termo, assinada, vira registro e respeita o não", async () => {
+    const pid = await paciente("Tina Termo", { cpf: "98765432100", phone: "11900460088" });
+    const todos = (await rec("GET", "/assinaturas/termos")).json.termos;
+    assert.equal(todos.length, 6);
+    const mandar = (termos) => rec("POST", "/assinaturas", { patientId: pid, days: 3, termos });
+    assert.equal((await mandar([])).code, "EMPTY_TERMS");
+    assert.equal((await mandar([{ category: "constructor" }])).code, "INVALID_CONSENT_CATEGORY");
+    assert.equal((await mandar([{ category: "ai_processing" }, { category: "ai_processing" }])).code, "INVALID_CONSENT_CATEGORY");
+    assert.equal((await mandar([{ category: "procedure" }])).code, "SCOPE_DETAIL_REQUIRED");
+    const env = await mandar([{ category: "privacy_notice" }, { category: "procedure", detalhe: "Limpeza de pele" }, { category: "communication_whatsapp" }]);
+    assert.equal(env.status, 201, JSON.stringify(env.json));
+    const id = env.json.assinatura.id;
+    const pub = async (token, acao, body, chave = "") => {
+      const r = await fetch(`${BASE}/api/public/assinar/${token}${acao}`, { method: "POST", headers: { "Content-Type": "application/json", "X-Assinatura-Chave": chave }, body: JSON.stringify(body) });
+      const json = await r.json();
+      return { status: r.status, json, code: json.code };
+    };
+    const token = env.json.link.split("/assinar/")[1];
+    const ent = (await pub(token, "/entrar", { cpf: "98765432100" })).json;
+    assert.deepEqual(ent.documento.termos.map((t) => [t.category, t.ciencia]), [["privacy_notice", true], ["procedure", false], ["communication_whatsapp", false]]);
+    assert.match(ent.documento.termos[1].texto, /Limpeza de pele/);
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(400, 7)]).toString("base64");
+    const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(1500, 7)]).toString("base64");
+    const ok = { nome: "Rui Responsável", cpf: "52998224725", relacao: "responsavel", assinatura: png, selfie: jpg, aceiteDocumento: true, aceiteSelfie: true };
+    const consentimentos = async () => (await dono("GET", `/patients/${pid}/consents`)).json;
+    assert.equal((await pub(token, "/assinar", { ...ok, respostas: { privacy_notice: "sim", procedure: "sim" } }, ent.chave)).code, "REQUIRED_FIELD", "nada é presumido");
+    assert.equal((await pub(token, "/assinar", { ...ok, respostas: { privacy_notice: "nao", procedure: "sim", communication_whatsapp: "nao" } }, ent.chave)).code, "REQUIRED_FIELD");
+    assert.equal((await consentimentos()).items.length, 0);
+    const r = await pub(token, "/assinar", { ...ok, respostas: { privacy_notice: "sim", procedure: "sim", communication_whatsapp: "nao", ai_processing: "sim" } }, ent.chave);
+    assert.equal(r.status, 201, JSON.stringify(r.json));
+    const { items, latestByCategory: atual } = await consentimentos();
+    assert.equal(items.length, 3, "só o que foi enviado");
+    assert.deepEqual([atual.privacy_notice.status, atual.procedure.status, atual.communication_whatsapp.status], ["granted", "granted", "declined"]);
+    assert.deepEqual([atual.procedure.scopeDetail, atual.procedure.evidenceChannel, atual.procedure.guardianName, atual.procedure.guardianDocument, atual.procedure.signatureId], ["Limpeza de pele", "whatsapp", "Rui Responsável", "52998224725", id]);
+    const desligado = () => db.prepare("SELECT auto_msgs_off_at AS v FROM patients WHERE id = ?").get(pid).v;
+    assert.ok(desligado(), "recusou WhatsApp: as mensagens automáticas param");
+    assert.equal((await rec("GET", `/patients/${pid}/consents`)).status, 403);
+    assert.equal((await rec("GET", `/assinaturas/${id}/documento`)).status, 403, "a recepção manda, mas não lê as respostas");
+    const comp = (await med("GET", `/assinaturas/${id}/comprovante`)).json;
+    assert.equal(comp.integro, true);
+    assert.match(comp.text, /COMUNICAÇÃO VIA WHATSAPP[\s\S]+Resposta: Não concordo/);
+    // Mudou de ideia: novo link, agora aceita. O registro antigo continua no histórico.
+    const t2 = (await mandar([{ category: "communication_whatsapp" }])).json.link.split("/assinar/")[1];
+    const e2 = (await pub(t2, "/entrar", { cpf: "98765432100" })).json;
+    assert.equal((await pub(t2, "/assinar", { ...ok, respostas: { communication_whatsapp: "sim" } }, e2.chave)).status, 201);
+    assert.equal(desligado(), null);
+    assert.equal((await consentimentos()).items.length, 4);
+    // Não quis assinar: nada é registrado.
+    const t3 = (await mandar([{ category: "ai_processing" }])).json.link.split("/assinar/")[1];
+    const e3 = (await pub(t3, "/entrar", { cpf: "98765432100" })).json;
+    assert.equal((await pub(t3, "/recusar", {}, e3.chave)).status, 200);
+    assert.equal((await consentimentos()).latestByCategory.ai_processing, undefined);
+    assert.equal((await dono("POST", `/patients/${pid}/consents`, { category: "communication_whatsapp", status: "revoked" })).status, 201);
+    assert.ok(desligado(), "revogado à mão também para");
+  });
+
+  await test("Recibo: PDF só de pagamento recebido, com valor por extenso, para recepção e gestão", async () => {
+    for (const [c, t] of [[1, "um centavo"], [100, "um real"], [10000, "cem reais"], [100000, "mil reais"], [120000, "mil e duzentos reais"], [123456, "mil duzentos e trinta e quatro reais e cinquenta e seis centavos"], [201500, "dois mil e quinze reais"], [100000000, "um milhão de reais"]]) assert.equal(porExtenso(c), t);
+    const pid = await paciente("Rute Recibo", { cpf: "", phone: "11900480011" });
+    const clinica = db.prepare("SELECT clinic_id AS c FROM patients WHERE id = ?").get(pid).c;
+    const ins = db.prepare("INSERT INTO transactions (id, clinic_id, patient_id, type, description, amount_cents, method, status, due_date, paid_at, created_at) VALUES (?, ?, ?, 'income', 'Limpeza de pele (Rute Recibo)', 22050, 'dinheiro', ?, '2026-12-20', ?, '2026-12-20T10:00:00.000Z')");
+    ins.run("tx_recibopago", clinica, pid, "paid", "2026-12-21T01:30:00.000Z");
+    ins.run("tx_recibopendente", clinica, pid, "pending", null);
+    const r = await rec("GET", "/recibos/tx_recibopago/pdf");
+    assert.equal(r.status, 200);
+    const pdf = r.buf.toString("latin1");
+    assert.ok(pdf.startsWith("%PDF-"));
+    for (const x of ["Rute Recibo", "Limpeza de pele", "duzentos e vinte reais", "Dinheiro", "20/12/2026"]) assert.ok(pdf.includes(x), x);
+    assert.ok(!pdf.includes("pele (Rute"), "o nome não se repete no serviço");
+    assert.equal((await rec("GET", "/recibos/tx_recibopendente/pdf")).code, "NOT_PAID");
+    assert.equal((await rec("GET", "/recibos/tx_naoexiste/pdf")).status, 404);
+    assert.equal((await med("GET", "/recibos/tx_recibopago/pdf")).status, 403);
+    const env = await rec("POST", "/recibos/tx_recibopago/whatsapp", {});
+    assert.equal(env.json.enviado, false);
+    assert.match(env.json.whatsappUrl, /^https:\/\/wa\.me\/5511900480011/);
+  });
+
+  await test("Planejamento 3D: salva na ficha, protege o rosto e avisa quando mudou em outra tela", async () => {
+    const pid = await paciente("Plano Tresde");
+    const marca = { id: "m1", tipo: "punto", producto: "toxina", cantidad: 4, zona: "frente", puntos: [0.1, 0.4, 0.5], normales: [0, 0, 1], espejo: true, extra: "x" };
+    const plano = { datos: { paciente: "Plano Tresde", profesional: "Dra. Teste", fecha: "2026-12-20", notas: "Rever em 15 dias" }, marcas: [marca], envases: { toxina: 50 } };
+    const { planejamento: a } = (await med("POST", "/planejamento3d", { patientId: pid, title: "Terço superior" })).json;
+    const s1 = await med("PUT", `/planejamento3d/${a.id}`, { version: a.version, plano });
+    assert.equal(s1.status, 200, JSON.stringify(s1.json));
+    assert.equal(s1.json.planejamento.marcas, 1);
+    const lido = (await med("GET", `/planejamento3d/${a.id}`)).json;
+    assert.equal(lido.plano.datos.notas, "Rever em 15 dias");
+    assert.ok(!("paciente" in lido.plano.datos) && !("extra" in lido.plano.marcas[0]), "só guarda o que a ferramenta usa");
+    assert.equal((await med("PUT", `/planejamento3d/${a.id}`, { version: a.version, plano })).code, "PLAN_CHANGED");
+    for (const ruim of [{ marcas: [{ ...marca, puntos: ["a", 1, 2] }] }, { marcas: [{ ...marca, cantidad: -1 }] }, { marcas: "x" }])
+      assert.equal((await med("PUT", `/planejamento3d/${a.id}`, { version: s1.json.planejamento.version, plano: ruim })).status, 400);
+    for (const [m, u] of [["GET", `/planejamento3d?patientId=${pid}`], ["GET", `/planejamento3d/${a.id}`], ["GET", `/planejamento3d/rosto/${pid}`], ["DELETE", `/planejamento3d/${a.id}`]]) assert.equal((await rec(m, u)).status, 403, `recepção ${m} ${u}`);
+
+    const cookie = (await fetch(`${BASE}/api/auth/demo-login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })).headers.get("set-cookie").split(";")[0];
+    const enviar = (corpo) => fetch(`${BASE}/api/admin/planejamento3d/rosto/${pid}`, { method: "PUT", headers: { Cookie: cookie, "X-Clinic-Id": C, "Content-Type": "application/octet-stream" }, body: corpo });
+    assert.equal((await enviar(Buffer.alloc(500, 1))).status, 400, "outro arquivo não entra");
+    const rosto = Buffer.concat([Buffer.from("BUS1"), Buffer.alloc(3_000_000, "ROSTO-CLARO")]);
+    assert.equal((await enviar(rosto)).status, 201);
+    assert.equal((await enviar(rosto)).status, 201);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM face_models WHERE patient_id = ?").get(pid).n, 1, "um rosto por paciente");
+    assert.ok((await med("GET", `/planejamento3d/rosto/${pid}`)).buf.equals(rosto));
+    const guardados = () => fs.readdirSync(dir, { recursive: true }).map((f) => path.join(dir, String(f))).filter((f) => f.includes("rostos3d") && fs.statSync(f).isFile());
+    assert.equal(guardados().length, 1);
+    assert.ok(!fs.readFileSync(guardados()[0]).includes("ROSTO-CLARO"), "criptografado no disco");
+    const ex = JSON.stringify((await dono("GET", `/patients/${pid}/export`)).json);
+    assert.ok(ex.includes("planejamentos_3d") && ex.includes("rosto_3d"));
+    assert.equal((await med("DELETE", `/planejamento3d/${a.id}`)).status, 200);
+    await dono("DELETE", `/patients/${pid}`);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM patients WHERE id = ?").get(pid).n, 0, "nunca atendido: apaga de vez");
+    assert.equal(guardados().length, 0, "o rosto sai do disco junto");
+  });
+
+  await test("Planejamento 3D → Injetáveis: cada ponto no lado e na região certos, produto e lote de uma vez, baixa no estoque", async () => {
+    const { ZONAS, paraModelo } = await import("../server/plano-para-injetaveis.mjs");
+    for (const [z, [, c]] of Object.entries(ZONAS)) {
+      const q = paraModelo(c);
+      assert.ok(q.every(Number.isFinite) && (c[0] ? q[0] > 0.015 : Math.abs(q[0]) < 0.01), `${z}: lado trocado (${q})`);
+    }
+    const pid = await paciente("Leva Tresde");
+    const m = (x) => ({ id: crypto.randomUUID().slice(0, 8), tipo: "punto", producto: "toxina", cantidad: 4, zona: "frente", puntos: [0.2, 0.62, 0.44], normales: [0, 0, 1], espejo: false, ...x });
+    const criar = async (marcas) => {
+      const p = (await med("POST", "/planejamento3d", { patientId: pid, title: "Rosto todo" })).json.planejamento;
+      assert.equal((await med("PUT", `/planejamento3d/${p.id}`, { version: 1, plano: { datos: { notas: "Rever" }, marcas, envases: {} } })).status, 200);
+      return p.id;
+    };
+    const plano = await criar([
+      m({ espejo: true }),
+      m({ zona: "maseteros", tipo: "zona", cantidad: 15, puntos: [], normales: [] }),
+      m({ zona: "labios", producto: "hialuronico", tipo: "linea", cantidad: 0.3, puntos: [-0.08, 0, 0.45, 0, 0, 0.48, 0.08, 0, 0.45], normales: [] }),
+      m({ producto: "laser", cantidad: null }),
+    ]);
+    assert.equal((await rec("POST", `/planejamento3d/${plano}/injetaveis`, {})).status, 403);
+    const l = await med("POST", `/planejamento3d/${plano}/injetaveis`, {});
+    assert.equal(l.status, 201, JSON.stringify(l.json));
+    assert.deepEqual([l.json.pontos, l.json.fora], [5, 1]);
+    const achar = async () => (await med("GET", `/injetaveis?patientId=${pid}`)).json.mapas.find((x) => x.id === l.json.mapaId);
+    const mapa = await achar();
+    assert.deepEqual(mapa.pontos.map((p) => [p.label, p.dose, p.unidade]), [
+      ["Testa · lado esquerdo", 4, "U"], ["Testa · lado direito", 4, "U"],
+      ["Masseter · lado esquerdo", 7.5, "U"], ["Masseter · lado direito", 7.5, "U"], ["Lábios", 0.3, "mL"],
+    ]);
+    assert.ok(mapa.pontos[0].x > 0 && mapa.pontos[1].x < 0);
+    assert.equal(mapa.notes, "Rever");
+    assert.equal((await med("POST", `/planejamento3d/${plano}/injetaveis`, {})).code, "PLAN_LINKED");
+    assert.equal((await med("POST", `/injetaveis/${mapa.id}/aplicar`, {})).code, "INCOMPLETE_POINT", "sem marca não aplica");
+    const lotes = db.prepare("SELECT l.id, p.tipo FROM stock_lots l JOIN stock_products p ON p.id = l.product_id WHERE l.clinic_id = ? AND p.name LIKE '%(exemplo)'").all(C);
+    const usado = (id) => db.prepare("SELECT COALESCE(SUM(qty_milli), 0) AS n FROM stock_moves WHERE lot_id = ?").get(id).n;
+    const tox = lotes.find((x) => x.tipo === "toxina").id;
+    const antes = usado(tox);
+    const pontos = mapa.pontos.map((p) => ({ ...p, loteId: lotes.find((x) => x.tipo === p.tipo).id }));
+    assert.equal((await med("PUT", `/injetaveis/${mapa.id}`, { title: mapa.title, notes: "", pontos })).status, 200);
+    const ap = await med("POST", `/injetaveis/${mapa.id}/aplicar`, { confirmarEstoque: true });
+    assert.equal(ap.status, 200, JSON.stringify(ap.json));
+    assert.equal(antes - usado(tox), 23000, "4 + 4 + 15 U");
+    assert.equal((await med("GET", `/planejamento3d?patientId=${pid}`)).json.planejamentos[0].mapa.status, "aplicado");
+    assert.equal((await med("POST", `/planejamento3d/${plano}/injetaveis`, { outro: true })).status, 201, "nova sessão do mesmo plano");
+    const soLaser = await criar([m({ producto: "laser", cantidad: null })]);
+    assert.equal((await med("POST", `/planejamento3d/${soLaser}/injetaveis`, {})).code, "EMPTY_MAP");
+  });
+
+  await test("Lote e validade são opcionais: entra, aplica e baixa sem eles", async () => {
+    const produtoId = (await dono("POST", "/estoque/produtos", { name: "Toxina Sem Lote", tipo: "toxina", unit: "U", packName: "frasco", packSize: 100 })).json.id;
+    const e = await dono("POST", "/estoque/entradas", { produtoId, embalagens: 1, lote: "", validade: "" });
+    assert.equal(e.status, 201, JSON.stringify(e.json));
+    assert.equal((await dono("POST", "/estoque/entradas", { produtoId, embalagens: 1, validade: "2027-13" })).code, "INVALID_EXPIRY", "se preencher, precisa estar certo");
+    const c = await dono("POST", "/estoque/compras", { fornecedorId: (await dono("POST", "/estoque/fornecedores", { name: "Forn Sem Lote" })).json.id, itens: [{ produtoId, embalagens: 1, valorCents: 1000 }], pagamento: null });
+    assert.equal(c.status, 201, JSON.stringify(c.json));
+    const l = e.json.produtos.find((p) => p.id === produtoId).lotes[0];
+    const pid = await paciente("Sem Lote Teste");
+    const ponto = { x: 0, y: 0.8, z: 0.08, label: "Testa", tipo: "toxina", produto: "Toxina X", dose: 4, unidade: "U" };
+    const m = (await med("POST", "/injetaveis", { patientId: pid, area: "facial", pontos: [ponto, { ...ponto, loteId: l.id }] })).json.mapa;
+    const ap = await med("POST", `/injetaveis/${m.id}/aplicar`, {});
+    assert.equal(ap.status, 200, JSON.stringify(ap.json));
+    assert.equal((await dono("GET", "/estoque")).json.produtos.find((p) => p.id === produtoId).lotes.find((x) => x.id === l.id).saldo, 96);
+  });
+
+  await test("Planejamento 3D: todos os serviços ativos são opção; o tipo vem do nome ou do cadastro", async () => {
+    const base = { category: "Facial", durationMin: 30, priceCents: 0 };
+    const novo = async (name, extra = {}) => { const r = await dono("POST", "/studio/services", { ...base, name, ...extra }); assert.ok(r.status < 300, JSON.stringify(r.json)); return db.prepare("SELECT id FROM services WHERE clinic_id = ? AND name = ?").get(C, name).id; };
+    const harmo = await novo("Harmonização Full Face Teste", { planTipo: "preenchedor" });
+    const botox = await novo("Botox Testa Teste");
+    const drena = await novo("Drenagem Teste");
+    assert.equal((await dono("PUT", `/studio/services/${drena}`, { planTipo: "xx" })).code, "INVALID_PLAN_TYPE");
+    const pid = await paciente("Servico Tresde");
+    const { id } = (await med("POST", "/planejamento3d", { patientId: pid, title: "S" })).json.planejamento;
+    const ver = async () => (await med("GET", `/planejamento3d/${id}`)).json;
+    const lista = (await ver()).servicos;
+    const ativos = db.prepare("SELECT id FROM services WHERE clinic_id = ? AND active = 1").all(C).map((s) => s.id);
+    assert.deepEqual(lista.map((s) => s.id).sort(), ativos.sort());
+    const b = (x) => lista.find((s) => s.id === x).base;
+    assert.deepEqual([b(harmo), b(botox), b(drena)], ["hialuronico", "toxina", null]);
+    const m = (producto, cantidad) => ({ id: producto.slice(-8), tipo: "punto", producto, cantidad, zona: "frente", puntos: [0.2, 0.62, 0.44], normales: [0, 0, 1], espejo: false });
+    const salvar = (version, marcas) => med("PUT", `/planejamento3d/${id}`, { version, plano: { datos: {}, marcas, envases: {} } });
+    assert.equal((await salvar(1, [m("srv_de_outra_clinica", 1)])).code, "INVALID_SERVICE");
+    const marcas = [m(harmo, 1), m(botox, 8), m(drena, null)];
+    assert.equal((await salvar(1, marcas)).status, 200);
+    // Renomear, desativar ou mudar o tipo depois não reescreve nem quebra o que já foi planejado.
+    db.prepare("UPDATE services SET name = 'Outro nome', active = 0, plan_tipo = 'nenhum' WHERE id = ?").run(botox);
+    assert.equal((await salvar(2, marcas)).status, 200);
+    const depois = (await ver()).servicos.find((s) => s.id === botox);
+    assert.deepEqual([depois.nome, depois.base, depois.ativo], ["Botox Testa Teste", "toxina", false]);
+    const l = (await med("POST", `/planejamento3d/${id}/injetaveis`, {})).json;
+    assert.deepEqual([l.pontos, l.fora], [2, 1]);
+    const mapa = (await med("GET", `/injetaveis?patientId=${pid}`)).json.mapas[0];
+    assert.deepEqual(mapa.pontos.map((p) => [p.previsto, p.tipo, p.dose, p.unidade]), [["Harmonização Full Face Teste", "preenchedor", 1, "mL"], ["Botox Testa Teste", "toxina", 8, "U"]]);
   });
 
   await test("LGPD: a exportação leva tudo e apagar limpa só quem nunca foi atendido", async () => {

@@ -73,6 +73,17 @@ Quer só dar uma olhada antes? Rode `npm run demo` no lugar de `npm start`, abra
 
 ## Atualizações
 
+- **29/12/2026 · Materiais e custo no cadastro do serviço.** Escolha o material do estoque ou cadastre na hora, com quantidade e **preço de custo** por unidade (já vem o da última compra). O sistema soma os materiais aos outros custos e mostra quanto sobra. Injetável entra no custo, e a baixa continua pelo mapa do paciente.
+- **29/12/2026 · Todos os serviços no planejamento 3D.** Cada serviço ativo da clínica aparece como opção de marcação, com busca. O campo **No planejamento 3D**, no cadastro do serviço, diz se ele é injetável e em qual unidade; vazio, o sistema descobre pelo nome. **Lote e validade** passaram a ser opcionais também nos injetáveis; sem validade, não há aviso de vencimento.
+- **29/12/2026 · Do planejamento 3D para Injetáveis.** O botão **Registrar aplicação** leva os pontos e as quantidades para o mapa de injetáveis. Lá, produto e lote são escolhidos uma vez para cada item, e registrar como aplicado dá baixa no estoque.
+- **29/12/2026 · Planejamento facial em 3D.** Nova aba na ficha: marque pontos, linhas e regiões no rosto em 3D, com produto e dose, e baixe o PDF para assinar. Dá para montar o rosto do próprio paciente com a câmera, fotos ou vídeo: as imagens não saem do aparelho, e só o rosto pronto fica guardado, criptografado, na ficha.
+- **29/12/2026 · Condições do orçamento.** Parcelas sem juros, desconto à vista e retorno incluso viraram caixas de seleção, com o número ajustável. Sem marcar, o orçamento não promete nada disso ao paciente.
+- **29/12/2026 · Recibo de pagamento.** Na ficha do paciente, em Financeiro, cada pagamento abre uma janela para baixar o recibo em PDF ou enviar pelo WhatsApp. O recibo usa os dados de Configurações > Empresa e não substitui a nota fiscal.
+- **29/12/2026 · Anexos: correção e envio pelo WhatsApp.** Escolher um arquivo em Anexos não fazia nada; agora ele entra. Cada anexo ganha o botão **Enviar**, que manda o próprio arquivo ao WhatsApp do paciente. Na conversa fica só o aviso do envio, porque a recepção lê as conversas e os anexos são da equipe clínica.
+- **29/12/2026 · Orçamento da ficha corrigido.** A aba Orçamentos recusava todo orçamento como se valesse R$ 0,00. Valores como 1.500,00 também passam a ser lidos certo.
+- **29/12/2026 · Termos da LGPD pelo WhatsApp.** Em Cadastro > Consentimentos & Preferências, **Enviar pelo WhatsApp** manda um ou mais termos num link só. O paciente responde a cada um, assina e tira a selfie, e a resposta entra no registro. Quem recusa mensagens pelo WhatsApp deixa de receber as automáticas. Os textos são modelos: peça a um advogado para revisar.
+- **29/12/2026 · Paletas do site corrigidas.** Esmeralda e Vinho agora mudam mesmo o site e as páginas do paciente (antes ficava azul).
+- **29/12/2026 · Cores da logo.** Painel, entrada, textos legais e modo escuro passam de azul para rosé, creme e grafite. O site ganha a paleta **Rosé** em Estúdio do Site > Paleta & Pix. Continuam em azul só onde a cor tem significado: classificação de risco, receita B, etiqueta Azul e mapa de injetáveis.
 - **29/12/2026 · Símbolo novo.** A meia-lua da logo da clínica entra no lugar do coração azul: menu, entrada, páginas do paciente, aba do navegador e ícone do celular.
 - **29/12/2026 · Nome novo.** O sistema agora se chama **Sistema de Atendimento em Estética** no painel, na entrada, no aplicativo do celular e nos textos legais. Os nomes técnicos (`PULSO_…`, `X-Pulso-…`) continuam iguais, para não quebrar instalações e integrações.
 - **29/12/2026 · Anamnese pelo celular.** Em Fichas > Paciente responde (ou em Contratos e termos), a anamnese vai por link no WhatsApp: o paciente confirma quem é, responde, assina e tira a selfie. As respostas entram na aba Fichas, com alertas, autor e comprovante. Perguntas marcadas como **Só a equipe responde** não vão no link. A recepção envia, mas não lê as respostas. O link só abre fora da clínica com `PULSO_PUBLIC_URL`.
@@ -330,6 +341,7 @@ Este sistema é baseado no **Pulso**, desenvolvido por [Matheus Mongarde](https:
 ### Créditos
 
 - Mascote feito com o [Open Bot Avatar](https://github.com/DominikScholz/open-bot-avatar) (MIT).
+- Planejamento facial 3D: adaptado de [Estética facial 3D](https://github.com/wolverine307mda/estetica-facial-3d), de Mario de Domingo (MIT). Modelos e licenças em [planejamento/CREDITOS.md](./planejamento/CREDITOS.md).
 - Modelo 3D do corpo: *Écorché*, licença [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) (veja `public/anatomia`).
 
 ## Bugs e PRs

@@ -1,0 +1,118 @@
+/* Las variables de diseño que usa el componente <app-estetica> (colores, cristal, radios, tiempos y tipografía).
+   Para meterlo en otra aplicación basta con definir estas mismas variables con los colores de esa aplicación:
+   la lista completa y qué hace cada una está en docs/04-integrar-en-tu-app.md. */
+
+:root {
+  /* el color de marca: tiñe la zona elegida, los botones activos y los acentos */
+  --brand: #b06f75;
+  --on-brand: #ffffff; /* lo escrito encima de él */
+  --acento: color-mix(in srgb, var(--brand) 60%, var(--texto));
+  --tono-titulo: #e3b9bc;
+
+  /* noche */
+  --fondo: #141011;
+  --tarjeta: #1c1718;
+  --tarjeta-2: #262021;
+  --texto: #f6efea;
+  --soft: #bdb0ae;
+  --warn: #ffc93c;
+
+  /* superficies: en esta demo, planas (sin desenfoque) */
+  --vidrio: var(--tarjeta);
+  --vidrio-fuerte: var(--tarjeta);
+  --vidrio-flota: var(--tarjeta-2);
+  --vidrio-borde: color-mix(in srgb, var(--texto) 8%, transparent);
+  --desenfoque-flota: none;
+  --brillo: none;
+  --sombra-interior: none;
+  --elev-2: none;
+  --elev-3: 0 14px 34px rgba(0, 0, 0, 0.34);
+  --sombra-flota: 0 8px 24px rgba(0, 0, 0, 0.28);
+
+  /* forma y movimiento */
+  --radio-m: 18px;
+  --radio-l: 24px;
+  --radio-xl: 30px;
+  --dur-1: 160ms;
+  --dur-2: 240ms;
+  --dur-3: 420ms;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.76, 0, 0.24, 1);
+  --tactil: 44px; /* lo menos que mide algo que se pulsa */
+  --seguro-arriba: env(safe-area-inset-top, 0px);
+
+  /* tipografía (las del sistema: nada que descargar) */
+  --font-text: 'Manrope Variable', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-code: ui-monospace, 'SF Mono', Consolas, monospace;
+  --step-small: clamp(0.8125rem, 0.79rem + 0.1vw, 0.875rem);
+  --step-title: 1.375rem;
+  --step-head: clamp(1.35rem, 1rem + 1.2vw, 2rem);
+
+  color-scheme: dark;
+}
+
+/* día */
+[data-mode='light'] {
+  --brand: #93575c;
+  --fondo: #f6efea;
+  --tarjeta: #ffffff;
+  --tarjeta-2: #f3ebe6;
+  --texto: #2a1f20;
+  --soft: #5c4f4f;
+  --warn: #9a6200;
+  --tono-titulo: #7d454a;
+  --acento: color-mix(in srgb, var(--brand) 45%, var(--texto));
+  --elev-3: 0 14px 34px rgba(20, 30, 40, 0.12);
+  --sombra-flota: 0 8px 24px rgba(11, 21, 28, 0.12);
+  color-scheme: light;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+html,
+body {
+  margin: 0;
+  background: var(--fondo);
+  color: var(--texto);
+  font-family: var(--font-text);
+  -webkit-text-size-adjust: 100%;
+}
+button,
+input,
+textarea {
+  font: inherit;
+}
+
+/* los iconos de trazo que usa el componente */
+.icon {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex: none;
+}
+
+/* el componente trae un enlace «volver» para cuando vive dentro de una sección; en la demo no hay a dónde volver */
+app-estetica .volver {
+  display: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    transition-duration: 1ms !important;
+  }
+}
+
+/* la demo no tiene la cabecera de una aplicación: el estudio 3D puede aprovechar más alto de pantalla */
+app-estetica {
+  --alto: clamp(560px, calc(100dvh - 150px), 1040px) !important;
+}

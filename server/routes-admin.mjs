@@ -1,3 +1,4 @@
+import { pararMensagens } from "./termos-lgpd.mjs";
 import nodeCrypto from "node:crypto";
 import { audit, origemDoPainel, verifyAuditChain } from "./security.mjs";
 import express from "express";
@@ -3034,6 +3035,7 @@ export function createAdminRouter(db, { aoApagarPaciente, sinaisDosPacientes } =
         conta("SELECT COUNT(*) AS n FROM patient_anamneses WHERE patient_id = ?") +
         conta("SELECT COUNT(*) AS n FROM patient_photos WHERE patient_id = ?") +
         conta("SELECT COUNT(*) AS n FROM injectable_maps WHERE patient_id = ?") +
+        conta("SELECT COUNT(*) AS n FROM face_plans WHERE patient_id = ?") +
         conta("SELECT COUNT(*) AS n FROM patient_plans WHERE patient_id = ?") +
         conta("SELECT COUNT(*) AS n FROM signature_requests WHERE patient_id = ? AND status = 'assinado'") +
         conta("SELECT COUNT(*) AS n FROM appointments WHERE patient_id = ? AND (status IN ('completed', 'in_progress', 'waiting') OR checked_in_at IS NOT NULL)") >
@@ -3312,6 +3314,7 @@ export function createAdminRouter(db, { aoApagarPaciente, sinaisDosPacientes } =
     recordedBy: row.recorded_by || "",
     recordedAt: row.recorded_at,
     revocationReason: row.revocation_reason || "",
+    signatureId: row.signature_id || "",
   });
 
   /**
@@ -3398,6 +3401,7 @@ export function createAdminRouter(db, { aoApagarPaciente, sinaisDosPacientes } =
       scopeDetail, guardianName, guardianDocument, evidenceChannel,
       recordedBy, recordedAt, revocationReason,
     );
+    if (category === "communication_whatsapp" && status !== "granted") pararMensagens(db, pat.id, recordedAt);
     audit(db, req, "patient.consent_recorded", {
       userId: req.user?.id,
       clinicId: clinic.id,
@@ -3445,6 +3449,8 @@ export function createAdminRouter(db, { aoApagarPaciente, sinaisDosPacientes } =
       anamneses: todos("SELECT * FROM patient_anamneses WHERE patient_id = ? AND clinic_id = ? ORDER BY created_at", patient.id, clinic.id),
       fotos: todos("SELECT * FROM patient_photos WHERE patient_id = ? AND clinic_id = ? ORDER BY taken_on", patient.id, clinic.id).map(({ sha256, ...resto }) => resto),
       injetaveis: todos("SELECT * FROM injectable_maps WHERE patient_id = ? AND clinic_id = ? ORDER BY created_at", patient.id, clinic.id),
+      planejamentos_3d: todos("SELECT * FROM face_plans WHERE patient_id = ? AND clinic_id = ? ORDER BY created_at", patient.id, clinic.id),
+      rosto_3d: todos("SELECT id, size_bytes, created_by, created_at FROM face_models WHERE patient_id = ? AND clinic_id = ? ORDER BY created_at", patient.id, clinic.id),
       planos: todos("SELECT * FROM patient_plans WHERE patient_id = ? AND clinic_id = ? ORDER BY created_at", patient.id, clinic.id),
       sessoes_de_planos: todos("SELECT u.* FROM plan_sessions u JOIN patient_plans v ON v.id = u.patient_plan_id WHERE v.patient_id = ? AND v.clinic_id = ?", patient.id, clinic.id),
       vouchers_usados: todos("SELECT u.created_at, u.amount_cents, u.undone_at, v.title FROM voucher_uses u JOIN vouchers v ON v.id = u.voucher_id WHERE u.patient_id = ? AND u.clinic_id = ?", patient.id, clinic.id),
@@ -4455,7 +4461,7 @@ export function createAdminRouter(db, { aoApagarPaciente, sinaisDosPacientes } =
       const rawItems = Array.isArray(body.items) ? body.items : [];
       const items = rawItems
         .map((it) => ({
-          name: String(it?.name || "").trim().slice(0, 160),
+          name: String(it?.name || it?.title || "").trim().slice(0, 160),
           description: String(it?.description || "").trim().slice(0, 300),
           qty: Math.max(1, Number(it?.qty || 1)),
           unit_cents: Math.max(0, Number(it?.unitCents ?? it?.unit_cents ?? 0)),
@@ -4536,8 +4542,9 @@ export function createAdminRouter(db, { aoApagarPaciente, sinaisDosPacientes } =
         discountCents,
         finalCents,
         depositCents,
-        String(body.installmentsLabel || "Ate 6x sem juros ou 10% a vista no Pix").trim().slice(0, 180),
-        String(body.guaranteeText || "Acompanhamento de retorno incluso por 90 dias.").trim().slice(0, 400),
+        // Condição que a clínica não escolheu não aparece para o paciente.
+        String(body.installmentsLabel || "").trim().slice(0, 180),
+        String(body.guaranteeText || "").trim().slice(0, 400),
         status,
         pixTxid,
         pixPayload,

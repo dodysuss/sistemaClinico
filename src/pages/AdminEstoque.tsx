@@ -43,8 +43,8 @@ const FormEntrada: React.FC<{ estado: EstoqueEstado; inicial: string; gestao: bo
     <Formulario titulo="Entrada de mercadoria" sub={gestao ? "Para um produto só. Nota com vários produtos ou parcelas: use a aba Compras." : "Cada entrada vira um lote com saldo próprio."} larga botao="Registrar entrada" onClose={onClose} enviar={enviar}>
       <Campo id="en-prod" label="Produto" largo><select id="en-prod" className="select" value={f.produtoId} onChange={(e) => set({ produtoId: e.target.value })}>{ativos.map((x) => <option key={x.id} value={x.id}>{nomeDe(x)}</option>)}</select></Campo>
       <Campo id="en-qtd" label={`Quantidade (${p?.packName || "embalagens"})`} dica={p && p.packSize !== 1 ? `São ${numeroBr(total)} ${p.unit} no total.` : undefined}><input id="en-qtd" className="input mono" inputMode="decimal" required value={f.embalagens} onChange={(e) => set({ embalagens: soNumero(e.target.value) })} /></Campo>
-      <Campo id="en-lote" label={p?.tipo ? "Lote" : "Lote (opcional)"}><input id="en-lote" className="input mono" maxLength={60} required={Boolean(p?.tipo)} value={f.lote} onChange={(e) => set({ lote: e.target.value })} /></Campo>
-      <Campo id="en-val" label={p?.tipo ? "Validade" : "Validade (opcional)"}><input id="en-val" type="month" className="input" placeholder="AAAA-MM" required={Boolean(p?.tipo)} value={f.validade} onChange={(e) => set({ validade: e.target.value })} /></Campo>
+      <Campo id="en-lote" label="Lote (opcional)"><input id="en-lote" className="input mono" maxLength={60} value={f.lote} onChange={(e) => set({ lote: e.target.value })} /></Campo>
+      <Campo id="en-val" label="Validade (opcional)"><input id="en-val" type="month" className="input" placeholder="AAAA-MM" value={f.validade} onChange={(e) => set({ validade: e.target.value })} /></Campo>
       <Campo id="en-forn" label="Fornecedor"><select id="en-forn" className="select" value={f.fornecedorId} onChange={(e) => set({ fornecedorId: e.target.value })}><option value="">Não informado</option>{estado.fornecedores.filter((x) => x.active).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Campo>
       {gestao && (
         <>

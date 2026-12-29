@@ -17,3 +17,6 @@ ROADMAP.json
 *.exe
 # Utilitário local de prints (enche o banco com dados de 3 meses)
 scripts/popular-3-meses.mjs
+
+# cache do Angular (planejamento/)
+planejamento/.angular/

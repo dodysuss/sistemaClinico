@@ -3272,7 +3272,7 @@ html.sem-transicao *::after {
   inset: 0;
   border: 0;
   padding: 0;
-  background-color: rgba(17, 19, 24, 0.45);
+  background-color: rgba(22, 20, 19, 0.45);
   cursor: pointer;
 }
 

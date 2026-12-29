@@ -321,7 +321,7 @@ export function isAllowedByAccess(req) {
   if (path === "/modelos/vendas") return m === "GET" && R;
   if (path === "/modelos" || /^\/modelos\/[^/]+\/preparar$/.test(path)) return R || clinical;
   // Anamnese, fotos e mapa de injetáveis são prontuário.
-  if (/^\/(anamneses|fotos|injetaveis)(\/|$)/.test(path)) return clinical;
+  if (/^\/(anamneses|fotos|injetaveis|planejamento3d)(\/|$)/.test(path)) return clinical;
   // Estoque: a equipe vê o saldo e dá saída; o roteador guarda entrada, cadastros e custos.
   if (path === "/estoque" || path === "/estoque/movimentos") return m === "GET" && (R || clinical);
   if (path === "/recursos") return m === "GET" && (R || clinical);
@@ -363,6 +363,8 @@ export function isAllowedByAccess(req) {
   if (path === "/contracts") return R && (m === "GET" || m === "POST");
   if (/^\/contracts\/[^/]+$/.test(path) && path !== "/contracts/payers") return R && (m === "GET" || m === "PUT" || m === "DELETE");
   if (/^\/contracts\/[^/]+\/(status|parcelas\/[^/]+\/(pix|recebido))$/.test(path)) return R && m === "POST";
+  // Recibo de pagamento do paciente: quem recebe também entrega o recibo.
+  if (/^\/recibos\/[^/]+\/(pdf|whatsapp)$/.test(path)) return R;
   if (path === "/finance/pix-charge") return R && m === "POST";
   // Caixa da recepção: o que entrou hoje, abertura, lançamentos e fechamento.
   if (/^\/caixa(\/|$)/.test(path)) return R;

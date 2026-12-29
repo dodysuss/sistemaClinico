@@ -1,0 +1,148 @@
+<dialog #dialogo class="captura" aria-labelledby="captura-titulo" (close)="alCerrar()">
+  <header>
+    <h3 id="captura-titulo">Rosto do paciente</h3>
+    <button type="button" class="cerrar" (click)="cerrar()" aria-label="Fechar">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+    </button>
+  </header>
+
+  @switch (paso()) {
+    @case ('inicio') {
+      <div class="cuerpo">
+        <p>
+          Sai uma cabeça em 3D com o rosto, o cabelo, as orelhas e o pescoço, e o planejamento e o PDF passam a aparecer sobre ela. O melhor é um <strong>vídeo girando a cabeça devagar</strong> de um lado para o outro; também servem várias fotos:
+          uma de frente e uma ou duas de cada lado.
+        </p>
+        <ul class="consejos">
+          <li>Luz suave e uniforme de frente, sem sombras fortes nem contraluz.</li>
+          <li>Olhos abertos, boca fechada e sem óculos. Se o cabelo cobre as orelhas, melhor colocá-lo atrás delas.</li>
+          <li>Quem gira é a cabeça, não a câmera: cerca de 60° para cada lado. No fim, queixo para cima, para mostrar a papada.</li>
+          <li>A cabeça inteira e o pescoço precisam aparecer. As fotos, todas com a mesma câmera e sem recortar.</li>
+          <li>Com a câmera, o oval fica <strong>verde</strong> quando o rosto está bem posicionado e só então tira fotos (avisa a cada uma); em <strong>vermelho</strong>, diz o que falta.</li>
+        </ul>
+        <fieldset class="peinado">
+          <legend>Cabelo</legend>
+          <div>
+            @for (p of peinados; track p.nombre) {
+              <label [class.puesto]="peinado() === p.id">
+                <input type="radio" name="peinado" [checked]="peinado() === p.id" (change)="peinado.set(p.id)" />
+                {{ p.nombre }}
+              </label>
+            }
+          </div>
+        </fieldset>
+        <label class="permiso">
+          <input type="checkbox" [checked]="permiso()" (change)="permiso.set($any($event.target).checked)" />
+          <span>O paciente autorizou o uso da imagem do rosto neste planejamento.</span>
+        </label>
+        <div class="acciones">
+          <button type="button" class="principal" [disabled]="!permiso()" (click)="camara()">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 8h3l2-3h6l2 3h3v11H4zM12 16.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z" />
+            </svg>
+            Usar a câmera
+          </button>
+          <label class="boton" [class.apagado]="!permiso()">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M5 20h14" /></svg>
+            Enviar fotos ou vídeo
+            <input type="file" accept="image/*,video/*" multiple [disabled]="!permiso()" (change)="archivos($event)" />
+          </label>
+        </div>
+        <label class="espejo">
+          <input type="checkbox" [checked]="espejo()" (change)="espejo.set($any($event.target).checked)" />
+          <span>As imagens são selfies espelhadas (as letras saem ao contrário)</span>
+        </label>
+        @if (entorno.fotos) {
+          <label class="espejo">
+            <input type="checkbox" [checked]="conFotos()" (change)="conFotos.set($any($event.target).checked)" aria-describedby="captura-fotos" />
+            <span>Guardar também as fotos com o rosto<small id="captura-fotos">{{ entorno.fotos }}</small></span>
+          </label>
+        }
+        <p class="privado">{{ entorno.privacidad }} Na primeira vez carrega cerca de 40 MB, do próprio sistema.</p>
+        @if (actual(); as a) {
+          <p class="ficha">
+            A cabeça atual: {{ a.fotos === 1 ? 'uma foto' : a.fotos + ' fotos' }}, feita em {{ fecha(a.fecha) }}. O contorno difere do das
+            fotos em {{ a.error.toFixed(1).replace('.', ',') }} mm, em média. {{ loAproximado(a) }}
+          </p>
+          @if (entorno.borrar) {
+            <button type="button" class="enlace quitar" (click)="quitarCara()">Apagar e voltar ao modelo genérico</button>
+          }
+        }
+      </div>
+    }
+    @case ('preparando') {
+      <div class="cuerpo centro" role="status"><span class="girando" aria-hidden="true"></span>{{ mensaje() }}</div>
+    }
+    @case ('camara') {
+      <div class="visor" [class.espejo]="frontal()" [class.bien]="color() === 'bien'" [class.mal]="color() === 'mal'" [class.quieto]="quieto()">
+        <video #video playsinline muted autoplay></video>
+        <canvas #capa></canvas>
+        <div class="ovalo" aria-hidden="true"></div>
+        @if (flecha(); as f) {
+          <svg [class]="'flecha ' + f" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
+        }
+        @for (x of [disparos()]; track x) {
+          @if (x) {
+            <div class="destello" aria-hidden="true"></div>
+          }
+        }
+        @if (aviso(); as a) {
+          <div class="aviso-foto" role="status">
+            <img [src]="a.foto" alt="" width="44" height="44" />
+            <span><strong>Foto {{ a.n }} de 10</strong>{{ a.texto }}</span>
+          </div>
+        }
+        <ol class="arco" aria-label="Ângulos capturados">
+          @for (c of arco(); track c.k) {
+            <li [class.lleno]="c.lleno"><span class="vh">{{ c.lleno ? 'capturado' : 'falta' }}</span></li>
+          }
+          <li class="arriba" [class.lleno]="arriba()">
+            <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 8l4-4 4 4" /></svg>
+            <span class="vh">queixo para cima: {{ arriba() ? 'capturado' : 'falta' }}</span>
+          </li>
+        </ol>
+      </div>
+      <p class="indicacion" [class.bien]="color() === 'bien'" [class.mal]="color() === 'mal'" role="status" aria-live="polite">{{ indicacion() }}</p>
+      <div class="acciones">
+        <button type="button" (click)="cambiarCamara()">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 8h3l2-3h6l2 3h3v11H4zM9 12l3-3 3 3M12 9v7" />
+          </svg>
+          Trocar de câmera
+        </button>
+        <button type="button" class="principal" [disabled]="!basta()" (click)="terminar()">Terminar ({{ cuantas() }}/10)</button>
+      </div>
+    }
+    @case ('analizando') {
+      <div class="cuerpo centro">
+        @if (miniaturas().length) {
+          <ul class="miniaturas" aria-label="Imagens escolhidas">
+            @for (m of miniaturas(); track $index) {
+              <li><img [src]="m" alt="" width="72" height="72" /></li>
+            }
+          </ul>
+        } @else {
+          <span class="girando" aria-hidden="true"></span>
+        }
+        <p role="status">{{ mensaje() }}</p>
+        <progress [value]="progreso()" max="1" aria-label="Andamento"></progress>
+        <small>{{ miniaturas().length ? porciento() + ' % · costuma levar cerca de um minuto' : porciento() + ' %' }}</small>
+        <button type="button" class="enlace" (click)="cerrar()">Cancelar</button>
+      </div>
+    }
+    @case ('error') {
+      <div class="cuerpo">
+        <p class="fallo" role="alert">{{ mensaje() }}</p>
+        <div class="acciones">
+          @if (permiso()) {
+            <label class="boton principal">
+              Gravar ou enviar um vídeo
+              <input type="file" accept="video/*,image/*" multiple (change)="archivos($event)" />
+            </label>
+          }
+          <button type="button" (click)="paso.set('inicio')">Voltar</button>
+        </div>
+      </div>
+    }
+  }
+</dialog>
