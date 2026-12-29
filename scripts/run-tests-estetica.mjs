@@ -1944,6 +1944,41 @@ try {
     assert.match(env.json.whatsappUrl, /^https:\/\/wa\.me\/5511900480011/);
   });
 
+  await test("Planejamento 3D: salva na ficha, protege o rosto e avisa quando mudou em outra tela", async () => {
+    const pid = await paciente("Plano Tresde");
+    const marca = { id: "m1", tipo: "punto", producto: "toxina", cantidad: 4, zona: "frente", puntos: [0.1, 0.4, 0.5], normales: [0, 0, 1], espejo: true, extra: "x" };
+    const plano = { datos: { paciente: "Plano Tresde", profesional: "Dra. Teste", fecha: "2026-12-20", notas: "Rever em 15 dias" }, marcas: [marca], envases: { toxina: 50 } };
+    const { planejamento: a } = (await med("POST", "/planejamento3d", { patientId: pid, title: "Terço superior" })).json;
+    const s1 = await med("PUT", `/planejamento3d/${a.id}`, { version: a.version, plano });
+    assert.equal(s1.status, 200, JSON.stringify(s1.json));
+    assert.equal(s1.json.planejamento.marcas, 1);
+    const lido = (await med("GET", `/planejamento3d/${a.id}`)).json;
+    assert.equal(lido.plano.datos.notas, "Rever em 15 dias");
+    assert.ok(!("paciente" in lido.plano.datos) && !("extra" in lido.plano.marcas[0]), "só guarda o que a ferramenta usa");
+    assert.equal((await med("PUT", `/planejamento3d/${a.id}`, { version: a.version, plano })).code, "PLAN_CHANGED");
+    for (const ruim of [{ marcas: [{ ...marca, puntos: ["a", 1, 2] }] }, { marcas: [{ ...marca, cantidad: -1 }] }, { marcas: "x" }])
+      assert.equal((await med("PUT", `/planejamento3d/${a.id}`, { version: s1.json.planejamento.version, plano: ruim })).status, 400);
+    for (const [m, u] of [["GET", `/planejamento3d?patientId=${pid}`], ["GET", `/planejamento3d/${a.id}`], ["GET", `/planejamento3d/rosto/${pid}`], ["DELETE", `/planejamento3d/${a.id}`]]) assert.equal((await rec(m, u)).status, 403, `recepção ${m} ${u}`);
+
+    const cookie = (await fetch(`${BASE}/api/auth/demo-login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })).headers.get("set-cookie").split(";")[0];
+    const enviar = (corpo) => fetch(`${BASE}/api/admin/planejamento3d/rosto/${pid}`, { method: "PUT", headers: { Cookie: cookie, "X-Clinic-Id": C, "Content-Type": "application/octet-stream" }, body: corpo });
+    assert.equal((await enviar(Buffer.alloc(500, 1))).status, 400, "outro arquivo não entra");
+    const rosto = Buffer.concat([Buffer.from("BUS1"), Buffer.alloc(3_000_000, "ROSTO-CLARO")]);
+    assert.equal((await enviar(rosto)).status, 201);
+    assert.equal((await enviar(rosto)).status, 201);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM face_models WHERE patient_id = ?").get(pid).n, 1, "um rosto por paciente");
+    assert.ok((await med("GET", `/planejamento3d/rosto/${pid}`)).buf.equals(rosto));
+    const guardados = () => fs.readdirSync(dir, { recursive: true }).map((f) => path.join(dir, String(f))).filter((f) => f.includes("rostos3d") && fs.statSync(f).isFile());
+    assert.equal(guardados().length, 1);
+    assert.ok(!fs.readFileSync(guardados()[0]).includes("ROSTO-CLARO"), "criptografado no disco");
+    const ex = JSON.stringify((await dono("GET", `/patients/${pid}/export`)).json);
+    assert.ok(ex.includes("planejamentos_3d") && ex.includes("rosto_3d"));
+    assert.equal((await med("DELETE", `/planejamento3d/${a.id}`)).status, 200);
+    await dono("DELETE", `/patients/${pid}`);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM patients WHERE id = ?").get(pid).n, 0, "nunca atendido: apaga de vez");
+    assert.equal(guardados().length, 0, "o rosto sai do disco junto");
+  });
+
   await test("LGPD: a exportação leva tudo e apagar limpa só quem nunca foi atendido", async () => {
     const pid = db.prepare("SELECT id FROM patients WHERE name = 'Paula Plano'").get().id;
     const ex = (await dono("GET", `/patients/${pid}/export`)).json;

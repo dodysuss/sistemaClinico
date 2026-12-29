@@ -2466,9 +2466,10 @@ try {
       assert.equal(soltos(), 0);
       assert.equal((await httpJson(`/api/admin/patients/${pid}`, { method: "DELETE", headers: H })).json.archived, true);
 
-      // Câmera liberada só na página de assinar.
+      // Câmera só na página de assinar e no painel (rosto em 3D do planejamento); as outras páginas públicas ficam sem.
       assert.match((await fetch(`${BASE}/assinar/abc`)).headers.get("permissions-policy"), /camera=\(self\)/);
-      assert.match((await fetch(`${BASE}/admin`)).headers.get("permissions-policy"), /camera=\(\)/);
+      assert.match((await fetch(`${BASE}/admin`)).headers.get("permissions-policy"), /camera=\(self\)/);
+      for (const u of ["/", "/p/abc", "/agendar", "/administra"]) assert.match((await fetch(`${BASE}${u}`)).headers.get("permissions-policy"), /camera=\(\)/, u);
 
       // WhatsApp fora do ar: o documento fica pronto e o link volta para mandar à mão.
       gw.close();

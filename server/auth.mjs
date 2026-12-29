@@ -321,7 +321,7 @@ export function isAllowedByAccess(req) {
   if (path === "/modelos/vendas") return m === "GET" && R;
   if (path === "/modelos" || /^\/modelos\/[^/]+\/preparar$/.test(path)) return R || clinical;
   // Anamnese, fotos e mapa de injetáveis são prontuário.
-  if (/^\/(anamneses|fotos|injetaveis)(\/|$)/.test(path)) return clinical;
+  if (/^\/(anamneses|fotos|injetaveis|planejamento3d)(\/|$)/.test(path)) return clinical;
   // Estoque: a equipe vê o saldo e dá saída; o roteador guarda entrada, cadastros e custos.
   if (path === "/estoque" || path === "/estoque/movimentos") return m === "GET" && (R || clinical);
   if (path === "/recursos") return m === "GET" && (R || clinical);

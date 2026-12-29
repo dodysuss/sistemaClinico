@@ -164,3 +164,18 @@
 .orc-cond input[type="checkbox"] { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--acao); }
 .orc-cond label { cursor: pointer; }
 .orc-cond .input { flex: none; width: 76px; }
+
+/* ---------- Planejamento 3D em tela cheia ---------- */
+.p3d { position: fixed; inset: 0; z-index: 1200; display: flex; flex-direction: column; background: var(--fundo); }
+.p3d-topo { display: flex; align-items: center; gap: 12px; padding: max(8px, env(safe-area-inset-top)) 14px 8px; border-bottom: 1px solid var(--linha); background: var(--superficie); }
+.p3d-topo .input { flex: 0 1 320px; min-width: 0; }
+.p3d-paciente { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 650; color: var(--tinta-1); }
+.p3d-estado { flex: none; font-size: 13px; color: var(--tinta-2); }
+.p3d-estado.is-err { color: var(--erro); }
+.p3d-erro { margin: 8px 14px; }
+.p3d iframe { flex: 1; width: 100%; border: 0; background: var(--fundo); }
+@media (max-width: 640px) { .p3d-paciente { display: none; } .p3d-topo .input { flex: 1; } }
+
+/* A lista de pacientes não pode alargar a tela do celular. */
+.wa-page.pc-page { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 640px) { .pc-table th, .pc-table td { padding-left: 10px; padding-right: 10px; } .pc-table td .btn-sm { padding-inline: 10px; } }

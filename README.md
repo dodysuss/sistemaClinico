@@ -73,6 +73,7 @@ Quer só dar uma olhada antes? Rode `npm run demo` no lugar de `npm start`, abra
 
 ## Atualizações
 
+- **29/12/2026 · Planejamento facial em 3D.** Nova aba na ficha: marque pontos, linhas e regiões no rosto em 3D, com produto e dose, e baixe o PDF para assinar. Dá para montar o rosto do próprio paciente com a câmera, fotos ou vídeo: as imagens não saem do aparelho, e só o rosto pronto fica guardado, criptografado, na ficha.
 - **29/12/2026 · Condições do orçamento.** Parcelas sem juros, desconto à vista e retorno incluso viraram caixas de seleção, com o número ajustável. Sem marcar, o orçamento não promete nada disso ao paciente.
 - **29/12/2026 · Recibo de pagamento.** Na ficha do paciente, em Financeiro, cada pagamento abre uma janela para baixar o recibo em PDF ou enviar pelo WhatsApp. O recibo usa os dados de Configurações > Empresa e não substitui a nota fiscal.
 - **29/12/2026 · Anexos: correção e envio pelo WhatsApp.** Escolher um arquivo em Anexos não fazia nada; agora ele entra. Cada anexo ganha o botão **Enviar**, que manda o próprio arquivo ao WhatsApp do paciente. Na conversa fica só o aviso do envio, porque a recepção lê as conversas e os anexos são da equipe clínica.
@@ -337,6 +338,7 @@ Este sistema é baseado no **Pulso**, desenvolvido por [Matheus Mongarde](https:
 ### Créditos
 
 - Mascote feito com o [Open Bot Avatar](https://github.com/DominikScholz/open-bot-avatar) (MIT).
+- Planejamento facial 3D: adaptado de [Estética facial 3D](https://github.com/wolverine307mda/estetica-facial-3d), de Mario de Domingo (MIT). Modelos e licenças em [planejamento/CREDITOS.md](./planejamento/CREDITOS.md).
 - Modelo 3D do corpo: *Écorché*, licença [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) (veja `public/anatomia`).
 
 ## Bugs e PRs

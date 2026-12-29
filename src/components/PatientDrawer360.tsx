@@ -21,6 +21,7 @@ import {
   Save,
   ShieldAlert,
   Stethoscope,
+  ScanFace,
   Syringe,
   Trash2,
   UserRound,
@@ -51,6 +52,7 @@ import { checkPrescriptionCds, type PrescriptionType, type RxDraftItem } from ".
 import { FichasPanel } from "./ficha/FichasPanel";
 import { FotosPanel } from "./ficha/FotosPanel";
 import { InjetaveisPanel } from "./ficha/InjetaveisPanel";
+import { Planejamento3dPanel } from "./ficha/Planejamento3dPanel";
 import { PlanosPanel } from "./ficha/PlanosPanel";
 import { PagamentoJanela, type PagamentoDaFicha } from "./PagamentoJanela";
 import { nomeDaForma } from "../lib/pagamento";
@@ -193,6 +195,7 @@ type DrawerTab =
   | "prontuario"
   | "fotos"
   | "injetaveis"
+  | "planejamento"
   | "planos"
   | "propostas"
   | "financeiro"
@@ -744,6 +747,7 @@ export const PatientDrawer360: React.FC<{
       clinical && { id: "anamnese", label: "Fichas", Icon: ClipboardList },
       clinical && { id: "prontuario", label: `Prontuário${n(data?.notes)}`, Icon: Stethoscope },
       clinical && { id: "fotos", label: "Antes e depois", Icon: Camera },
+      clinical && { id: "planejamento", label: "Planejamento 3D", Icon: ScanFace },
       clinical && { id: "injetaveis", label: "Injetáveis", Icon: Syringe },
       { id: "planos", label: "Planos", Icon: Layers },
       canPlans && { id: "propostas", label: `Orçamentos${n(data?.proposals)}`, Icon: FileText },
@@ -1004,6 +1008,7 @@ export const PatientDrawer360: React.FC<{
 
                 {tab === "anamnese" && patient && clinical && <FichasPanel patientId={patient.id} appointmentId={atendimento?.appointmentId} onEnviar={() => { setEnviarFicha(true); setTab("assinaturas"); }} />}
                 {tab === "fotos" && patient && clinical && <FotosPanel patientId={patient.id} appointmentId={atendimento?.appointmentId} />}
+                {tab === "planejamento" && patient && clinical && <Planejamento3dPanel patientId={patient.id} patientName={patient.name} />}
                 {tab === "injetaveis" && patient && clinical && <InjetaveisPanel patientId={patient.id} appointmentId={atendimento?.appointmentId} />}
                 {tab === "planos" && patient && (
                   <PlanosPanel

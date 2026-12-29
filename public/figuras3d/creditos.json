@@ -1,0 +1,34 @@
+[
+  {
+    "archivo": "cabeza-v1.bin (glTF binario)",
+    "titulo": "Female Head Sculpt",
+    "autor": "Aconear",
+    "licencia": "CC BY 4.0",
+    "pagina": "https://sketchfab.com/3d-models/female-head-sculpt-ae24c33594a046519014fdc78758a8ec",
+    "nota": "glTF original de Sketchfab (45 mallas sin soldar, 1,36 millones de triángulos). Cambios: fuera la esfera y los dos planos extra de la escena (globos y pestañas sueltos); las 45 mallas unidas y soldadas en una sola; transformaciones horneadas y reorientada (Y arriba, la cara hacia +Z, el plano de simetría en X = 0, 2 unidades de alto y el origen en el centro de la caja); hecha simétrica (se corta por el plano medio, se simplifica la mitad sin tocar el corte y se refleja); simplificada a 125.000 triángulos con meshoptimizer y normales suaves recalculadas; material blanco liso. Sin compresión y con extensión .bin porque hay servidores que no entregan .glb."
+  },
+  {
+    "archivo": "busto-v1.bin",
+    "titulo": "GNM Head 3.0",
+    "autor": "Google",
+    "licencia": "Apache 2.0",
+    "pagina": "https://huggingface.co/google/gnm-v3",
+    "nota": "La cabeza de la que parte la del paciente. Cambios: solo la piel (sin dientes, lengua ni globos de los ojos); 100 modos de identidad y los gestos de ojos y boca, pasados a enteros; colocada en el marco de «Female Head Sculpt» y con el punto de aquella que corresponde a cada vértice; los 468 puntos de MediaPipe situados con la tabla head_dense_468.txt, de pundirmr. Se rehace con herramientas/hacer-busto.ts."
+  },
+  {
+    "archivo": "modelos/face_landmarker.bin e modelos/selfie_multiclass.bin",
+    "titulo": "MediaPipe Face Landmarker y Selfie Multiclass (256×256)",
+    "autor": "Google",
+    "licencia": "Apache 2.0",
+    "pagina": "https://ai.google.dev/edge/mediapipe/solutions/guide",
+    "nota": "Os pontos do rosto e o que é cabelo, pele, roupa ou fundo. São servidos pelo próprio sistema, sem mudanças (só o nome do arquivo)."
+  },
+  {
+    "archivo": "planejamento/",
+    "titulo": "Estética facial 3D",
+    "autor": "Mario de Domingo",
+    "licencia": "MIT",
+    "pagina": "https://github.com/wolverine307mda/estetica-facial-3d",
+    "nota": "A ferramenta. Mudanças: traduzida para o português do Brasil, ligada à ficha do paciente, cores do sistema, sem a cabeça de exemplo."
+  }
+]

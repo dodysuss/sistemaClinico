@@ -3035,6 +3035,7 @@ export function createAdminRouter(db, { aoApagarPaciente, sinaisDosPacientes } =
         conta("SELECT COUNT(*) AS n FROM patient_anamneses WHERE patient_id = ?") +
         conta("SELECT COUNT(*) AS n FROM patient_photos WHERE patient_id = ?") +
         conta("SELECT COUNT(*) AS n FROM injectable_maps WHERE patient_id = ?") +
+        conta("SELECT COUNT(*) AS n FROM face_plans WHERE patient_id = ?") +
         conta("SELECT COUNT(*) AS n FROM patient_plans WHERE patient_id = ?") +
         conta("SELECT COUNT(*) AS n FROM signature_requests WHERE patient_id = ? AND status = 'assinado'") +
         conta("SELECT COUNT(*) AS n FROM appointments WHERE patient_id = ? AND (status IN ('completed', 'in_progress', 'waiting') OR checked_in_at IS NOT NULL)") >
@@ -3448,6 +3449,8 @@ export function createAdminRouter(db, { aoApagarPaciente, sinaisDosPacientes } =
       anamneses: todos("SELECT * FROM patient_anamneses WHERE patient_id = ? AND clinic_id = ? ORDER BY created_at", patient.id, clinic.id),
       fotos: todos("SELECT * FROM patient_photos WHERE patient_id = ? AND clinic_id = ? ORDER BY taken_on", patient.id, clinic.id).map(({ sha256, ...resto }) => resto),
       injetaveis: todos("SELECT * FROM injectable_maps WHERE patient_id = ? AND clinic_id = ? ORDER BY created_at", patient.id, clinic.id),
+      planejamentos_3d: todos("SELECT * FROM face_plans WHERE patient_id = ? AND clinic_id = ? ORDER BY created_at", patient.id, clinic.id),
+      rosto_3d: todos("SELECT id, size_bytes, created_by, created_at FROM face_models WHERE patient_id = ? AND clinic_id = ? ORDER BY created_at", patient.id, clinic.id),
       planos: todos("SELECT * FROM patient_plans WHERE patient_id = ? AND clinic_id = ? ORDER BY created_at", patient.id, clinic.id),
       sessoes_de_planos: todos("SELECT u.* FROM plan_sessions u JOIN patient_plans v ON v.id = u.patient_plan_id WHERE v.patient_id = ? AND v.clinic_id = ?", patient.id, clinic.id),
       vouchers_usados: todos("SELECT u.created_at, u.amount_cents, u.undone_at, v.title FROM voucher_uses u JOIN vouchers v ON v.id = u.voucher_id WHERE u.patient_id = ? AND u.clinic_id = ?", patient.id, clinic.id),

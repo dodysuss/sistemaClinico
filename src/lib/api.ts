@@ -1089,6 +1089,17 @@ async function baixarArquivo(path: string, headers: Record<string, string>): Pro
 }
 
 
+export interface Planejamento3d {
+  id: string;
+  title: string;
+  marcas: number;
+  version: number;
+  createdBy: string;
+  createdAt: string;
+  updatedBy: string;
+  updatedAt: string;
+}
+
 /* ================= WHATSAPP (CONVERSAS + CONEXOES) ================= */
 
 export type WaProviderId = "baileys" | "meta" | "evolution" | "zapi" | "uazapi" | "waha";
@@ -2903,6 +2914,25 @@ export const api = {
       return baixarArquivo(`/api/admin/fotos/${encodeURIComponent(id)}/arquivo`, clinicId ? { "X-Clinic-Id": clinicId } : {});
     },
     remover: (id: string, motivo: string) => request<{ ok: boolean }>(`/api/admin/fotos/${encodeURIComponent(id)}/remover`, { method: "POST", body: { motivo } }),
+  },
+
+  /* ---------- PLANEJAMENTO FACIAL 3D ---------- */
+  planejamento3d: {
+    listar: (patientId: string) => request<{ planejamentos: Planejamento3d[]; rostoEm: string | null }>("/api/admin/planejamento3d", { query: { patientId } }),
+    criar: (patientId: string, title: string) => request<{ planejamento: Planejamento3d }>("/api/admin/planejamento3d", { method: "POST", body: { patientId, title } }),
+    abrir: (id: string) => request<{ planejamento: Planejamento3d; plano: unknown; profissional: string }>(`/api/admin/planejamento3d/${encodeURIComponent(id)}`),
+    salvar: (id: string, body: { version: number; title?: string; plano?: unknown }) => request<{ planejamento: Planejamento3d }>(`/api/admin/planejamento3d/${encodeURIComponent(id)}`, { method: "PUT", body }),
+    apagar: (id: string) => request<{ ok: boolean }>(`/api/admin/planejamento3d/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    lerRosto: (patientId: string) => {
+      const clinicId = getStoredClinicId();
+      return baixarArquivo(`/api/admin/planejamento3d/rosto/${encodeURIComponent(patientId)}`, clinicId ? { "X-Clinic-Id": clinicId } : {});
+    },
+    salvarRosto: async (patientId: string, bytes: Uint8Array) => {
+      const clinicId = getStoredClinicId();
+      const r = await fetch(`/api/admin/planejamento3d/rosto/${encodeURIComponent(patientId)}`, { method: "PUT", credentials: "same-origin", headers: { "Content-Type": "application/octet-stream", ...(clinicId ? { "X-Clinic-Id": clinicId } : {}) }, body: bytes as BodyInit });
+      if (!r.ok) throw new ApiError(((await r.json().catch(() => null)) as { error?: string } | null)?.error || "Não foi possível guardar o rosto.", r.status, `HTTP_${r.status}`);
+    },
+    apagarRosto: (patientId: string) => request<{ ok: boolean }>(`/api/admin/planejamento3d/rosto/${encodeURIComponent(patientId)}`, { method: "DELETE" }),
   },
 
   /* ---------- MAPA DE INJETÁVEIS ---------- */

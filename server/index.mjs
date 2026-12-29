@@ -20,6 +20,7 @@ import { createClientesRouter, sinaisDosPacientes } from "./clientes.mjs";
 import { createEstoqueRouter } from "./estoque.mjs";
 import { createRecursosRouter } from "./recursos.mjs";
 import { createInjetaveisRouter } from "./injetaveis.mjs";
+import { createPlanejamento3d } from "./planejamento3d.mjs";
 import { createModelosRouter } from "./modelos.mjs";
 import { createCaixaRouter } from "./caixa.mjs";
 import { createContasRouter } from "./contas.mjs";
@@ -80,6 +81,7 @@ export function createApp({
   // Mesma raiz dos exames: entra no mesmo backup e no mesmo volume.
   const assinaturas = createAssinaturas(db, { dir: path.join(examesDir, "assinaturas"), wa, team });
   const fotos = createFotos(db, { dir: path.join(examesDir, "fotos") });
+  const planejamento3d = createPlanejamento3d(db, { dir: path.join(examesDir, "rostos3d") });
   const automacoes = createAutomacoes(db, { wa, log: silent ? {} : console, ...(automacoesPausaMs === undefined ? {} : { pausaMs: automacoesPausaMs }) });
 
   const app = express();
@@ -149,6 +151,7 @@ export function createApp({
   app.use("/api/admin/estoque", createEstoqueRouter(db));
   app.use("/api/admin/recursos", createRecursosRouter(db));
   app.use("/api/admin/injetaveis", createInjetaveisRouter(db));
+  app.use("/api/admin/planejamento3d", planejamento3d.router);
   app.use("/api/admin/configuracoes", createConfiguracoesRouter(db));
   app.use("/api/admin/automacoes", automacoes.router);
   app.use("/api/admin/primeiro-acesso", createPrimeiroAcessoRouter(db));
@@ -158,6 +161,7 @@ export function createApp({
       aoApagarPaciente(clinicId, patientId) {
         assinaturas.apagarDoPaciente(clinicId, patientId);
         fotos.apagarDoPaciente(clinicId, patientId);
+        planejamento3d.apagarDoPaciente(clinicId, patientId);
       },
     }));
   app.use("/api/admin", createGrowthAdminRouter(db));
@@ -206,6 +210,8 @@ export function createApp({
       express.static(DIST_DIR, {
         maxAge: "1h",
         index: false,
+        // Página guardada de uma versão antiga pediria arquivos que a atualização já trocou.
+        setHeaders: (res, arquivo) => arquivo.endsWith(".html") && res.setHeader("Cache-Control", "no-cache"),
       }),
     );
     const indexHtml = path.join(DIST_DIR, "index.html");

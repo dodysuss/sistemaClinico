@@ -1,0 +1,1161 @@
+/* Estética facial: tres columnas (zonas · cabeza · información) en escritorio; en el móvil, la cabeza arriba y lo demás debajo.
+   Con la clase «aparte» llena la ventana y los modos bajan a una barra en el móvil. */
+:host {
+  display: flex;
+  flex-direction: column;
+  gap: var(--hueco, 14px);
+  --alto: clamp(560px, calc(100dvh - 190px), 1040px);
+  --fondo-escena: #1b1c1f;
+  --mando: #303238; /* los botones que van sobre el escenario */
+}
+:host-context([data-mode='light']) {
+  --fondo-escena: #dcdad4;
+  --mando: #fff;
+}
+.vh {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+button {
+  font: inherit;
+  color: inherit;
+}
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+.icon {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+h3,
+h4,
+p,
+dl,
+dd,
+ul,
+ol {
+  margin: 0;
+}
+ul,
+ol {
+  padding: 0;
+  list-style: none;
+}
+
+/* —— el color de cada tipo de tratamiento: solo un punto, que el texto va siempre en el color normal —— */
+[data-tipo] {
+  --c: var(--soft);
+}
+[data-tipo='neuromodulador'] {
+  --c: #7fa8ff;
+}
+[data-tipo='relleno'] {
+  --c: #f08fb6;
+}
+[data-tipo='bioestimulador'] {
+  --c: #b592ff;
+}
+[data-tipo='laser'] {
+  --c: #ff8a5c;
+}
+[data-tipo='aparatologia'] {
+  --c: #3fc7b0;
+}
+[data-tipo='peeling'] {
+  --c: #e9b949;
+}
+[data-tipo='hilos'] {
+  --c: #9aa9b8;
+}
+[data-tipo='mesoterapia'] {
+  --c: #6cc97a;
+}
+[data-tipo='cirugia'] {
+  --c: #ff5f6d;
+}
+[data-tipo='cuidado'] {
+  --c: #c9b38f;
+}
+.punto,
+.trat__tipo i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--c);
+}
+.tecnico .punto {
+  margin-right: 7px;
+}
+
+/* —— cabecera —— */
+.cab {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.cab__titulo {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font: 500 var(--step-head) / 1.05 var(--font-text);
+  letter-spacing: -0.03em;
+  color: var(--tono-titulo);
+}
+.cab__acciones {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.volver,
+.icono {
+  display: inline-grid;
+  place-items: center;
+  width: var(--tactil);
+  height: var(--tactil);
+  flex: none;
+  border: 0;
+  border-radius: 50%;
+  background: var(--vidrio-flota);
+  color: var(--texto);
+  cursor: pointer;
+  text-decoration: none;
+  transition:
+    background-color var(--dur-2) var(--ease-out),
+    transform var(--dur-1) var(--ease-out);
+}
+.volver {
+  margin-left: -6px;
+  background: transparent;
+}
+.principal,
+.sec {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: var(--tactil);
+  padding: 0 18px;
+  border: 0;
+  border-radius: 999px;
+  font-size: var(--step-small);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-2) var(--ease-out),
+    transform var(--dur-1) var(--ease-out);
+}
+.principal {
+  background: var(--brand);
+  color: var(--on-brand);
+}
+.sec {
+  justify-self: start;
+  background: color-mix(in srgb, var(--texto) 10%, transparent);
+}
+.icono:active,
+.volver:active,
+.principal:active,
+.sec:active {
+  transform: scale(0.96);
+}
+.icono[aria-pressed='true'] {
+  background: var(--texto);
+  color: var(--fondo);
+}
+.modos,
+.tramos {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--vidrio-flota);
+}
+.modos button,
+.tramos button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 38px;
+  padding: 0 15px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--soft);
+  font-size: var(--step-small);
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-2) var(--ease-out),
+    color var(--dur-2);
+}
+.modos .icon {
+  display: none;
+}
+.modos button[aria-selected='true'],
+.tramos button[aria-checked='true'] {
+  background: var(--texto);
+  color: var(--fondo);
+}
+
+/* —— las tres columnas —— */
+.estudio {
+  display: grid;
+  grid-template-columns: 250px minmax(0, 1fr) 380px;
+  gap: var(--hueco, 14px);
+  height: var(--alto);
+  min-height: 0;
+}
+.lateral,
+.info {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  border-radius: var(--radio-l);
+  background: var(--tarjeta);
+}
+.lateral {
+  gap: 6px;
+  padding: 14px 10px;
+}
+.info {
+  gap: 22px;
+  padding: 22px 22px 18px;
+}
+/* son columnas con desplazamiento: sus bloques no se encogen (si no, las cifras se cortaban) */
+.info > *,
+.lateral > * {
+  flex-shrink: 0;
+}
+
+/* —— buscar y lista de zonas —— */
+.buscar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--tactil);
+  padding: 0 14px;
+  border-radius: 14px;
+  background: var(--tarjeta-2);
+  color: var(--soft);
+}
+.buscar:focus-within {
+  outline: 2px solid var(--brand);
+}
+.buscar input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--texto);
+  font: inherit;
+  font-size: 16px; /* con menos, el iPhone acerca la página al escribir */
+}
+.buscar input::placeholder {
+  color: var(--soft);
+  opacity: 1;
+}
+.nada {
+  padding: 8px 10px 0;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--soft);
+}
+.zonas-lista h3 {
+  margin: 14px 10px 4px;
+  font: 500 13px/1.3 var(--font-text);
+  color: var(--soft);
+}
+.zonas-lista button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  font-size: 15px;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-1) ease,
+    opacity var(--dur-2) ease;
+}
+.cuenta {
+  color: var(--soft);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.zonas-lista button.es-hover {
+  background: color-mix(in srgb, var(--texto) 7%, transparent);
+}
+.zonas-lista button.coincide {
+  font-weight: 500;
+}
+.zonas-lista button.apagada {
+  opacity: 0.45;
+}
+.zonas-lista button.es-sel {
+  background: color-mix(in srgb, var(--brand) 22%, transparent);
+  font-weight: 500;
+}
+
+/* —— el escenario: un solo tono detrás de la cabeza —— */
+.escenario {
+  position: relative;
+  isolation: isolate;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: var(--radio-l);
+  background: var(--fondo-escena);
+  transition: background-color var(--dur-3) var(--ease-out);
+}
+/* con luz rasante el fondo se apaga: así se lee mejor el relieve */
+.escenario[data-luz='rasante'] {
+  background: #08080a;
+}
+canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  outline: none;
+}
+canvas:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--brand);
+  border-radius: inherit;
+}
+
+/* la etiqueta de la zona elegida: un punto sobre la piel y el nombre con una línea */
+.ancla,
+.globo {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-2) ease;
+}
+.ancla {
+  will-change: transform;
+}
+.ancla[data-oculta],
+.globo {
+  opacity: 0;
+}
+.globo.visible {
+  opacity: 1;
+}
+.ancla i {
+  position: absolute;
+  left: -5px;
+  top: -5px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--brand);
+  outline: 2px solid #fff;
+}
+.ancla span,
+.globo span {
+  position: absolute;
+  white-space: nowrap;
+  font: 500 13px/1 var(--font-text);
+}
+.ancla span {
+  left: 34px;
+  top: -46px;
+  padding: 8px 12px;
+  border-radius: 999px;
+  color: #0b0c0e;
+  background: #fff;
+}
+.ancla span::before {
+  content: '';
+  position: absolute;
+  left: -29px;
+  top: 100%;
+  width: 34px;
+  height: 1px;
+  background: #fff;
+  transform-origin: right center;
+  transform: rotate(-52deg);
+}
+.globo span {
+  left: 16px;
+  top: 14px;
+  padding: 7px 11px;
+  border-radius: 10px;
+  color: var(--texto);
+  background: var(--vidrio-flota);
+}
+
+.estado {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 14px;
+  padding: 24px;
+  text-align: center;
+  color: var(--soft);
+}
+.estado p {
+  max-width: 32ch;
+}
+.carga {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 3px solid color-mix(in srgb, var(--texto) 14%, transparent);
+  border-top-color: var(--brand);
+  animation: gira 0.9s linear infinite;
+}
+@keyframes gira {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+/* arriba: la luz a la izquierda y los botones de la vista en columna a la derecha */
+.vista {
+  position: absolute;
+  inset: 14px 14px auto;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  pointer-events: none;
+}
+.vista > * {
+  pointer-events: auto;
+}
+.vista .botones {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.vista .icono span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.ajustes {
+  display: none;
+}
+.escenario .icono:not([aria-pressed='true'], [aria-expanded='true']),
+.escenario .tramos,
+.escenario .dicho,
+.globo span {
+  background: var(--mando);
+}
+
+/* abajo, centrado y apilado */
+.abajo {
+  position: absolute;
+  inset: auto 14px 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  pointer-events: none;
+}
+.abajo > * {
+  pointer-events: auto;
+}
+.dicho {
+  max-width: 100%;
+  padding: 9px 16px;
+  border: 0;
+  border-radius: 20px;
+  background: var(--vidrio-flota);
+  color: var(--texto);
+  font-size: var(--step-small);
+  line-height: 1.4;
+  text-align: center;
+  text-wrap: balance;
+}
+p.dicho {
+  pointer-events: none;
+}
+.dicho--boton {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--tactil);
+  font-weight: 500;
+  cursor: pointer;
+}
+/* —— el panel de información —— */
+.info__cab {
+  position: relative;
+  padding-right: 136px;
+}
+.info__cab--uno {
+  padding-right: 52px;
+}
+.info__cab:not(:has(.pasos)) {
+  padding-right: 0;
+}
+.info__cab h3 {
+  font: 500 clamp(1.4rem, 1.1rem + 0.6vw, 1.75rem) / 1.1 var(--font-text);
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+  color: var(--tono-titulo);
+}
+.tecnico {
+  margin-top: 6px;
+  color: var(--soft);
+  font-size: 14px;
+  line-height: 1.4;
+}
+.pasos {
+  position: absolute;
+  top: -6px;
+  right: -8px;
+  display: flex;
+}
+.pasos .icono {
+  background: transparent;
+}
+.resumen {
+  line-height: 1.55;
+}
+.info__cab + .resumen {
+  margin-top: -8px;
+}
+.suave {
+  color: var(--soft);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.suave a {
+  color: var(--texto);
+  text-underline-offset: 3px;
+}
+.bloque {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.bloque h4 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: 500 15px/1.3 var(--font-text);
+}
+.invita {
+  gap: 8px;
+  padding: 16px;
+  border-radius: var(--radio-m);
+  background: var(--tarjeta-2);
+}
+.invita p {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--soft);
+}
+.invita .sec {
+  align-self: flex-start;
+  margin-top: 4px;
+}
+.etiquetas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.etiquetas li {
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 14px;
+  background: color-mix(in srgb, var(--texto) 7%, transparent);
+}
+.etiquetas--botones li {
+  padding: 0;
+  background: none;
+}
+.etiquetas--botones button {
+  min-height: 40px;
+  padding: 0 15px;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--texto) 8%, transparent);
+  cursor: pointer;
+  transition: background-color var(--dur-2) var(--ease-out);
+}
+.etiquetas--botones button[aria-pressed='true'] {
+  background: var(--texto);
+  color: var(--fondo);
+}
+.anatomia {
+  display: grid;
+  gap: 5px;
+  padding-left: 18px;
+  list-style: disc;
+  font-size: 15px;
+  line-height: 1.45;
+}
+.anatomia li::marker {
+  color: var(--soft);
+}
+
+.tratamientos {
+  display: grid;
+  gap: 8px;
+}
+.tratamientos > li {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: var(--radio-m);
+  background: var(--tarjeta-2);
+}
+.trat__cab {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+.trat__cab strong {
+  font-weight: 500;
+  font-size: 16px;
+  line-height: 1.3;
+}
+.trat__tipo {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 7px;
+  font-size: 13px;
+  color: var(--soft);
+}
+.trat__tipo em,
+.donde em {
+  font-style: normal;
+  font-weight: 500;
+  color: var(--acento);
+}
+/* lo invasivo que es */
+.nivel {
+  display: inline-flex;
+  gap: 3px;
+}
+.nivel b {
+  width: 12px;
+  height: 4px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--texto) 16%, transparent);
+}
+.nivel b.lleno {
+  background: var(--texto);
+}
+.trat__para {
+  font-size: 15px;
+  line-height: 1.5;
+}
+/* sesiones, duración y recuperación: una fila cada una (en tres columnas los textos largos se partían palabra a palabra) */
+.datos {
+  display: grid;
+  gap: 5px;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.datos div {
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr);
+  gap: 10px;
+}
+.datos dt {
+  color: var(--soft);
+}
+/* las cifras grandes (los tercios): tres en fila */
+.datos--tres {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.datos--tres div {
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+  gap: 4px;
+}
+.datos--tres dd {
+  font-size: 1.6rem;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.trat__mas {
+  display: grid;
+  gap: 10px;
+  font-size: 14px;
+  line-height: 1.55;
+  animation: abre var(--dur-2) var(--ease-out);
+}
+@keyframes abre {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+.precaucion {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--soft);
+}
+.precaucion strong {
+  color: var(--texto);
+  font-weight: 500;
+}
+.enlace {
+  justify-self: start;
+  min-height: var(--tactil);
+  margin: -6px 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--acento);
+  font-size: 14px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+.nota {
+  display: flex;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: var(--radio-m);
+  background: color-mix(in srgb, var(--warn) 13%, transparent);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.nota .icon {
+  margin-top: 2px;
+  color: var(--warn);
+}
+
+.donde,
+.fichas {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+.donde button,
+.fichas button {
+  width: 100%;
+  border: 0;
+  border-radius: 14px;
+  background: var(--tarjeta-2);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--dur-2) var(--ease-out);
+}
+.donde button {
+  display: grid;
+  gap: 3px;
+  padding: 12px 14px;
+}
+.donde strong {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+  font-size: 15px;
+  font-weight: 500;
+}
+.donde em {
+  font-size: 13px;
+}
+.donde span {
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--soft);
+}
+.fichas button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: var(--tactil);
+  padding: 6px 14px;
+  font-size: 15px;
+}
+.fichas span {
+  flex: none;
+  font-size: 13px;
+  color: var(--soft);
+}
+@media (hover: hover) {
+  .icono:not([aria-pressed='true']):hover,
+  .volver:hover,
+  .sec:hover,
+  .donde button:hover,
+  .fichas button:hover,
+  .etiquetas--botones button:not([aria-pressed='true']):hover {
+    background: color-mix(in srgb, var(--texto) 14%, var(--tarjeta));
+  }
+  .principal:hover {
+    background: color-mix(in srgb, var(--brand) 86%, var(--texto));
+  }
+  .modos button:not([aria-selected='true']):hover,
+  .tramos button:not([aria-checked='true']):hover {
+    color: var(--texto);
+  }
+}
+.pie {
+  display: grid;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 10px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--soft);
+}
+.pie a {
+  color: inherit;
+}
+
+@media (max-width: 1500px) {
+  .estudio {
+    grid-template-columns: 220px minmax(0, 1fr) 340px;
+  }
+}
+
+/* —— tableta y móvil: la cabeza arriba, la información debajo y la lista de zonas al final —— */
+@media (max-width: 1023px) {
+  .cab {
+    flex-wrap: wrap;
+  }
+  .estudio {
+    display: flex;
+    flex-direction: column;
+    height: auto;
+  }
+  .escenario {
+    flex: none;
+    height: clamp(360px, 60dvh, 640px);
+  }
+  .info {
+    order: 1;
+    overflow: visible;
+  }
+  .lateral {
+    order: 2;
+    overflow: visible;
+  }
+  .buscar {
+    position: static;
+  }
+  .zonas-lista section ul {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 0 12px;
+  }
+  .zonas-lista button {
+    min-height: var(--tactil);
+  }
+  .modos {
+    order: 3;
+    width: 100%;
+  }
+  .modos button {
+    flex: 1 1 auto;
+    padding: 0 8px;
+  }
+  /* en Plan y en Proporciones lo de abajo ya está ocupado, y aquí no hay sitio para las dos cosas */
+  .estorba {
+    display: none;
+  }
+}
+@media (max-width: 560px) {
+  .cab {
+    gap: 8px;
+  }
+  .escenario {
+    height: clamp(340px, 56dvh, 560px);
+  }
+  .abajo {
+    inset: auto 10px 12px;
+  }
+  .info {
+    padding: 20px 18px 18px;
+  }
+  .modos button {
+    padding: 0 4px;
+    font-size: 13px;
+  }
+  .tramos button {
+    padding: 0 13px;
+  }
+  .ancla span {
+    left: 24px;
+    top: -42px;
+  }
+  .ancla span::before {
+    left: -20px;
+    width: 24px;
+  }
+
+  /* la luz y la vista, detrás de un botón: que se vea la cara */
+  .ajustes {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    z-index: 2;
+    display: inline-grid;
+  }
+  .ajustes[aria-expanded='true'] {
+    background: var(--texto);
+    color: var(--fondo);
+  }
+  .vista {
+    display: none;
+    z-index: 2;
+    inset: 62px 10px auto auto;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    width: 244px;
+    padding: 8px;
+    border-radius: 20px;
+    background: var(--tarjeta);
+    box-shadow: var(--elev-3);
+    pointer-events: auto;
+  }
+  .vista.abierta {
+    display: flex;
+    animation: abre var(--dur-2) var(--ease-out);
+  }
+  .escenario .vista .tramos {
+    background: var(--tarjeta-2);
+  }
+  .vista .tramos button {
+    flex: 1;
+    padding: 0 6px;
+  }
+  .vista .botones {
+    gap: 0;
+  }
+  .vista .icono {
+    display: flex;
+    justify-content: flex-start;
+    gap: 12px;
+    width: 100%;
+    padding: 0 12px;
+    border-radius: 12px;
+    color: var(--texto);
+    font-size: 15px;
+  }
+  .escenario .vista .icono {
+    background: transparent;
+  }
+  .escenario .vista .icono[aria-pressed='true'] {
+    background: color-mix(in srgb, var(--texto) 12%, transparent);
+    font-weight: 500;
+  }
+  .vista .icono span {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+  }
+}
+/* 320–380 px (iPhone SE y parecidos) */
+@media (max-width: 380px) {
+  .modos button {
+    font-size: 12px;
+  }
+}
+
+/* —— la cara llena (móvil y tableta): la cabeza ocupa todo entre la cabecera y la barra de abajo; la información, a un toque —— */
+.solo-movil,
+.ver-info {
+  display: none;
+}
+@media (max-width: 1023px) {
+  .escenario .vista .solo-movil {
+    display: inline-grid;
+  }
+  :host(.llena) .ver-info {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .ver-info .icon {
+    width: 18px;
+    height: 18px;
+  }
+  :host(.llena) .escenario {
+    height: var(--alto-llena, 72dvh);
+  }
+  :host(.llena) .info,
+  :host(.llena) .lateral {
+    display: none;
+  }
+}
+.ampliar {
+  display: none;
+}
+/* en el móvil, la vista va detrás de un botón: el de volver a la cara llena se queda fuera, debajo de él */
+@media (max-width: 560px) {
+  .escenario .vista .solo-movil {
+    display: none;
+  }
+  .escenario .ampliar {
+    position: absolute;
+    top: 64px;
+    right: 10px;
+    z-index: 1;
+    display: inline-grid;
+  }
+}
+
+/* —— la pantalla suelta: llena la ventana, sin cajas —— */
+:host(.aparte) {
+  height: 100dvh;
+  gap: 0;
+}
+:host(.aparte) .cab {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  flex: none;
+  min-height: 68px;
+  padding: 0 16px 0 20px;
+}
+:host(.aparte) .estudio {
+  flex: 1;
+  gap: 0;
+  height: auto;
+}
+:host(.aparte) .lateral,
+:host(.aparte) .info {
+  border-radius: 0;
+  background: var(--fondo);
+}
+:host(.aparte) .escenario {
+  border-radius: var(--radio-l) var(--radio-l) 0 0;
+}
+@media (max-width: 1023px) {
+  :host(.aparte) {
+    display: block;
+    height: auto;
+    min-height: 100dvh;
+    padding: var(--seguro-arriba) 0 calc(64px + env(safe-area-inset-bottom, 0px));
+  }
+  /* la cabeza se queda arriba y el panel le pasa por encima: ni ella ni él se meten debajo de la hora */
+  :host(.aparte)::before {
+    content: '';
+    position: fixed;
+    inset: 0 0 auto;
+    z-index: 3;
+    height: var(--seguro-arriba);
+    background: var(--fondo);
+  }
+  :host(.aparte) .cab {
+    grid-template-columns: minmax(0, 1fr) auto;
+    min-height: 60px;
+    padding: 0 12px 0 16px;
+  }
+  :host(.aparte) .escenario {
+    position: sticky;
+    top: var(--seguro-arriba);
+    height: clamp(320px, 54dvh, 620px);
+    border-radius: 0;
+  }
+  :host(.aparte.llena) .escenario {
+    position: relative;
+    top: 0;
+    height: var(--alto-llena, 72dvh);
+  }
+  :host(.aparte) .abajo {
+    bottom: 34px;
+  }
+  :host(.aparte) .info,
+  :host(.aparte) .lateral {
+    position: relative;
+    z-index: 1;
+  }
+  :host(.aparte) .info {
+    margin-top: -22px;
+    border-radius: 22px 22px 0 0;
+  }
+  :host(.aparte) .lateral {
+    padding: 6px 10px 28px;
+  }
+  :host(.aparte) .modos {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 4;
+    padding: 4px 8px calc(4px + env(safe-area-inset-bottom, 0px));
+    border-radius: 0;
+    background: var(--tarjeta);
+  }
+  :host(.aparte) .modos button {
+    flex: 1 1 0;
+    flex-direction: column;
+    gap: 4px;
+    min-height: 56px;
+    padding: 0;
+    border-radius: 14px;
+    font-size: 12px;
+    line-height: 1;
+  }
+  :host(.aparte) .modos .icon {
+    display: block;
+    width: 22px;
+    height: 22px;
+  }
+  :host(.aparte) .modos button[aria-selected='true'] {
+    background: transparent;
+    color: var(--acento);
+    font-weight: 500;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .carga {
+    animation-duration: 3s;
+  }
+  .trat__mas,
+  .vista.abierta {
+    animation: none;
+  }
+  .escenario,
+  .icono,
+  .principal,
+  .sec,
+  .modos button,
+  .tramos button,
+  .zonas-lista button {
+    transition: none;
+  }
+}
