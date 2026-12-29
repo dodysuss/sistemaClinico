@@ -1,6 +1,6 @@
 import { Paginacao, usePaginacao } from "../components/Paginacao";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Download, Loader2, Merge, MessageCircle, Search, Upload, UserRound } from "lucide-react";
+import { Download, Loader2, Megaphone, Merge, MessageCircle, Search, Upload, UserRound } from "lucide-react";
 import {
   api,
   ApiError,
@@ -13,6 +13,7 @@ import { navigate } from "../lib/router";
 import { ClinicStat, type ClinicTone } from "../components/ClinicStat";
 import type { ClinicIconName } from "../lib/clinic-icons";
 import { ImportarClientes, UnirCadastros } from "../components/ClientesFerramentas";
+import { ListaOrigens } from "../components/ComoConheceu";
 import { accessesOf } from "../lib/spaces";
 import { PatientDrawer360 } from "../components/PatientDrawer360";
 import { formatPhoneBr } from "./AdminConversas";
@@ -105,7 +106,7 @@ export const AdminPacientes: React.FC<{ context: AdminContextResponse; onRefresh
   const [sort, setSort] = useState<SortKey>("recentes");
   const [extra, setExtra] = useState<Extra>("");
   const [tag, setTag] = useState("");
-  const [janela, setJanela] = useState<"importar" | "unir" | null>(null);
+  const [janela, setJanela] = useState<"importar" | "unir" | "origens" | null>(null);
   const [aviso, setAviso] = useState("");
   const acessos = accessesOf(context?.clinics, context?.clinic?.id);
   const isGestao = acessos.includes("gestao");
@@ -246,6 +247,7 @@ export const AdminPacientes: React.FC<{ context: AdminContextResponse; onRefresh
         <div className="page-actions">
           {isGestao && (
             <>
+              <button type="button" className="btn btn-secondary" onClick={() => setJanela("origens")}><Megaphone size={16} /> Como conheceu</button>
               <button type="button" className="btn btn-secondary" onClick={() => setJanela("unir")}><Merge size={16} /> Unir repetidos</button>
               <button type="button" className="btn btn-secondary" onClick={() => setJanela("importar")}><Upload size={16} /> Importar</button>
             </>
@@ -405,6 +407,7 @@ export const AdminPacientes: React.FC<{ context: AdminContextResponse; onRefresh
         />
       )}
 
+      {janela === "origens" && <ListaOrigens onClose={() => setJanela(null)} />}
       {janela === "importar" && <ImportarClientes onClose={() => setJanela(null)} onPronto={(m) => { setJanela(null); setAviso(m); void load(); }} />}
       {janela === "unir" && <UnirCadastros pacientes={patients || []} onClose={() => setJanela(null)} onUnido={() => void load()} />}
 

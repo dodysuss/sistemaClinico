@@ -14,7 +14,7 @@ import { hasAccess, hasClinicalAccess, parseAccesses, ACCESSES } from "./auth.mj
 import { hashPassword, makeId, normalizePhoneDigits, safeJsonParse } from "./db.mjs";
 import { ensurePlanosSchema, sessaoDisponivel, sessaoUsada } from "./planos.mjs";
 import { gravarRecursos, recursosDe } from "./recursos.mjs";
-import { acertarMateriais } from "./vendas.mjs";
+import { acertarMateriais, travaVendaAberta } from "./vendas.mjs";
 import { audit } from "./security.mjs";
 import { generatePixQr, makePixTxid } from "./pix.mjs";
 import { addDaysToDateStr, getSaoPauloTodayDateStr, toSaoPauloIso } from "./routes-public.mjs";
@@ -495,6 +495,11 @@ export function createDiaRouter(db, { requireAuth, activeClinic, examesDir, ai =
     if (!hasAccess(req, "recepcao")) return deny(res);
     const a = getAppt(req);
     if (!a) return res.status(404).json({ error: "Atendimento não encontrado.", code: "NOT_FOUND" });
+    try {
+      travaVendaAberta(db, a.id);
+    } catch (e) {
+      return res.status(e.status || 500).json({ error: e.message, code: e.code });
+    }
     const amount = Math.round(Number(req.body?.amountCents));
     if (!Number.isFinite(amount) || amount < 100 || amount > 10_000_000) return res.status(400).json({ error: "Valor inválido (mínimo R$ 1,00).", code: "INVALID_AMOUNT" });
     const clinic = db.prepare("SELECT * FROM clinics WHERE id = ?").get(req.clinic.id);
@@ -535,6 +540,11 @@ export function createDiaRouter(db, { requireAuth, activeClinic, examesDir, ai =
     if (!hasAccess(req, "recepcao")) return deny(res);
     const a = getAppt(req);
     if (!a) return res.status(404).json({ error: "Atendimento não encontrado.", code: "NOT_FOUND" });
+    try {
+      travaVendaAberta(db, a.id);
+    } catch (e) {
+      return res.status(e.status || 500).json({ error: e.message, code: e.code });
+    }
     const method = METODOS.includes(req.body?.method) ? req.body.method : "pix";
     const ts = nowIso();
     const today = getSaoPauloTodayDateStr();

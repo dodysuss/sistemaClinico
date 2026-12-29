@@ -3036,7 +3036,7 @@ export function createAdminRouter(db, { aoApagarPaciente, sinaisDosPacientes } =
     const now = new Date().toISOString();
     if (temProntuario) {
       db.prepare(`
-        UPDATE patients SET archived_at = COALESCE(archived_at, ?), utm_source = '', utm_campaign = '', tags_json = '[]',
+        UPDATE patients SET archived_at = COALESCE(archived_at, ?), utm_source = '', utm_campaign = '', referral_id = NULL, referral_name = '', referral_by = '', tags_json = '[]',
           estimated_value_cents = 0, stage_history_json = '[]', updated_at = ?
         WHERE id = ? AND clinic_id = ?
       `).run(now, now, current.id, clinic.id);
@@ -3429,6 +3429,8 @@ export function createAdminRouter(db, { aoApagarPaciente, sinaisDosPacientes } =
       aviso: "Cópia dos dados pessoais que a clínica guarda sobre você (LGPD, art. 18). Arquivos anexados (exames, fotos, imagens) são listados; peça a cópia deles à clínica.",
       paciente: limpa(patient),
       consultas: todos("SELECT * FROM appointments WHERE patient_id = ? AND clinic_id = ? ORDER BY starts_at", patient.id, clinic.id),
+      vendas: todos("SELECT * FROM sales WHERE patient_id = ? AND clinic_id = ? ORDER BY created_at", patient.id, clinic.id),
+      itensDasVendas: todos("SELECT i.* FROM sale_items i JOIN sales s ON s.id = i.sale_id WHERE s.patient_id = ? AND s.clinic_id = ? ORDER BY s.created_at, i.rowid", patient.id, clinic.id),
       prontuario: todos("SELECT * FROM clinical_notes WHERE patient_id = ? ORDER BY created_at", patient.id),
       problemas: todos("SELECT * FROM patient_problems WHERE patient_id = ?", patient.id),
       alergias_estruturadas: todos("SELECT * FROM patient_allergies WHERE patient_id = ?", patient.id),

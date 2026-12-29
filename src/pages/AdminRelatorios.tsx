@@ -3,6 +3,7 @@ import { ClinicStat, type ClinicTone } from "../components/ClinicStat";
 import type { ClinicIconName } from "../lib/clinic-icons";
 import { ChevronLeft, ChevronRight, FileDown, FileText, Loader2 } from "lucide-react";
 import { api, ApiError, formatCurrency, type AdminContextResponse, type MonthReport } from "../lib/api";
+import { OrigensDoMes } from "../components/ComoConheceu";
 import { compare, openMonthReport } from "../lib/relatorio-executivo";
 import { nomeDaDespesa } from "../lib/despesas";
 import "../styles/relatorios.css";
@@ -358,6 +359,7 @@ export const AdminRelatorios: React.FC<{ context: AdminContextResponse }> = ({ c
               </div>
               <p className="rel-dica">Custo é o que saiu do estoque no atendimento ou, sem baixa, o custo cadastrado no serviço. Sessão de plano entra com valor zero, porque foi paga na venda do plano.</p>
             </section>
+          <OrigensDoMes month={month} />
           <div className="rel-two">
             <section className="rel-section">
               <h2 className="rel-h2">Para onde foi o dinheiro</h2>

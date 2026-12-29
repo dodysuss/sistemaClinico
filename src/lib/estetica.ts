@@ -72,6 +72,9 @@ export function respostaTexto(f: CampoModelo, v: unknown): string {
 export const dataHora = (iso: string | null | undefined) =>
   iso ? new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
 export const diaBr = (d: string | null | undefined) => (d ? d.slice(0, 10).split("-").reverse().join("/") : "");
+/** Hoje em São Paulo (AAAA-MM-DD) e um dia tantos dias depois ou antes. */
+export const hojeSp = () => new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
+export const maisDias = (dia: string, n: number) => new Date(Date.parse(`${dia}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 export const erroTexto = (e: unknown, padrao: string) => (e instanceof Error && e.message ? e.message : padrao);
 
 /** "1.234,56" ou "1234.56" → centavos (0 se não for número). */

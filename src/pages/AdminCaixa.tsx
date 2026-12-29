@@ -1,16 +1,17 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { ArrowDownToLine, ArrowUpFromLine, Lock, LockOpen, Minus, Plus, ShoppingBag, Undo2 } from "lucide-react";
+import { ArrowDownToLine, ArrowUpFromLine, ListChecks, Lock, LockOpen, Minus, Plus, Settings2, ShoppingBag, Undo2 } from "lucide-react";
 import { api, formatCurrency, type CaixaEstado, type CaixaTipo } from "../lib/api";
 import { dataHora, deCentavos, diaBr, erroTexto, paraCentavos } from "../lib/estetica";
 import { FORMAS_PAGAMENTO, nomeDaForma } from "../lib/pagamento";
 import { navigate } from "../lib/router";
 import { Janela } from "../components/Janela";
 import { Venda } from "../components/Venda";
+import { AjustesVenda, CaixaFechado, VendasLista, VendaVer } from "../components/VendasCaixa";
 import "../styles/estoque.css";
 import "../styles/caixa.css";
 
 const TIPO: Record<CaixaTipo, { titulo: string; dica: string; exemplo: string; sinal: "+" | "-"; Icon: typeof Plus }> = {
-  entrada: { titulo: "Entrada", dica: "Dinheiro que entrou fora de um atendimento. Produto do estoque se vende em Vender.", exemplo: "Ex.: aluguel da sala", sinal: "+", Icon: Plus },
+  entrada: { titulo: "Entrada", dica: "Dinheiro que entrou fora de um atendimento ou venda. Serviço e produto se vendem em Vender.", exemplo: "Ex.: aluguel da sala", sinal: "+", Icon: Plus },
   despesa: { titulo: "Despesa", dica: "Conta paga pelo caixa. Vai também para o Financeiro.", exemplo: "Ex.: material de limpeza", sinal: "-", Icon: Minus },
   sangria: { titulo: "Sangria", dica: "Dinheiro retirado da gaveta para guardar. Não é despesa.", exemplo: "Ex.: levado para o cofre", sinal: "-", Icon: ArrowUpFromLine },
   reforco: { titulo: "Reforço", dica: "Troco colocado na gaveta. Não é receita.", exemplo: "Ex.: moedas para troco", sinal: "+", Icon: ArrowDownToLine },
@@ -115,7 +116,9 @@ const Fechar: React.FC<{ esperado: number; onClose: () => void; onSalvo: (e: Cai
 export const AdminCaixa: React.FC<{ clinicId?: string; abrir?: string | null }> = ({ clinicId, abrir }) => {
   const [est, setEst] = useState<CaixaEstado | null>(null);
   const [aviso, setAviso] = useState<{ ok: boolean; texto: string } | null>(null);
-  const [janela, setJanela] = useState<CaixaTipo | "fechar" | "vender" | null>(null);
+  const [janela, setJanela] = useState<CaixaTipo | "fechar" | "vender" | "vendas" | "abertas" | "ajustes" | null>(null);
+  const [venda, setVenda] = useState("");
+  const [anterior, setAnterior] = useState("");
   const [troco, setTroco] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -145,6 +148,8 @@ export const AdminCaixa: React.FC<{ clinicId?: string; abrir?: string | null }> 
   const pronto = (e: CaixaEstado, texto: string) => {
     setEst(e);
     setJanela(null);
+    setVenda("");
+    setAnterior("");
     setAviso({ ok: true, texto });
   };
   const agir = async (fn: () => Promise<CaixaEstado>, texto: string) => {
@@ -169,11 +174,17 @@ export const AdminCaixa: React.FC<{ clinicId?: string; abrir?: string | null }> 
           <h1 className="page-title">Caixa</h1>
           <p className="page-sub">{cx ? `Aberto em ${dataHora(cx.openedAt)} por ${cx.openedBy}.` : "Abra com o troco, lance o que entra e sai, e confira a gaveta no fim do dia."}</p>
         </div>
-        {cx && (
+        {est && (
           <div className="page-actions" data-ajuda="caixa-acoes">
-            <button type="button" className="btn btn-secondary" onClick={() => setJanela("fechar")}><Lock size={15} /> Fechar caixa</button>
-            <button type="button" className="btn btn-secondary" onClick={() => setJanela("entrada")}><Plus size={15} /> Lançar</button>
-            <button type="button" className="btn btn-primary" onClick={() => setJanela("vender")}><ShoppingBag size={15} /> Vender</button>
+            {est.gestao && <button type="button" className="btn btn-secondary" onClick={() => setJanela("ajustes")}><Settings2 size={15} /> Ajustes</button>}
+            <button type="button" className="btn btn-secondary" onClick={() => setJanela("vendas")}><ListChecks size={15} /> Vendas</button>
+            {cx && (
+              <>
+                <button type="button" className="btn btn-secondary" onClick={() => setJanela("fechar")}><Lock size={15} /> Fechar caixa</button>
+                <button type="button" className="btn btn-secondary" onClick={() => setJanela("entrada")}><Plus size={15} /> Lançar</button>
+                <button type="button" className="btn btn-primary" onClick={() => setJanela("vender")}><ShoppingBag size={15} /> Vender</button>
+              </>
+            )}
           </div>
         )}
       </div>
@@ -183,6 +194,13 @@ export const AdminCaixa: React.FC<{ clinicId?: string; abrir?: string | null }> 
           <span>{aviso.texto}</span>
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => setAviso(null)} aria-label="Fechar aviso">×</button>
         </div>
+      )}
+
+      {est && est.emAberto.n > 0 && (
+        <button type="button" className={`cx-abertas${est.emAberto.vencidas ? " is-venceu" : ""}`} onClick={() => setJanela("abertas")}>
+          <span><strong>{est.emAberto.n} {est.emAberto.n === 1 ? "venda em aberto" : "vendas em aberto"}</strong>{est.emAberto.vencidas > 0 && ` · ${est.emAberto.vencidas} ${est.emAberto.vencidas === 1 ? "vencida" : "vencidas"}`}</span>
+          <b className="mono">{formatCurrency(est.emAberto.cents)}</b>
+        </button>
       )}
 
       {!est && !aviso && <div className="panel">Carregando o caixa...</div>}
@@ -231,6 +249,11 @@ export const AdminCaixa: React.FC<{ clinicId?: string; abrir?: string | null }> 
                   <li key={m} className={cx.porForma[m] ? "is-on" : ""}><span>{nomeDaForma(m)}</span><b className="mono">{formatCurrency(cx.porForma[m] || 0)}</b></li>
                 ))}
               </ul>
+              <dl>
+                <div><dt>Vendas e atendimentos</dt><dd className="mono">{cx.nVendas}</dd></div>
+                <div><dt>Valor médio</dt><dd className="mono">{formatCurrency(cx.ticketCents)}</dd></div>
+                {Boolean(cx.taxasCents) && <div><dt>Depois das taxas</dt><dd className="mono">{formatCurrency(cx.entradasCents - (cx.taxasCents || 0))}</dd></div>}
+              </dl>
               <button type="button" className="btn btn-secondary" onClick={() => navigate("/admin/atendimentos")}>Receber um atendimento</button>
             </section>
           </div>
@@ -247,12 +270,12 @@ export const AdminCaixa: React.FC<{ clinicId?: string; abrir?: string | null }> 
                     <li key={i.id}>
                       <span className="mono cx-hora">{i.dia !== cx.itens[0].dia ? `${diaBr(i.dia).slice(0, 5)} ` : ""}{i.hora}</span>
                       <span className="cx-quem">
-                        <strong>{i.texto}</strong>
-                        <small>{[i.vendaId ? "Venda" : i.kind === "entrada" && !i.moveId ? "Recebimento" : t.titulo, i.detalhe, t.sinal && (i.kind === "entrada" || i.kind === "despesa") ? nomeDaForma(i.method) : "", i.por].filter(Boolean).join(" · ")}</small>
+                        {i.vendaId ? <button type="button" className="cx-link" onClick={() => setVenda(i.vendaId as string)} aria-label={`Ver a venda: ${i.texto}`}>{i.texto}</button> : <strong>{i.texto}</strong>}
+                        <small>{[i.recebimento ? "Parte de uma venda" : i.vendaId ? "Venda" : i.kind === "entrada" && !i.moveId ? "Recebimento" : t.titulo, i.detalhe, t.sinal && (i.kind === "entrada" || i.kind === "despesa") ? `${nomeDaForma(i.method)}${i.parcelas && i.parcelas > 1 ? ` ${i.parcelas}x` : ""}` : "", i.por].filter(Boolean).join(" · ")}</small>
                       </span>
                       <strong className={`mono cx-v ${t.sinal === "-" ? "is-sai" : "is-entra"}`}>{t.sinal === "-" ? "−" : "+"} {formatCurrency(i.amountCents)}</strong>
                       {i.moveId ? (
-                        <button type="button" className="pulso-icon-btn" disabled={busy} title="Desfazer" aria-label={`Desfazer ${t.titulo.toLowerCase()} de ${formatCurrency(i.amountCents)}: ${i.texto}`} onClick={() => window.confirm(i.vendaId ? "Desfazer a venda inteira? Todos os pagamentos dela saem do caixa e os produtos voltam para o estoque." : `Desfazer "${i.texto}"? O valor sai do caixa${i.kind === "entrada" || i.kind === "despesa" ? " e do Financeiro" : ""}.`) && void agir(() => api.caixa.desfazer(i.moveId as string), i.vendaId ? "Venda desfeita. Os produtos voltaram para o estoque." : "Lançamento desfeito.")}>
+                        <button type="button" className="pulso-icon-btn" disabled={busy} title="Desfazer" aria-label={`Desfazer ${t.titulo.toLowerCase()} de ${formatCurrency(i.amountCents)}: ${i.texto}`} onClick={() => window.confirm(i.recebimento ? "Desfazer este recebimento? O valor volta a ficar em aberto na venda." : i.vendaId ? "Desfazer a venda inteira? Todos os pagamentos dela saem do caixa e os produtos voltam para o estoque." : `Desfazer "${i.texto}"? O valor sai do caixa${i.kind === "entrada" || i.kind === "despesa" ? " e do Financeiro" : ""}.`) && void agir(() => api.caixa.desfazer(i.moveId as string), i.recebimento ? "Recebimento desfeito. O valor voltou para as vendas em aberto." : i.vendaId ? "Venda desfeita." : "Lançamento desfeito.")}>
                           <Undo2 size={16} />
                         </button>
                       ) : <span />}
@@ -273,7 +296,7 @@ export const AdminCaixa: React.FC<{ clinicId?: string; abrir?: string | null }> 
               const dif = h.countedCents - h.expectedCents;
               return (
                 <li key={h.id}>
-                  <span className="cx-quem"><strong>{dataHora(h.closedAt)}</strong><small>Fechado por {h.closedBy}{h.note ? ` · ${h.note}` : ""}</small></span>
+                  <span className="cx-quem"><button type="button" className="cx-link" onClick={() => setAnterior(h.id)} aria-label={`Ver o caixa fechado em ${dataHora(h.closedAt)}`}>{dataHora(h.closedAt)}</button><small>Fechado por {h.closedBy}{h.note ? ` · ${h.note}` : ""}</small></span>
                   <span className="cx-hist-n"><small>Recebido</small><b className="mono">{formatCurrency(h.incomeCents)}</b></span>
                   <span className="cx-hist-n"><small>Gaveta</small><b className="mono">{formatCurrency(h.countedCents)}</b></span>
                   <span className={`badge ${dif === 0 ? "badge-ok" : "badge-warn"}`}>{dif === 0 ? "Bateu" : `${dif > 0 ? "Sobrou" : "Faltou"} ${formatCurrency(Math.abs(dif))}`}</span>
@@ -284,7 +307,11 @@ export const AdminCaixa: React.FC<{ clinicId?: string; abrir?: string | null }> 
         </section>
       )}
 
-      {cx && janela && janela !== "fechar" && janela !== "vender" && <NovoLancamento inicial={janela} onClose={() => setJanela(null)} onSalvo={pronto} />}
+      {(janela === "vendas" || janela === "abertas") && !venda && <VendasLista emAberto={janela === "abertas"} onVer={setVenda} onClose={() => setJanela(null)} />}
+      {janela === "ajustes" && <AjustesVenda onClose={() => setJanela(null)} onSalvo={(texto) => { setJanela(null); setAviso({ ok: true, texto }); }} />}
+      {anterior && !venda && est && <CaixaFechado id={anterior} podeReabrir={!cx && est.historico[0]?.id === anterior} onVer={setVenda} onClose={() => setAnterior("")} onSalvo={pronto} />}
+      {venda && <VendaVer id={venda} caixaDesde={cx?.openedAt || null} onClose={() => setVenda("")} onSalvo={pronto} />}
+      {cx && janela && janela in TIPO && <NovoLancamento inicial={janela as CaixaTipo} onClose={() => setJanela(null)} onSalvo={pronto} />}
       {cx && janela === "vender" && <Venda onClose={() => setJanela(null)} onSalvo={pronto} />}
       {cx && janela === "fechar" && <Fechar esperado={cx.gavetaCents} onClose={() => setJanela(null)} onSalvo={pronto} />}
     </div>

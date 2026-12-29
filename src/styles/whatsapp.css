@@ -1723,3 +1723,12 @@
   outline: 2px solid var(--foco);
   outline-offset: 2px;
 }
+
+/* Pacientes: lista de "Como conheceu" */
+.og-novo { display: grid; gap: 6px; }
+.og-novo > div { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.og-lista { list-style: none; margin: 0; padding: 0; }
+.og-lista li { display: grid; grid-template-columns: minmax(0, 1fr) 44px 44px; align-items: center; min-height: 52px; border-top: 1px solid var(--linha); }
+.og-lista span { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.og-lista small { font-size: 12.5px; color: var(--tinta-2); }
+.og-lista .pulso-icon-btn { width: 44px; height: 44px; }

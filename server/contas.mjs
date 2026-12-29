@@ -9,13 +9,14 @@
  */
 import express from "express";
 import { createActiveClinicMiddleware, createRequireAuth, hasAccess } from "./auth.mjs";
-import { ensureColumn, makeId } from "./db.mjs";
+import { ensureColumn, makeId, safeJsonParse } from "./db.mjs";
 import { agoraIso, autorDe, centavos, comErro, ehData, falha, limpo, transacao } from "./rotas-util.mjs";
 import { addDaysToDateStr, getSaoPauloTodayDateStr } from "./routes-public.mjs";
 import { audit, isDemoEnabled } from "./security.mjs";
 
 const TIPOS = new Set(["banco", "digital", "maquininha", "dinheiro"]);
 export const FORMAS = ["dinheiro", "cartao_debito", "cartao_credito", "pix", "transferencia"];
+export const MAX_PARCELAS = 12;
 const VIVOS = `t.clinic_id = @c AND t.status = 'paid' AND t.paid_at IS NOT NULL`;
 /** Dia em que o dinheiro cai: o previsto pela forma ou o próprio dia do pagamento, em São Paulo. */
 const DIA = `COALESCE(t.settle_on, date(t.paid_at, '-3 hours'))`;
@@ -59,14 +60,21 @@ export function ensureContasSchema(db) {
   ensureColumn(db, "transactions", "account_id", "TEXT DEFAULT NULL");
   ensureColumn(db, "transactions", "fee_cents", "INTEGER NOT NULL DEFAULT 0");
   ensureColumn(db, "transactions", "settle_on", "TEXT DEFAULT NULL");
+  // Cartão parcelado: em quantas vezes o paciente pagou e em quantas partes o dinheiro cai na conta.
+  ensureColumn(db, "transactions", "installments", "INTEGER NOT NULL DEFAULT 1");
+  ensureColumn(db, "transactions", "settle_parts", "INTEGER NOT NULL DEFAULT 1");
+  ensureColumn(db, "finance_methods", "fees_json", "TEXT NOT NULL DEFAULT '{}'");
+  ensureColumn(db, "finance_methods", "monthly", "INTEGER NOT NULL DEFAULT 0");
   db.exec("CREATE INDEX IF NOT EXISTS idx_tx_account ON transactions(account_id) WHERE account_id IS NOT NULL");
   // Só receita paga taxa e demora para cair; despesa sai na hora.
   const regra = (campo) => `(SELECT ${campo} FROM finance_methods WHERE clinic_id = NEW.clinic_id AND method = NEW.method)`;
+  const taxa = regra(`CASE WHEN NEW.installments > 1 THEN COALESCE(json_extract(fees_json, '$."' || NEW.installments || '"'), fee_pct) ELSE fee_pct END`);
   const aplicar = (conta) => `
     UPDATE transactions SET
       account_id = ${conta},
-      fee_cents = CASE WHEN NEW.type = 'income' THEN COALESCE(CAST(ROUND(NEW.amount_cents * ${regra("fee_pct")} / 100.0) AS INTEGER), 0) ELSE 0 END,
-      settle_on = CASE WHEN NEW.type = 'income' AND ${regra("days")} > 0 THEN date(NEW.paid_at, '-3 hours', '+' || ${regra("days")} || ' days') END
+      fee_cents = CASE WHEN NEW.type = 'income' THEN COALESCE(CAST(ROUND(NEW.amount_cents * ${taxa} / 100.0) AS INTEGER), 0) ELSE 0 END,
+      settle_on = CASE WHEN NEW.type = 'income' AND ${regra("days")} > 0 THEN date(NEW.paid_at, '-3 hours', '+' || ${regra("days")} || ' days') END,
+      settle_parts = CASE WHEN NEW.type = 'income' AND NEW.installments > 1 AND ${regra("monthly")} = 1 THEN NEW.installments ELSE 1 END
     WHERE id = NEW.id;`;
   db.exec(`
     DROP TRIGGER IF EXISTS trg_tx_conta_nova;
@@ -81,7 +89,7 @@ export function ensureContasSchema(db) {
       WHEN NEW.status = 'paid' AND OLD.status = 'paid' AND (NEW.method != OLD.method OR NEW.amount_cents != OLD.amount_cents)
     BEGIN ${aplicar(`CASE WHEN NEW.method = OLD.method THEN NEW.account_id ELSE ${regra("account_id")} END`)} END;
     CREATE TRIGGER trg_tx_conta_sai AFTER UPDATE OF status ON transactions WHEN NEW.status != 'paid' AND OLD.status = 'paid'
-    BEGIN UPDATE transactions SET account_id = NULL, fee_cents = 0, settle_on = NULL WHERE id = NEW.id; END;
+    BEGIN UPDATE transactions SET account_id = NULL, fee_cents = 0, settle_on = NULL, settle_parts = 1 WHERE id = NEW.id; END;
   `);
 }
 
@@ -93,11 +101,15 @@ export function contaDe(db, clinicId, id) {
   return c;
 }
 
+/** Parcelado que a maquininha paga mês a mês: quanto já caiu até @hoje (uma parcela a cada 30 dias). */
+const CAIU = `CASE WHEN ${DIA} > @hoje THEN 0 WHEN t.settle_parts <= 1 THEN (${LIQUIDO})
+  ELSE (${LIQUIDO}) * MIN(t.settle_parts, CAST((julianday(@hoje) - julianday(${DIA})) / 30 AS INTEGER) + 1) / t.settle_parts END`;
+
 /** Saldo de uma conta: `saldo` já caiu, `aCair` ainda vem. */
 function saldoDe(db, conta, hoje = getSaoPauloTodayDateStr()) {
   const t = db
     .prepare(`
-      SELECT COALESCE(SUM(CASE WHEN ${DIA} <= @hoje THEN ${LIQUIDO} END), 0) AS caiu, COALESCE(SUM(CASE WHEN ${DIA} > @hoje THEN ${LIQUIDO} END), 0) AS vem
+      SELECT COALESCE(SUM(${CAIU}), 0) AS caiu, COALESCE(SUM(${LIQUIDO}), 0) - COALESCE(SUM(${CAIU}), 0) AS vem
       FROM transactions t WHERE ${VIVOS} AND t.account_id = @id AND julianday(t.paid_at) >= julianday(@desde)
     `)
     .get({ c: conta.clinic_id, id: conta.id, desde: conta.since, hoje });
@@ -148,7 +160,7 @@ export function createContasRouter(db) {
         const s = saldoDe(db, c);
         return { id: c.id, name: c.name, kind: c.kind, active: Boolean(c.active), desde: c.since, saldoCents: s.saldo, aCairCents: s.aCair };
       }),
-      formas: FORMAS.map((method) => ({ method, accountId: regras.get(method)?.account_id || null, feePct: regras.get(method)?.fee_pct || 0, days: regras.get(method)?.days || 0 })),
+      formas: FORMAS.map((method) => ({ method, accountId: regras.get(method)?.account_id || null, feePct: regras.get(method)?.fee_pct || 0, days: regras.get(method)?.days || 0, taxas: safeJsonParse(regras.get(method)?.fees_json, {}), mensal: Boolean(regras.get(method)?.monthly) })),
       semConta: { n: sem.n, cents: sem.v },
     };
   };
@@ -208,12 +220,21 @@ export function createContasRouter(db) {
       if (!FORMAS.includes(f?.method)) throw falha(400, "Forma de pagamento inválida.", "INVALID_METHOD");
       if (!(taxa >= 0 && taxa <= 30)) throw falha(400, "A taxa vai de 0 a 30%.", "INVALID_FEE");
       if (!Number.isInteger(dias) || dias < 0 || dias > 365) throw falha(400, "O prazo vai de 0 a 365 dias.", "INVALID_DAYS");
-      return { method: f.method, conta: contaDe(db, req.clinic.id, f.accountId)?.id || null, taxa, dias };
+      // Só o crédito parcela. Vez sem taxa própria usa a taxa à vista.
+      const taxas = {};
+      if (f.method === "cartao_credito")
+        for (const [n, v] of Object.entries(f.taxas && typeof f.taxas === "object" ? f.taxas : {})) {
+          if (v === "" || v === null) continue;
+          if (!(Number.isInteger(Number(n)) && n >= 2 && n <= MAX_PARCELAS)) throw falha(400, `O parcelado vai de 2 a ${MAX_PARCELAS} vezes.`, "INVALID_INSTALLMENTS");
+          if (!(Number(v) >= 0 && Number(v) <= 30)) throw falha(400, "A taxa vai de 0 a 30%.", "INVALID_FEE");
+          taxas[Number(n)] = Number(v);
+        }
+      return { method: f.method, conta: contaDe(db, req.clinic.id, f.accountId)?.id || null, taxa, dias, taxas: JSON.stringify(taxas), mensal: f.method === "cartao_credito" && f.mensal ? 1 : 0 };
     });
     if (!novas.length) throw falha(400, "Envie as formas de pagamento.", "MISSING_METHODS");
     transacao(db, () => {
       for (const f of novas)
-        db.prepare("INSERT INTO finance_methods (clinic_id, method, account_id, fee_pct, days) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET account_id = excluded.account_id, fee_pct = excluded.fee_pct, days = excluded.days").run(req.clinic.id, f.method, f.conta, f.taxa, f.dias);
+        db.prepare("INSERT INTO finance_methods (clinic_id, method, account_id, fee_pct, days, fees_json, monthly) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET account_id = excluded.account_id, fee_pct = excluded.fee_pct, days = excluded.days, fees_json = excluded.fees_json, monthly = excluded.monthly").run(req.clinic.id, f.method, f.conta, f.taxa, f.dias, f.taxas, f.mensal);
     });
     audit(db, req, "contas.formas", { meta: { formas: novas } });
     res.json(estado(req));
@@ -264,12 +285,19 @@ export function createContasRouter(db) {
     if (c) p.id = c.id;
     const tx = db
       .prepare(`
-        SELECT t.id, t.type, t.description, t.amount_cents, t.fee_cents, t.method, t.paid_at, ${DIA} AS dia, ${LIQUIDO} AS v, p.name AS paciente
+        SELECT t.id, t.type, t.description, t.amount_cents, t.fee_cents, t.method, t.paid_at, t.installments, t.settle_parts, ${DIA} AS dia, ${LIQUIDO} AS v, p.name AS paciente
         FROM transactions t LEFT JOIN patients p ON p.id = t.patient_id
         WHERE ${VIVOS} AND ${c ? "t.account_id = @id" : "t.account_id IS NULL"} AND julianday(t.paid_at) >= julianday(@desde) AND ${DIA} <= @ate
       `)
       .all(p)
-      .map((t) => ({ id: t.id, tipo: "lancamento", dia: t.dia, em: new Date(t.paid_at).toISOString(), texto: t.paciente || t.description, detalhe: t.paciente ? t.description : "", method: t.method, brutoCents: t.amount_cents, taxaCents: t.fee_cents, valorCents: t.v, receita: t.type === "income" }));
+      .flatMap((t) => {
+        // Uma linha por parcela, no dia em que cada uma cai; as partes somam o líquido exato.
+        const n = t.settle_parts;
+        const ate_ = (k) => Math.trunc((t.v * k) / n);
+        return Array.from({ length: n }, (_, k) => ({ ...t, k: k + 1, dia: addDaysToDateStr(t.dia, 30 * k), v: ate_(k + 1) - ate_(k) }));
+      })
+      .filter((t) => t.dia <= ate)
+      .map((t) => ({ parcelas: t.installments, parte: t.settle_parts > 1 ? t.k : null, id: t.id, tipo: "lancamento", dia: t.dia, em: new Date(t.paid_at).toISOString(), texto: t.paciente || t.description, detalhe: t.paciente ? t.description : "", method: t.method, brutoCents: t.amount_cents, taxaCents: t.fee_cents, valorCents: t.v, receita: t.type === "income" }));
     const mv = c
       ? db
           .prepare(`

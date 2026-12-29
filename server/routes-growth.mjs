@@ -1607,6 +1607,9 @@ export function createGrowthAdminRouter(db) {
     const paidAt =
       status === "paid" ? existing.paid_at || new Date().toISOString() : status === "pending" ? null : existing.paid_at;
     if (status !== existing.status || amountCents !== existing.amount_cents || professionalId !== existing.professional_id || method !== existing.method || category !== existing.category) {
+      if (existing.sale_id && (amountCents !== existing.amount_cents || (status !== existing.status && status !== "paid"))) {
+        return res.status(409).json({ error: "Este lançamento é de uma venda. Mude ou desfaça em Caixa > Vendas.", code: "SALE_LOCKED" });
+      }
       try {
         travaRepasse(db, existing.id);
       } catch (e) {
@@ -1637,10 +1640,13 @@ export function createGrowthAdminRouter(db) {
   router.delete("/finance/transactions/:id", (req, res) => {
     const clinic = req.clinic;
     const existing = db
-      .prepare("SELECT id FROM transactions WHERE id = ? AND clinic_id = ? LIMIT 1")
+      .prepare("SELECT id, sale_id FROM transactions WHERE id = ? AND clinic_id = ? LIMIT 1")
       .get(req.params.id, clinic.id);
     if (!existing) {
       return res.status(404).json({ error: "Lançamento não encontrado.", code: "NOT_FOUND" });
+    }
+    if (existing.sale_id) {
+      return res.status(409).json({ error: "Este lançamento é de uma venda. Desfaça em Caixa > Vendas.", code: "SALE_LOCKED" });
     }
     try {
       travaRepasse(db, existing.id);

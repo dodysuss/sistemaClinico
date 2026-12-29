@@ -235,6 +235,7 @@ export function createClientesRouter(db) {
       const novo = {
         phone: ou("phone"), email: ou("email"), cpf: ou("cpf"), birth_date: ou("birth_date"), sex: ou("sex"), mother_name: ou("mother_name"),
         social_name: ou("social_name"), race_color: ou("race_color"), blood_type: ou("blood_type"), contract_id: a.contract_id || b.contract_id,
+        ...(a.referral_name ? {} : { referral_id: b.referral_id, referral_name: b.referral_name, referral_by: b.referral_by }),
         utm_source: ou("utm_source"), utm_campaign: ou("utm_campaign"),
         address_json: temAlgo(a.address_json) ? a.address_json : b.address_json,
         emergency_contact_json: temAlgo(a.emergency_contact_json) ? a.emergency_contact_json : b.emergency_contact_json,

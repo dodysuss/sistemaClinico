@@ -56,7 +56,7 @@ const EditarConta: React.FC<{ conta: ContaFinanceira | null; onClose: () => void
 };
 
 const TaxasEPrazos: React.FC<{ estado: ContasEstado; onClose: () => void; onSalvo: Salvo }> = ({ estado, onClose, onSalvo }) => {
-  const [l, setL] = useState(() => estado.formas.map((f) => ({ ...f, taxa: f.feePct ? String(f.feePct).replace(".", ",") : "", prazo: f.days ? String(f.days) : "" })));
+  const [l, setL] = useState(() => estado.formas.map((f) => ({ ...f, taxa: f.feePct ? String(f.feePct).replace(".", ",") : "", prazo: f.days ? String(f.days) : "", vezes: Object.fromEntries(Object.entries(f.taxas || {}).map(([n, v]) => [n, String(v).replace(".", ",")])) as Record<string, string> })));
   const muda = (i: number, v: Partial<(typeof l)[number]>) => setL((x) => x.map((f, k) => (k === i ? { ...f, ...v } : f)));
   return (
     <Formulario
@@ -65,7 +65,7 @@ const TaxasEPrazos: React.FC<{ estado: ContasEstado; onClose: () => void; onSalv
       larga
       botao="Salvar taxas"
       onClose={onClose}
-      enviar={async () => onSalvo(await api.contas.formas(l.map((f) => ({ method: f.method, accountId: f.accountId, feePct: Number(f.taxa.replace(",", ".")) || 0, days: Number(f.prazo) || 0 }))), "Taxas e prazos salvos.")}
+      enviar={async () => onSalvo(await api.contas.formas(l.map((f) => ({ method: f.method, accountId: f.accountId, feePct: Number(f.taxa.replace(",", ".")) || 0, days: Number(f.prazo) || 0, mensal: f.mensal, taxas: Object.fromEntries(Object.entries(f.vezes).filter(([, v]) => v.trim()).map(([n, v]) => [n, Number(v.replace(",", "."))])) }))), "Taxas e prazos salvos.")}
     >
       <div className="es-largo ct-formas">
         {l.map((f, i) => {
@@ -85,6 +85,20 @@ const TaxasEPrazos: React.FC<{ estado: ContasEstado; onClose: () => void; onSalv
               <label>Prazo (dias)
                 <input className="input mono" inputMode="numeric" aria-label={`Prazo de ${nome} (dias)`} placeholder="0" value={f.prazo} onChange={(e) => muda(i, { prazo: e.target.value.replace(/\D/g, "").slice(0, 3) })} />
               </label>
+              {f.method === "cartao_credito" && (
+                <details className="ct-vezes">
+                  <summary>Parcelado</summary>
+                  <label className="et-check"><input type="checkbox" checked={Boolean(f.mensal)} onChange={(e) => muda(i, { mensal: e.target.checked })} /> A maquininha paga uma parte por mês</label>
+                  <p className="field-hint">Taxa de cada número de parcelas. Em branco, usa a taxa do crédito.</p>
+                  <div>
+                    {Array.from({ length: 11 }, (_, k) => String(k + 2)).map((n) => (
+                      <label key={n}>{n}x (%)
+                        <input className="input mono" inputMode="decimal" aria-label={`Taxa em ${n} vezes (%)`} placeholder={f.taxa || "0"} value={f.vezes[n] || ""} onChange={(e) => muda(i, { vezes: { ...f.vezes, [n]: e.target.value.replace(/[^\d.,]/g, "").slice(0, 5) } })} />
+                      </label>
+                    ))}
+                  </div>
+                </details>
+              )}
             </fieldset>
           );
         })}
@@ -279,11 +293,11 @@ export const FinanceContas: React.FC = () => {
             {ext && ext.linhas.length > 0 && (
               <ul className="ct-linhas">
                 {ext.linhas.map((l) => (
-                  <li key={l.id}>
+                  <li key={`${l.id}-${l.parte || 0}`}>
                     <time className="mono">{diaBr(l.dia).slice(0, 5)}</time>
                     <span className="ct-quem">
                       <strong>{l.texto}</strong>
-                      <small>{[l.detalhe, l.method && nomeDaForma(l.method), l.taxaCents ? `taxa ${formatCurrency(l.taxaCents)}` : ""].filter(Boolean).join(" · ")}</small>
+                      <small>{[l.detalhe, l.method && nomeDaForma(l.method), l.parte ? `parte ${l.parte} de ${l.parcelas}` : l.parcelas && l.parcelas > 1 ? `${l.parcelas}x` : "", l.taxaCents ? `taxa ${formatCurrency(l.taxaCents)}` : ""].filter(Boolean).join(" · ")}</small>
                     </span>
                     <span className="ct-valor">
                       <b className={`mono ${l.valorCents < 0 ? "is-sai" : "is-entra"}`}>{l.valorCents < 0 ? "-" : "+"} {formatCurrency(Math.abs(l.valorCents))}</b>

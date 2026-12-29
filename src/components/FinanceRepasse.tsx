@@ -40,9 +40,10 @@ const Pagar: React.FC<{ p: RepasseProfissional; de: string; ate: string; onClose
 const Regras: React.FC<{ config: RepassesEstado["config"]; onClose: () => void; onSalvo: () => void }> = ({ config, onClose, onSalvo }) => {
   const [taxa, setTaxa] = useState(config.descontaTaxa);
   const [custo, setCusto] = useState(config.custo);
+  const [produto, setProduto] = useState(config.produtoPct ? String(config.produtoPct).replace(".", ",") : "");
   return (
     <Formulario titulo="Regras do repasse" sub="Vale para o que ainda não foi pago." botao="Salvar regras" onClose={onClose} enviar={async () => {
-      await api.repasses.config({ descontaTaxa: taxa, custo });
+      await api.repasses.config({ descontaTaxa: taxa, custo, produtoPct: Number(produto.replace(",", ".")) || 0 });
       onSalvo();
     }}>
       <label className="et-check es-largo"><input type="checkbox" checked={taxa} onChange={(e) => setTaxa(e.target.checked)} /> Descontar a taxa do cartão antes da comissão</label>
@@ -53,6 +54,9 @@ const Regras: React.FC<{ config: RepassesEstado["config"]; onClose: () => void; 
         ))}
         <span className="field-hint">{custo === "estoque" ? "Usa o preço de compra do lote: materiais do serviço e injetáveis do mapa ligado ao atendimento." : custo === "cadastro" ? "É o Custo de cada serviço, em Serviços." : "A comissão é calculada sobre todo o valor recebido."}</span>
       </fieldset>
+      <Campo id="rp-produto" label="Comissão de produto vendido (%)" dica="Vale para o produto que teve um profissional escolhido na venda." largo>
+        <input id="rp-produto" className="input mono" inputMode="decimal" placeholder="0" value={produto} onChange={(e) => setProduto(e.target.value.replace(/[^\d.,]/g, "").slice(0, 5))} />
+      </Campo>
     </Formulario>
   );
 };

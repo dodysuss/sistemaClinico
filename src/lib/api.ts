@@ -1428,8 +1428,11 @@ export interface CaixaItem {
   id: string;
   /** Só o que foi lançado aqui no caixa pode ser desfeito aqui. */
   moveId: string | null;
-  /** Pagamento de uma venda de produtos: desfazer volta a venda inteira. */
+  /** Pagamento de uma venda: abre os detalhes dela. */
   vendaId?: string | null;
+  /** Parte de uma venda em aberto, recebida depois: desfazer volta só esta parte. */
+  recebimento?: boolean;
+  parcelas?: number;
   kind: CaixaTipo;
   amountCents: number;
   method: string;
@@ -1441,33 +1444,133 @@ export interface CaixaItem {
   dia: string;
 }
 /** Preços em centavos; `tem` é quanto dá para vender agora. */
+export interface CampoDaVenda {
+  id?: string;
+  name: string;
+  type: "texto" | "lista" | "numero" | "data";
+  options: string[];
+  required: boolean;
+  active: boolean;
+}
+export interface AjustesDaVenda {
+  limiteDesconto: number;
+  campos: CampoDaVenda[];
+}
+export interface AtendimentoAReceber {
+  id: string;
+  name: string;
+  dia: string;
+  hora: string;
+  professionalId: string | null;
+  profissional: string;
+  preco: number;
+  jaPago: number;
+}
 export interface CaixaCatalogo {
+  servicos: Array<{ id: string; name: string; categoria: string; minutos: number; preco: number }>;
+  profissionais: Array<{ id: string; name: string }>;
+  campos: CampoDaVenda[];
+  gestao: boolean;
+  limiteDesconto: number;
+  /** Só para a gestão: taxa de cada forma por número de parcelas. */
+  taxas: Record<string, Record<string, number>>;
   produtos: Array<{ id: string; name: string; codigo: string; preco: number; tem: number }>;
   kits: Array<{ id: string; name: string; preco: number; tem: number; itens: Array<{ produtoId: string; qty: number; nome: string }> }>;
 }
+export type VendaKind = "produto" | "kit" | "servico" | "atendimento";
+export interface PagamentoInput {
+  method: string;
+  amountCents: number;
+  parcelas?: number;
+  /** Dia em que o dinheiro entrou, se não foi hoje. */
+  pagoEm?: string;
+}
+export interface VendaResumo {
+  id: string;
+  em: string;
+  dia: string;
+  hora: string;
+  paciente: string;
+  texto: string;
+  totalCents: number;
+  faltaCents: number;
+  recebidoCents: number;
+  vence: string | null;
+  por: string;
+  desfeita: boolean;
+}
+export interface VendaDetalhe extends VendaResumo {
+  brutoCents: number;
+  descontoCents: number;
+  campos: Array<{ id: string; name: string; type: CampoDaVenda["type"]; value: string }>;
+  itens: Array<{ kind: VendaKind; name: string; qty: number; preco: number; lista: number; netCents: number; profissional: string }>;
+  pagamentos: Array<{ em: string; method: string; parcelas: number; amountCents: number }>;
+  podeDesfazer: boolean;
+}
+export interface OpcaoOrigem {
+  id: string;
+  name: string;
+  campanha: string;
+  rotulo: string;
+  pacientes: number;
+}
+export interface RespostaOrigem {
+  optionId: string | null;
+  rotulo: string;
+  por: string;
+}
+export interface OrigemLinha {
+  nome: string;
+  pacientes: number;
+  atendidos: number;
+  pagoCents: number;
+}
 export interface VendaInput {
-  itens: Array<{ kind: "produto" | "kit"; id: string; qty: number }>;
+  itens: Array<{ kind: VendaKind; id: string; qty: number; precoCents?: number; descontoCents?: number; professionalId?: string }>;
+  campos?: Record<string, string>;
+  /** Aceita receber menos que o total: o resto fica a receber do paciente até `vence`. */
+  emAberto?: boolean;
+  vence?: string;
   discountCents: number;
   /** O que apareceu na tela: se o preço mudou, o servidor recusa. */
   totalCents: number;
   patientId?: string;
-  pagamentos: Array<{ method: string; amountCents: number }>;
+  pagamentos: PagamentoInput[];
+}
+export interface CaixaResumo {
+  entradasCents: number;
+  /** Só para a gestão. */
+  taxasCents?: number;
+  nVendas: number;
+  ticketCents: number;
+  porForma: Record<string, number>;
+  sangriaCents: number;
+  reforcoCents: number;
+  despesaCents: number;
+  gavetaCents: number;
+  itens: CaixaItem[];
+}
+export interface CaixaAnterior extends CaixaResumo {
+  id: string;
+  openingCents: number;
+  openedAt: string;
+  openedBy: string;
+  closedAt: string;
+  closedBy: string;
+  countedCents: number;
+  expectedCents: number;
+  note: string;
 }
 export interface CaixaEstado {
-  caixa: null | {
+  gestao: boolean;
+  emAberto: { n: number; cents: number; vencidas: number };
+  caixa: null | (CaixaResumo & {
     id: string;
     openingCents: number;
     openedAt: string;
     openedBy: string;
     deOutroDia: boolean;
-    entradasCents: number;
-    porForma: Record<string, number>;
-    sangriaCents: number;
-    reforcoCents: number;
-    despesaCents: number;
-    gavetaCents: number;
-    itens: CaixaItem[];
-  };
+  });
   ultimoContadoCents: number | null;
   historico: Array<{ id: string; openedAt: string; openedBy: string; closedAt: string; closedBy: string; incomeCents: number; expectedCents: number; countedCents: number; note: string }>;
   fechamento?: { expectedCents: number; countedCents: number; diferencaCents: number; incomeCents: number };
@@ -1486,6 +1589,9 @@ export interface FormaDaConta {
   accountId: string | null;
   feePct: number;
   days: number;
+  /** Só no crédito: taxa por número de parcelas e se o dinheiro cai uma parte por mês. */
+  taxas?: Record<string, number>;
+  mensal?: boolean;
 }
 export interface ContasEstado {
   contas: ContaFinanceira[];
@@ -1504,6 +1610,9 @@ export interface LinhaExtrato {
   valorCents: number;
   saldoCents: number;
   receita: boolean;
+  parcelas?: number;
+  /** Qual parte do parcelado caiu neste dia. */
+  parte?: number | null;
 }
 export interface ExtratoConta {
   inicioCents: number;
@@ -1547,7 +1656,7 @@ export interface RepassePago extends ContaDoRepasse {
 }
 export type RepasseDetalhe = RepassePago & { itens: RepasseItem[] };
 export interface RepassesEstado {
-  config: { descontaTaxa: boolean; custo: "nao" | "cadastro" | "estoque" };
+  config: { descontaTaxa: boolean; custo: "nao" | "cadastro" | "estoque"; produtoPct: number };
   profissionais: RepasseProfissional[];
   pagos: RepassePago[];
 }
@@ -2718,8 +2827,27 @@ export const api = {
     lancar: (body: { kind: CaixaTipo; amountCents: number; method?: string; description?: string }) => request<CaixaEstado>("/api/admin/caixa/movimentos", { method: "POST", body }),
     desfazer: (id: string) => request<CaixaEstado>(`/api/admin/caixa/movimentos/${encodeURIComponent(id)}/desfazer`, { method: "POST", body: {} }),
     catalogo: () => request<CaixaCatalogo>("/api/admin/caixa/catalogo"),
-    vender: (body: VendaInput) => request<CaixaEstado>("/api/admin/caixa/vendas", { method: "POST", body }),
+    vender: (body: VendaInput) => request<CaixaEstado & { venda: { id: string; faltaCents: number } }>("/api/admin/caixa/vendas", { method: "POST", body }),
+    atendimentos: (patientId: string) => request<{ atendimentos: AtendimentoAReceber[] }>("/api/admin/caixa/atendimentos", { query: { patientId } }),
+    vendas: (query: { de: string; ate: string } | { abertas: string }) => request<{ vendas: VendaResumo[] }>("/api/admin/caixa/vendas", { query }),
+    venda: (id: string) => request<{ venda: VendaDetalhe }>(`/api/admin/caixa/vendas/${encodeURIComponent(id)}`),
+    receber: (id: string, body: { pagamentos: PagamentoInput[]; vence?: string }) => request<CaixaEstado & { venda: { faltaCents: number } }>(`/api/admin/caixa/vendas/${encodeURIComponent(id)}/receber`, { method: "POST", body }),
+    desfazerVenda: (id: string) => request<CaixaEstado>(`/api/admin/caixa/vendas/${encodeURIComponent(id)}/desfazer`, { method: "POST", body: {} }),
+    ajustes: () => request<AjustesDaVenda>("/api/admin/caixa/ajustes"),
+    salvarAjustes: (body: AjustesDaVenda) => request<AjustesDaVenda>("/api/admin/caixa/ajustes", { method: "PUT", body }),
+    anterior: (id: string) => request<{ caixa: CaixaAnterior }>(`/api/admin/caixa/anteriores/${encodeURIComponent(id)}`),
+    reabrir: () => request<CaixaEstado>("/api/admin/caixa/reabrir", { method: "POST", body: {} }),
     fechar: (body: { countedCents: number; note?: string }) => request<CaixaEstado>("/api/admin/caixa/fechar", { method: "POST", body }),
+  },
+
+  /* ---------- COMO CONHECEU ---------- */
+  origens: {
+    listar: () => request<{ opcoes: OpcaoOrigem[] }>("/api/admin/origens"),
+    salvar: (body: { id?: string; name: string; campanha: string }) => request<{ opcoes: OpcaoOrigem[] }>(`/api/admin/origens${body.id ? `/${encodeURIComponent(body.id)}` : ""}`, { method: body.id ? "PUT" : "POST", body }),
+    tirar: (id: string) => request<{ opcoes: OpcaoOrigem[] }>(`/api/admin/origens/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    paciente: (id: string) => request<{ opcoes: OpcaoOrigem[]; resposta: RespostaOrigem }>(`/api/admin/origens/paciente/${encodeURIComponent(id)}`),
+    responder: (id: string, body: { optionId: string | null; por: string }) => request<{ resposta: RespostaOrigem }>(`/api/admin/origens/paciente/${encodeURIComponent(id)}`, { method: "PUT", body }),
+    relatorio: (query: { de: string; ate: string }) => request<{ linhas: OrigemLinha[] }>("/api/admin/origens/relatorio", { query }),
   },
 
   /* ---------- VOUCHERS ---------- */

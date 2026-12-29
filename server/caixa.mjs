@@ -7,11 +7,11 @@
  */
 import express from "express";
 import { createActiveClinicMiddleware, createRequireAuth, hasAccess } from "./auth.mjs";
-import { makeId } from "./db.mjs";
-import { agoraIso, autorDe, centavos, comErro, ehData, falha, limpo, transacao } from "./rotas-util.mjs";
+import { makeId, safeJsonParse } from "./db.mjs";
+import { agoraIso, autorDe, centavos, comErro, ehData, falha, limpo, pacienteDe, transacao } from "./rotas-util.mjs";
 import { addDaysToDateStr, getSaoPauloTodayDateStr, toSaoPauloIso } from "./routes-public.mjs";
 import { audit } from "./security.mjs";
-import { catalogo, desfazerVenda, ensureVendasSchema, produtosVendidos, vender } from "./vendas.mjs";
+import { ajustesDaVenda, atendimentosAReceber, catalogo, desfazerRecebimento, desfazerVenda, ensureVendasSchema, produtosVendidos, receberVenda, salvarAjustes, vendaDetalhe, vendasAbertas, vendasEntre, vendaViva, vender } from "./vendas.mjs";
 
 const METODOS = new Set(["pix", "dinheiro", "cartao_credito", "cartao_debito", "transferencia"]);
 /** entrada e despesa geram lançamento no financeiro; sangria e reforço, não. */
@@ -59,7 +59,7 @@ const horaSp = (iso) => (toSaoPauloIso(iso) || "").slice(11, 16);
 function pagosEntre(db, clinicId, de, ate) {
   return db
     .prepare(`
-      SELECT t.id, t.type, t.amount_cents, t.fee_cents, t.method, t.category, t.description, t.paid_at, p.name AS patient_name, s.id AS service_id, s.name AS service_name
+      SELECT t.id, t.type, t.amount_cents, t.fee_cents, t.method, t.category, t.description, t.paid_at, t.sale_id, t.appointment_id, t.installments, p.name AS patient_name, s.id AS service_id, s.name AS service_name
       FROM transactions t
       LEFT JOIN patients p ON p.id = t.patient_id
       LEFT JOIN appointments a ON a.id = t.appointment_id
@@ -71,12 +71,13 @@ function pagosEntre(db, clinicId, de, ate) {
     .filter((t) => diaSp(t.paid_at) >= de && diaSp(t.paid_at) <= ate);
 }
 
-/** Entradas, saídas e saldo da gaveta de um caixa aberto. */
+/** Entradas, saídas e saldo da gaveta de um caixa, da abertura até agora ou até o fechamento. */
 function resumoDoCaixa(db, sessao) {
   const inicio = Date.parse(sessao.opened_at);
+  const fim = sessao.closed_at ? Date.parse(sessao.closed_at) : Date.now();
   const movs = db.prepare("SELECT * FROM cash_moves WHERE session_id = ? ORDER BY created_at DESC").all(sessao.id);
   const porTx = new Map(movs.filter((m) => m.transaction_id).map((m) => [m.transaction_id, m]));
-  const recebidos = pagosEntre(db, sessao.clinic_id, diaSp(sessao.opened_at), addDaysToDateStr(getSaoPauloTodayDateStr(), 1)).filter((t) => t.type === "income" && Date.parse(t.paid_at) >= inicio && Date.parse(t.paid_at) <= Date.now());
+  const recebidos = pagosEntre(db, sessao.clinic_id, diaSp(sessao.opened_at), addDaysToDateStr(sessao.closed_at ? diaSp(sessao.closed_at) : getSaoPauloTodayDateStr(), 1)).filter((t) => t.type === "income" && Date.parse(t.paid_at) >= inicio && Date.parse(t.paid_at) <= fim);
   const porForma = {};
   for (const t of recebidos) porForma[t.method] = (porForma[t.method] || 0) + t.amount_cents;
   const soma = (f) => movs.filter((m) => !m.undone_at && f(m)).reduce((n, m) => n + m.amount_cents, 0);
@@ -84,16 +85,29 @@ function resumoDoCaixa(db, sessao) {
   const reforcoCents = soma((m) => m.kind === "reforco");
   const despesaCents = soma((m) => m.kind === "despesa");
   const despesaDinheiro = soma((m) => m.kind === "despesa" && m.method === "dinheiro");
+  // Uma venda gera vários lançamentos (um por profissional): aqui aparece uma linha por forma de pagamento.
+  const linhas = new Map();
+  for (const t of recebidos) {
+    const chave = t.sale_id ? [t.sale_id, porTx.get(t.id)?.receipt_id, t.method, t.installments, t.paid_at].join() : t.id;
+    const l = linhas.get(chave);
+    if (l) l.amount_cents += t.amount_cents;
+    else linhas.set(chave, { ...t });
+  }
+  // Atendimento, venda e plano contam como venda; entrada avulsa, não.
+  const vendidos = recebidos.filter((t) => t.category !== "avulso");
+  const nVendas = new Set(vendidos.map((t) => t.sale_id || t.appointment_id || t.id)).size;
   const itens = [
-    ...recebidos.map((t) => ({
+    ...[...linhas.values()].map((t) => ({
       id: t.id,
       moveId: porTx.get(t.id)?.id || null,
-      vendaId: porTx.get(t.id)?.sale_id || null,
+      vendaId: t.sale_id || null,
+      recebimento: Boolean(porTx.get(t.id)?.receipt_id),
+      parcelas: t.installments,
       kind: "entrada",
       amountCents: t.amount_cents,
       method: t.method,
       texto: t.patient_name || t.description || "Entrada",
-      detalhe: t.patient_name ? t.service_name || (t.category === "sinal_pix" ? "Sinal" : t.category === "produto" ? t.description.replace(/^Venda: /, "") : "") : "",
+      detalhe: t.patient_name ? (t.sale_id ? t.description.replace(/^Venda: /, "") : t.service_name || (t.category === "sinal_pix" ? "Sinal" : "")) : "",
       por: porTx.get(t.id)?.created_by || "",
       em: new Date(t.paid_at).toISOString(),
       hora: horaSp(t.paid_at),
@@ -105,6 +119,9 @@ function resumoDoCaixa(db, sessao) {
   ].sort((a, b) => b.em.localeCompare(a.em));
   return {
     entradasCents: recebidos.reduce((n, t) => n + t.amount_cents, 0),
+    taxasCents: recebidos.reduce((n, t) => n + t.fee_cents, 0),
+    nVendas,
+    ticketCents: nVendas ? Math.round(vendidos.reduce((n, t) => n + t.amount_cents, 0) / nVendas) : 0,
     porForma,
     sangriaCents,
     reforcoCents,
@@ -131,10 +148,16 @@ export function createCaixaRouter(db) {
 
   const estado = (req) => {
     const s = aberto(req.clinic.id);
+    const resumo = s && resumoDoCaixa(db, s);
+    // A taxa da maquininha é da gestão.
+    if (resumo && !hasAccess(req)) delete resumo.taxasCents;
+    const abertas = vendasAbertas(db, req.clinic.id);
     const fechados = db.prepare("SELECT * FROM cash_sessions WHERE clinic_id = ? AND closed_at IS NOT NULL ORDER BY closed_at DESC LIMIT 30").all(req.clinic.id);
     return {
+      gestao: hasAccess(req),
+      emAberto: { n: abertas.length, cents: abertas.reduce((n, v) => n + v.faltaCents, 0), vencidas: abertas.filter((v) => v.vence < getSaoPauloTodayDateStr()).length },
       caixa: s
-        ? { id: s.id, openingCents: s.opening_cents, openedAt: s.opened_at, openedBy: s.opened_by, deOutroDia: diaSp(s.opened_at) < getSaoPauloTodayDateStr(), ...resumoDoCaixa(db, s) }
+        ? { id: s.id, openingCents: s.opening_cents, openedAt: s.opened_at, openedBy: s.opened_by, deOutroDia: diaSp(s.opened_at) < getSaoPauloTodayDateStr(), ...resumo }
         : null,
       ultimoContadoCents: fechados[0]?.counted_cents ?? null,
       // A conferência dos dias anteriores é da gestão.
@@ -205,13 +228,96 @@ export function createCaixaRouter(db) {
 
   router.get("/caixa/catalogo", rota((req, res) => {
     exige(req);
-    res.json(catalogo(db, req.clinic.id));
+    const { limiteDesconto, campos } = ajustesDaVenda(db, req.clinic.id);
+    const credito = db.prepare("SELECT method, fee_pct, fees_json FROM finance_methods WHERE clinic_id = ?").all(req.clinic.id);
+    res.json({
+      ...catalogo(db, req.clinic.id),
+      profissionais: db.prepare("SELECT id, name FROM professionals WHERE clinic_id = ? AND active = 1 ORDER BY name").all(req.clinic.id),
+      campos: campos.filter((c) => c.active),
+      gestao: hasAccess(req),
+      limiteDesconto: hasAccess(req) ? 100 : limiteDesconto,
+      taxas: hasAccess(req) ? Object.fromEntries(credito.map((m) => [m.method, { 1: m.fee_pct, ...safeJsonParse(m.fees_json, {}) }])) : {},
+    });
+  }));
+
+  /** O que o paciente tem a pagar de atendimentos, para entrar na mesma venda. */
+  router.get("/caixa/atendimentos", rota((req, res) => {
+    exige(req);
+    res.json({ atendimentos: atendimentosAReceber(db, req.clinic.id, pacienteDe(db, req, req.query.patientId).id) });
+  }));
+
+  const soGestao = (req) => {
+    if (!hasAccess(req)) throw falha(403, "Isto é da gestão.", "ROLE_FORBIDDEN");
+  };
+  router.get("/caixa/ajustes", rota((req, res) => {
+    soGestao(req);
+    res.json(ajustesDaVenda(db, req.clinic.id));
+  }));
+  router.put("/caixa/ajustes", rota((req, res) => {
+    soGestao(req);
+    salvarAjustes(db, req.clinic.id, req.body);
+    audit(db, req, "caixa.ajustes", { meta: { limiteDesconto: Number(req.body.limiteDesconto), campos: req.body.campos.length } });
+    res.json(ajustesDaVenda(db, req.clinic.id));
+  }));
+
+  /** Vendas de um período ou, com `abertas`, tudo o que falta receber. */
+  router.get("/caixa/vendas", rota((req, res) => {
+    exige(req);
+    if (req.query.abertas) return res.json({ vendas: vendasAbertas(db, req.clinic.id) });
+    const { de, ate } = req.query;
+    if (!ehData(de) || !ehData(ate) || de > ate || addDaysToDateStr(de, 92) < ate) throw falha(400, "Período inválido (até 3 meses).", "INVALID_RANGE");
+    res.json({ vendas: vendasEntre(db, req.clinic.id, de, ate) });
+  }));
+  router.get("/caixa/vendas/:id", rota((req, res) => {
+    exige(req);
+    const v = vendaDetalhe(db, req.clinic.id, req.params.id);
+    res.json({ venda: { ...v, podeDesfazer: !v.desfeita && podeDesfazer(req, v.id) } });
+  }));
+  /** A recepção desfaz só o que está no caixa aberto; a gestão, qualquer venda. */
+  const podeDesfazer = (req, saleId) => {
+    if (hasAccess(req)) return true;
+    const s = aberto(req.clinic.id);
+    const v = db.prepare("SELECT created_at FROM sales WHERE id = ? AND clinic_id = ?").get(saleId, req.clinic.id);
+    return Boolean(s && v && v.created_at >= s.opened_at);
+  };
+  router.post("/caixa/vendas/:id/desfazer", rota((req, res) => {
+    exige(req);
+    const v = vendaViva(db, req.clinic.id, req.params.id);
+    if (!podeDesfazer(req, v.id)) throw falha(403, "Esta venda é de um caixa já fechado. Peça para a gestão.", "ROLE_FORBIDDEN");
+    transacao(db, () => desfazerVenda(db, req, v.id));
+    audit(db, req, "caixa.venda_desfeita", { meta: { vendaId: v.id, amountCents: v.total_cents } });
+    res.json(estado(req));
+  }));
+  router.post("/caixa/vendas/:id/receber", rota((req, res) => {
+    exige(req);
+    const r = receberVenda(db, req, exigeAberto(req), req.params.id, req.body);
+    audit(db, req, "caixa.venda_recebida", { meta: { vendaId: r.id, amountCents: r.recebidoCents } });
+    res.status(201).json({ ...estado(req), venda: r });
+  }));
+
+  /** Resumo de um caixa já fechado. */
+  router.get("/caixa/anteriores/:id", rota((req, res) => {
+    soGestao(req);
+    const s = db.prepare("SELECT * FROM cash_sessions WHERE id = ? AND clinic_id = ? AND closed_at IS NOT NULL").get(req.params.id, req.clinic.id);
+    if (!s) throw falha(404, "Caixa não encontrado.", "NOT_FOUND");
+    res.json({ caixa: { id: s.id, openingCents: s.opening_cents, openedAt: s.opened_at, openedBy: s.opened_by, closedAt: s.closed_at, closedBy: s.closed_by, countedCents: s.counted_cents, expectedCents: s.expected_cents, note: s.note, ...resumoDoCaixa(db, s) } });
+  }));
+
+  /** Reabre o último caixa fechado, se nenhum estiver aberto. A contagem anterior fica no registro de auditoria. */
+  router.post("/caixa/reabrir", rota((req, res) => {
+    soGestao(req);
+    if (aberto(req.clinic.id)) throw falha(409, "Feche o caixa atual antes de reabrir o anterior.", "CASH_ALREADY_OPEN");
+    const s = db.prepare("SELECT * FROM cash_sessions WHERE clinic_id = ? ORDER BY closed_at DESC LIMIT 1").get(req.clinic.id);
+    if (!s) throw falha(404, "Nenhum caixa para reabrir.", "NOT_FOUND");
+    db.prepare("UPDATE cash_sessions SET closed_at = NULL, closed_by = '', expected_cents = NULL, counted_cents = NULL, income_cents = NULL, note = '' WHERE id = ?").run(s.id);
+    audit(db, req, "caixa.reabrir", { meta: { sessionId: s.id, closedAt: s.closed_at, expectedCents: s.expected_cents, countedCents: s.counted_cents, note: s.note } });
+    res.json(estado(req));
   }));
 
   router.post("/caixa/vendas", rota((req, res) => {
     exige(req);
     const v = vender(db, req, exigeAberto(req), req.body);
-    audit(db, req, "caixa.venda", { meta: { vendaId: v.id, amountCents: v.totalCents, discountCents: Number(req.body.discountCents) || 0 } });
+    audit(db, req, "caixa.venda", { meta: { vendaId: v.id, amountCents: v.totalCents, faltaCents: v.faltaCents } });
     res.status(201).json({ ...estado(req), venda: v });
   }));
 
@@ -221,6 +327,7 @@ export function createCaixaRouter(db) {
     const m = db.prepare("SELECT * FROM cash_moves WHERE id = ? AND session_id = ? AND undone_at IS NULL").get(req.params.id, s.id);
     if (!m) throw falha(404, "Lançamento não encontrado neste caixa.", "NOT_FOUND");
     transacao(db, () => {
+      if (m.receipt_id) return desfazerRecebimento(db, req, m.receipt_id);
       if (m.sale_id) return desfazerVenda(db, req, m.sale_id);
       db.prepare("UPDATE cash_moves SET undone_at = ?, undone_by = ? WHERE id = ?").run(agoraIso(), autorDe(req), m.id);
       if (m.transaction_id) db.prepare("UPDATE transactions SET status = 'cancelled' WHERE id = ? AND clinic_id = ?").run(m.transaction_id, req.clinic.id);
@@ -266,7 +373,12 @@ export function createCaixaRouter(db) {
       s.n += 1;
       servicos.set(t.service_id, s);
     }
-    res.json({ de, ate, receitaCents: receita, despesaCents: despesa, taxasCents: taxas, resultadoCents: receita - despesa - taxas, servicos: [...servicos.values()].sort((a, b) => b.cents - a.cents).slice(0, 6), produtos: produtosVendidos(db, req.clinic.id, de, ate) });
+    // Serviço vendido sem horário marcado também conta entre os que mais venderam.
+    for (const v of produtosVendidos(db, req.clinic.id, de, ate, ["servico"])) {
+      const s = servicos.get(v.id) || { id: v.id, name: v.name, cents: 0, n: 0 };
+      servicos.set(v.id, { ...s, cents: s.cents + v.cents, n: s.n + v.n });
+    }
+    res.json({ de, ate, receitaCents: receita, despesaCents: despesa, taxasCents: taxas, resultadoCents: receita - despesa - taxas, servicos: [...servicos.values()].sort((a, b) => b.cents - a.cents).slice(0, 6), produtos: produtosVendidos(db, req.clinic.id, de, ate).slice(0, 6) });
   }));
 
   return router;

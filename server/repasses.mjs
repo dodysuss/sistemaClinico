@@ -8,7 +8,7 @@
 import express from "express";
 import { createActiveClinicMiddleware, createRequireAuth, hasAccess } from "./auth.mjs";
 import { contaDe, FORMAS } from "./contas.mjs";
-import { makeId } from "./db.mjs";
+import { ensureColumn, makeId } from "./db.mjs";
 import { agoraIso, autorDe, comErro, ehData, falha, limpo, transacao } from "./rotas-util.mjs";
 import { getSaoPauloTodayDateStr } from "./routes-public.mjs";
 import { audit } from "./security.mjs";
@@ -51,11 +51,12 @@ export function ensureRepassesSchema(db) {
     );
     CREATE INDEX IF NOT EXISTS idx_payout_items ON payout_items(payout_id);
   `);
+  ensureColumn(db, "payout_settings", "product_pct", "REAL NOT NULL DEFAULT 0");
 }
 
 export function configDoRepasse(db, clinicId) {
   const c = db.prepare("SELECT * FROM payout_settings WHERE clinic_id = ?").get(clinicId);
-  return { descontaTaxa: Boolean(c?.deduct_fee), custo: c?.cost_mode || "nao" };
+  return { descontaTaxa: Boolean(c?.deduct_fee), custo: c?.cost_mode || "nao", produtoPct: c?.product_pct || 0 };
 }
 
 /** Quanto cada atendimento gastou do estoque (materiais do serviço e injetáveis do mapa), pelo preço de compra do lote. */
@@ -85,11 +86,12 @@ export function comissoes(db, clinicId) {
   const linhas = db
     .prepare(`
       SELECT t.id, t.amount_cents, t.fee_cents, t.professional_id, t.appointment_id, t.description, date(t.paid_at, '-3 hours') AS dia,
-             a.status AS apt_status, sv.name AS servico, sv.cost_cents AS custo, sv.commission_pct AS pct_servico, pr.commission_pct AS pct_prof, p.name AS paciente
+             a.status AS apt_status, COALESCE(sv.name, si.name) AS servico, sv.cost_cents AS custo, si.id AS item_id, si.kind AS item_kind, si.qty AS item_qty, sv.commission_pct AS pct_servico, pr.commission_pct AS pct_prof, p.name AS paciente
       FROM transactions t
       JOIN professionals pr ON pr.id = t.professional_id
       LEFT JOIN appointments a ON a.id = t.appointment_id
-      LEFT JOIN services sv ON sv.id = a.service_id
+      LEFT JOIN sale_items si ON si.id = t.sale_item_id
+      LEFT JOIN services sv ON sv.id = COALESCE(a.service_id, CASE WHEN si.kind = 'servico' THEN si.ref_id END)
       LEFT JOIN patients p ON p.id = t.patient_id
       WHERE t.clinic_id = ? AND t.type = 'income' AND t.status = 'paid' AND t.paid_at IS NOT NULL
       ORDER BY julianday(t.paid_at), t.id
@@ -97,19 +99,23 @@ export function comissoes(db, clinicId) {
     .all(clinicId);
   // O que os repasses pagos já descontaram sai antes, mesmo que um pagamento anterior ainda esteja em aberto.
   const usado = new Map();
-  for (const t of linhas) if (t.appointment_id && pagos.has(t.id)) usado.set(t.appointment_id, (usado.get(t.appointment_id) || 0) + pagos.get(t.id).cost_cents);
+  // Serviço vendido sem horário marcado também tem custo, contado pelo item da venda.
+  const custeado = (t) => t.appointment_id || (t.item_kind === "servico" ? t.item_id : null);
+  for (const t of linhas) if (custeado(t) && pagos.has(t.id)) usado.set(custeado(t), (usado.get(custeado(t)) || 0) + pagos.get(t.id).cost_cents);
   return linhas.map((t) => {
-    const base = { id: t.id, professionalId: t.professional_id, dia: t.dia, texto: [t.paciente, t.servico].filter(Boolean).join(" · ") || t.description, bruto: t.amount_cents, varia: t.pct_servico !== null };
+    const base = { id: t.id, professionalId: t.professional_id, dia: t.dia, texto: [t.paciente, t.servico].filter(Boolean).join(" · ") || t.description, bruto: t.amount_cents, varia: t.pct_servico !== null || ["produto", "kit"].includes(t.item_kind) };
     const pg = pagos.get(t.id);
     if (pg) return { ...base, bruto: pg.gross_cents, taxa: pg.fee_cents, custo: pg.cost_cents, pct: pg.pct, repasse: pg.amount_cents, repasseId: pg.payout_id };
     const taxa = cfg.descontaTaxa ? t.fee_cents : 0;
     let custo = 0;
-    if (t.appointment_id && !["no_show", "cancelled"].includes(t.apt_status)) {
-      const total = doEstoque ? doEstoque.get(t.appointment_id) || 0 : cfg.custo === "cadastro" ? t.custo || 0 : 0;
-      custo = Math.min(Math.max(0, total - (usado.get(t.appointment_id) || 0)), t.amount_cents - taxa);
-      usado.set(t.appointment_id, (usado.get(t.appointment_id) || 0) + custo);
+    const chave = custeado(t);
+    if (chave && !["no_show", "cancelled"].includes(t.apt_status)) {
+      const total = doEstoque ? doEstoque.get(chave) || 0 : cfg.custo === "cadastro" ? (t.custo || 0) * (t.appointment_id ? 1 : t.item_qty) : 0;
+      custo = Math.min(Math.max(0, total - (usado.get(chave) || 0)), t.amount_cents - taxa);
+      usado.set(chave, (usado.get(chave) || 0) + custo);
     }
-    const pct = Number(t.pct_servico ?? t.pct_prof ?? 0);
+    // Produto vendido tem a comissão de produto, não a de atendimento.
+    const pct = Number(["produto", "kit"].includes(t.item_kind) ? cfg.produtoPct : t.pct_servico ?? t.pct_prof ?? 0);
     return { ...base, taxa, custo, pct, repasse: Math.round(((t.amount_cents - taxa - custo) * pct) / 100), repasseId: null };
   });
 }
@@ -173,7 +179,9 @@ export function createRepassesRouter(db) {
   router.put("/finance/repasses/config", rota((req, res) => {
     const custo = String(req.body?.custo || "nao");
     if (!CUSTOS.has(custo)) throw falha(400, "Escolha como descontar o custo.", "INVALID_COST_MODE");
-    db.prepare("INSERT INTO payout_settings (clinic_id, deduct_fee, cost_mode) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET deduct_fee = excluded.deduct_fee, cost_mode = excluded.cost_mode").run(req.clinic.id, req.body?.descontaTaxa ? 1 : 0, custo);
+    const produtoPct = Number(req.body?.produtoPct ?? configDoRepasse(db, req.clinic.id).produtoPct);
+    if (!(produtoPct >= 0 && produtoPct <= 100)) throw falha(400, "A comissão de produto vai de 0 a 100%.", "INVALID_COMMISSION");
+    db.prepare("INSERT INTO payout_settings (clinic_id, deduct_fee, cost_mode, product_pct) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET deduct_fee = excluded.deduct_fee, cost_mode = excluded.cost_mode, product_pct = excluded.product_pct").run(req.clinic.id, req.body?.descontaTaxa ? 1 : 0, custo, produtoPct);
     audit(db, req, "repasse.config", { meta: { descontaTaxa: Boolean(req.body?.descontaTaxa), custo } });
     res.json(configDoRepasse(db, req.clinic.id));
   }));

@@ -33,6 +33,7 @@ import {
   formatDateBr,
   type AdminContextResponse,
 } from "../lib/api";
+import { ComoConheceu } from "./ComoConheceu";
 import { ExamesPanel } from "./ExamesPanel";
 import { AnexosPanel } from "./AnexosPanel";
 import { FolhaDeRosto } from "./FolhaDeRosto";
@@ -1076,12 +1077,13 @@ export const PatientDrawer360: React.FC<{
                         </div>
                       )}
                       <div>
-                        <label className="field-label" htmlFor="p360-origem">Como conheceu a clínica</label>
+                        <label className="field-label" htmlFor="p360-origem">Canal de chegada</label>
                         <select id="p360-origem" className="select" value={form.source} onChange={(e) => setForm({ ...form, source: e.target.value })}>
                           {!ORIGENS.some(([k]) => k === form.source) && <option value={form.source}>{form.source || "Não informado"}</option>}
                           {ORIGENS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
                         </select>
                       </div>
+                      <ComoConheceu patientId={patientId} />
                       <div>
                         <label className="field-label" htmlFor="p360-etiquetas">Etiquetas</label>
                         <input id="p360-etiquetas" className="input" placeholder="Ex.: VIP, noiva 2027" value={form.tags} onChange={(e) => setForm({ ...form, tags: e.target.value })} />

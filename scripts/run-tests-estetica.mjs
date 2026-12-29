@@ -845,6 +845,196 @@ try {
     await cfg(false, "nao");
   });
 
+  await test("Venda completa: serviço, atendimento e produto juntos, comissão por item, parcelas com taxa própria e valor em aberto", async () => {
+    const q = (sql, ...a) => db.prepare(sql).get(...a);
+    const formas = (await dono("GET", "/finance/contas")).json.formas;
+    const credito = formas.find((f) => f.method === "cartao_credito");
+    const banco = (await dono("POST", "/finance/contas", { name: "Banco do parcelado", kind: "banco", saldoCents: 0 })).json.contas.find((c) => c.name === "Banco do parcelado").id;
+    const poe = (x) => dono("PUT", "/finance/formas", { formas: [{ ...credito, ...x }] });
+    assert.equal((await poe({ taxas: { 13: 5 } })).code, "INVALID_INSTALLMENTS");
+    assert.equal((await poe({ taxas: { 3: 31 } })).code, "INVALID_FEE");
+    assert.equal((await poe({ accountId: banco, feePct: 3, days: 30, taxas: { 3: 4.5 }, mensal: true })).status, 200);
+    const creme = (await dono("POST", "/estoque/produtos", { name: "Serum Completa", unit: "un", packSize: 1, precoVenda: 10000 })).json.id;
+    await dono("POST", "/estoque/entradas", { produtoId: creme, embalagens: 5 });
+    db.prepare("UPDATE services SET commission_pct = NULL, cost_cents = 2000 WHERE id = ?").run(servico.id);
+    db.prepare("UPDATE professionals SET commission_pct = 40 WHERE id = ?").run(prof);
+    await dono("PUT", "/finance/repasses/config", { descontaTaxa: true, custo: "cadastro", produtoPct: 10 });
+    const pid = await paciente("Venda Completa");
+    const apt = atendimento(pid, { preco: 30000 });
+
+    const cat = (await rec("GET", "/caixa/catalogo")).json;
+    const lista = cat.servicos.find((s) => s.id === servico.id).preco;
+    assert.deepEqual([cat.gestao, cat.taxas], [false, {}], "taxa é da gestão");
+    assert.equal((await dono("GET", "/caixa/catalogo")).json.taxas.cartao_credito[3], 4.5);
+    const doPac = async () => (await rec("GET", `/caixa/atendimentos?patientId=${pid}`)).json.atendimentos;
+    assert.deepEqual((await doPac()).map((a) => [a.id, a.preco]), [[apt, 30000]]);
+    assert.equal((await med("GET", `/caixa/atendimentos?patientId=${pid}`)).status, 403);
+
+    // Atendimento 300 (com 50 de desconto), serviço avulso com profissional e produto com profissional.
+    const itens = [
+      { kind: "atendimento", id: apt, qty: 1, descontoCents: 5000 },
+      { kind: "servico", id: servico.id, qty: 1, professionalId: prof },
+      { kind: "produto", id: creme, qty: 1, professionalId: prof },
+    ];
+    const total = 25000 + lista + 10000;
+    const base = { itens, discountCents: 0, totalCents: total, patientId: pid, pagamentos: [{ method: "cartao_credito", amountCents: 15000, parcelas: 3 }], emAberto: true, vence: addDaysToDateStr(hoje, 10) };
+    const conta = () => ["sales", "transactions", "cash_moves", "stock_moves"].map((x) => q(`SELECT COUNT(*) AS n FROM ${x}`).n).join();
+    const antes = conta();
+    for (const [muda, code] of [
+      [{ emAberto: false }, "PAYMENT_MISMATCH"],
+      [{ patientId: undefined, itens: itens.slice(1), totalCents: undefined }, "PATIENT_REQUIRED"],
+      [{ pagamentos: [{ method: "pix", amountCents: 15000, parcelas: 2 }] }, "INVALID_INSTALLMENTS"],
+      [{ pagamentos: [{ method: "pix", amountCents: 100, pagoEm: addDaysToDateStr(hoje, 1) }] }, "INVALID_DATE"],
+      [{ vence: addDaysToDateStr(hoje, -1) }, "INVALID_DATE"],
+      [{ itens: [{ ...itens[1], precoCents: 100 }], totalCents: 100 }, "PRICE_FORBIDDEN"],
+      [{ itens: [itens[0], itens[0]] }, "DUPLICATE_ITEM"],
+      [{ itens: [{ ...itens[1], professionalId: "outro" }] }, "INVALID_PROFESSIONAL"],
+      [{ itens: [{ kind: "atendimento", id: "apt_x", qty: 1 }] }, "ITEM_UNAVAILABLE"],
+    ]) assert.equal((await rec("POST", "/caixa/vendas", { ...base, ...muda })).code, code);
+    assert.equal(conta(), antes, "venda recusada não grava nada");
+
+    const r = await rec("POST", "/caixa/vendas", base);
+    assert.equal(r.status, 201, JSON.stringify(r.json));
+    const vid = r.json.venda.id;
+    assert.equal(r.json.venda.faltaCents, total - 15000);
+    assert.equal("taxasCents" in r.json.caixa, false, "taxa não aparece para a recepção");
+    assert.equal(r.json.caixa.itens.filter((i) => i.vendaId === vid).length, 1, "uma linha por forma, mesmo com três itens");
+    assert.equal(preco(apt), 25000, "o atendimento passa a valer o cobrado");
+    assert.deepEqual(await doPac(), [], "em aberto numa venda, não entra em outra");
+    const txs = db.prepare("SELECT * FROM transactions WHERE sale_id = ?").all(vid);
+    const soma = (f) => txs.filter(f).reduce((n, t) => n + t.amount_cents, 0);
+    assert.deepEqual([soma((t) => t.status === "paid"), soma((t) => t.status === "pending"), soma((t) => t.appointment_id === apt)], [15000, total - 15000, 25000]);
+    assert.ok(txs.filter((t) => t.status === "paid").every((t) => t.fee_cents === Math.round(t.amount_cents * 0.045) && t.settle_parts === 3 && t.settle_on === addDaysToDateStr(hoje, 30)));
+
+    // O dinheiro do cartão cai em três vezes, uma a cada 30 dias, e as partes somam o líquido.
+    const cta = txs.find((t) => t.status === "paid").account_id;
+    const cai = (await dono("GET", `/finance/contas/${cta}/extrato?de=${addDaysToDateStr(hoje, 1)}&ate=${addDaysToDateStr(hoje, 100)}`)).json.linhas.filter((l) => txs.some((t) => t.id === l.id));
+    assert.deepEqual([...new Set(cai.map((l) => l.dia))].sort(), [30, 60, 90].map((d) => addDaysToDateStr(hoje, d)));
+    assert.equal(cai.reduce((n, l) => n + l.valorCents, 0), txs.filter((t) => t.status === "paid").reduce((n, t) => n + t.amount_cents - t.fee_cents, 0));
+
+    // Só se recebe e se muda pela venda.
+    assert.equal((await rec("POST", `/dia/${apt}/pagamento`, { method: "pix", amountCents: 100 })).code, "SALE_OPEN");
+    const pend = txs.find((t) => t.status === "pending").id;
+    assert.equal((await dono("DELETE", `/finance/transactions/${pend}`)).code, "SALE_LOCKED");
+    assert.equal((await dono("PATCH", `/finance/transactions/${pend}`, { status: "cancelled" })).code, "SALE_LOCKED");
+
+    const falta = total - 15000;
+    assert.ok((await rec("GET", "/caixa/vendas?abertas=1")).json.vendas.some((v) => v.id === vid && v.faltaCents === falta && v.vence === base.vence));
+    const receber = (body) => rec("POST", `/caixa/vendas/${vid}/receber`, body);
+    assert.equal((await receber({ pagamentos: [{ method: "pix", amountCents: falta + 1 }] })).code, "PAYMENT_MISMATCH");
+    const parte = await receber({ pagamentos: [{ method: "dinheiro", amountCents: 7001 }] });
+    assert.equal(parte.json.venda.faltaCents, falta - 7001);
+    const linha = parte.json.caixa.itens.find((i) => i.recebimento && i.vendaId === vid);
+    assert.equal(linha.amountCents, 7001);
+    const volta = await rec("POST", `/caixa/movimentos/${linha.moveId}/desfazer`);
+    assert.equal(volta.status, 200);
+    let det = (await rec("GET", `/caixa/vendas/${vid}`)).json.venda;
+    assert.deepEqual([det.faltaCents, det.pagamentos.length, det.pagamentos[0].parcelas, det.podeDesfazer], [falta, 1, 3, true], "desfazer o recebimento só volta aquela parte");
+    assert.equal((await receber({ pagamentos: [{ method: "pix", amountCents: falta }] })).json.venda.faltaCents, 0);
+    assert.equal((await receber({ pagamentos: [{ method: "pix", amountCents: 1 }] })).code, "PAYMENT_MISMATCH");
+    det = (await rec("GET", `/caixa/vendas/${vid}`)).json.venda;
+    assert.deepEqual([det.descontoCents, det.itens.map((i) => i.netCents)], [5000, [25000, lista, 10000]]);
+
+    // Comissão: 40% do atendimento e do serviço, com taxa e custo; 10% do produto.
+    const rp = async () => (await dono("GET", `/finance/repasses?de=${hoje}&ate=${hoje}`)).json.profissionais.find((p) => p.id === prof).itens.filter((i) => txs.some((t) => t.id === i.id) || db.prepare("SELECT 1 FROM transactions WHERE id = ? AND sale_id = ?").get(i.id, vid));
+    const linhas = await rp();
+    const de = (t) => linhas.filter((i) => i.texto.includes(t));
+    assert.deepEqual([...new Set(de("Serum Completa").map((i) => i.pct))], [10]);
+    assert.equal(de("Serum Completa").reduce((n, i) => n + i.custo, 0), 0);
+    assert.equal(linhas.reduce((n, i) => n + i.custo, 0), 4000, "um custo do atendimento e um do serviço avulso");
+    assert.equal(linhas.reduce((n, i) => n + i.bruto, 0), total);
+
+    // Venda que entrou em repasse pago não se desfaz; sem o repasse, volta tudo.
+    db.prepare("INSERT INTO payouts (id, clinic_id, professional_name, date_from, date_to, gross_cents, fee_cents, cost_cents, amount_cents, created_at) VALUES ('rep_x', ?, 'T', ?, ?, 0, 0, 0, 0, ?)").run(C, hoje, hoje, agora());
+    db.prepare("INSERT INTO payout_items (transaction_id, payout_id, day, gross_cents, fee_cents, cost_cents, pct, amount_cents) VALUES (?, 'rep_x', ?, 0, 0, 0, 0, 0)").run(linhas[0].id, hoje);
+    assert.equal((await rec("POST", `/caixa/vendas/${vid}/desfazer`)).code, "PAYOUT_LOCKED");
+    assert.equal((await rec("GET", `/caixa/vendas/${vid}`)).json.venda.desfeita, false, "nada pela metade");
+    db.prepare("DELETE FROM payouts WHERE id = 'rep_x'").run();
+    assert.equal((await med("POST", `/caixa/vendas/${vid}/desfazer`)).status, 403);
+    assert.equal((await rec("POST", `/caixa/vendas/${vid}/desfazer`)).status, 200);
+    assert.equal((await rec("POST", `/caixa/vendas/${vid}/desfazer`)).code, "SALE_UNDONE");
+    assert.equal(preco(apt), 30000);
+    assert.equal(q("SELECT COUNT(*) AS n FROM transactions WHERE sale_id = ? AND status != 'cancelled'", vid).n, 0);
+    assert.deepEqual((await doPac()).map((a) => a.preco), [30000]);
+    assert.equal((await dono("GET", "/estoque")).json.produtos.find((p) => p.id === creme).lotes[0].saldo, 5);
+
+    // A gestão muda o preço; recebimento de outro dia não entra no caixa de hoje.
+    const cx = (await dono("GET", "/caixa")).json.caixa;
+    const ontem = addDaysToDateStr(hoje, -5);
+    const v2 = await dono("POST", "/caixa/vendas", { itens: [{ kind: "servico", id: servico.id, qty: 2, precoCents: 12345 }], totalCents: 24690, pagamentos: [{ method: "dinheiro", amountCents: 24690, pagoEm: ontem }] });
+    assert.equal(v2.status, 201, JSON.stringify(v2.json));
+    assert.equal(v2.json.caixa.gavetaCents, cx.gavetaCents);
+    assert.deepEqual((await dono("GET", `/caixa/vendas/${v2.json.venda.id}`)).json.venda.itens.map((i) => [i.preco, i.lista]), [[12345, lista]]);
+    await dono("POST", `/caixa/vendas/${v2.json.venda.id}/desfazer`);
+    await dono("PUT", "/finance/repasses/config", { descontaTaxa: false, custo: "nao", produtoPct: 0 });
+    await poe({});
+  });
+
+  await test("Campos da venda e limite de desconto: tipos, obrigatório, cópia na venda e só a gestão muda", async () => {
+    assert.equal((await rec("GET", "/caixa/ajustes")).status, 403);
+    assert.equal((await rec("PUT", "/caixa/ajustes", { limiteDesconto: 100, campos: [] })).status, 403);
+    const salvar = (campos, limiteDesconto = 10) => dono("PUT", "/caixa/ajustes", { limiteDesconto, campos });
+    assert.equal((await salvar([{ name: "X", type: "lista", options: [] }])).code, "INVALID_FIELD");
+    assert.equal((await salvar([{ name: "X", type: "texto" }, { name: "x", type: "texto" }])).code, "DUPLICATE_FIELD");
+    assert.equal((await salvar([], 101)).code, "INVALID_LIMIT");
+    const { campos } = (await salvar([{ name: "Comanda", type: "numero", required: true }, { name: "Turno", type: "lista", options: ["Manhã", "Tarde"] }, { name: "Retirada", type: "data" }])).json;
+    const [com, turno, ret] = campos.map((c) => c.id);
+    const vende = (extra) => rec("POST", "/caixa/vendas", { itens: [{ kind: "servico", id: servico.id, qty: 1 }], ...extra });
+    const valor = (await rec("GET", "/caixa/catalogo")).json.servicos.find((s) => s.id === servico.id).preco;
+    const pago = { pagamentos: [{ method: "pix", amountCents: valor }] };
+    assert.equal((await vende(pago)).code, "FIELD_REQUIRED");
+    for (const c of [{ [com]: "abc" }, { [com]: "1", [turno]: "Noite" }, { [com]: "1", [ret]: "31/12" }]) assert.equal((await vende({ ...pago, campos: c })).code, "INVALID_FIELD_VALUE");
+    const d = Math.floor(valor * 0.1) + 1;
+    const comDesc = (x) => ({ discountCents: x, pagamentos: [{ method: "pix", amountCents: valor - x }], campos: { [com]: "12,5", [turno]: "Tarde" } });
+    assert.equal((await vende(comDesc(d))).code, "DISCOUNT_LIMIT");
+    const r = await vende(comDesc(d - 1));
+    assert.equal(r.status, 201, JSON.stringify(r.json));
+    await salvar([{ ...campos[0], name: "Número da comanda", active: false }, campos[1], campos[2]], 100);
+    const v = (await rec("GET", `/caixa/vendas/${r.json.venda.id}`)).json.venda;
+    assert.deepEqual(v.campos.map((c) => [c.name, c.value]), [["Comanda", "12,5"], ["Turno", "Tarde"]], "a venda antiga não muda");
+    assert.equal((await vende(pago)).status, 201, "campo fora de uso não é pedido");
+  });
+
+  await test("Caixa: a gestão reabre só o último fechado e vê o resumo dos anteriores", async () => {
+    const cx = (await dono("GET", "/caixa")).json.caixa;
+    assert.ok(cx.nVendas > 0 && cx.ticketCents > 0);
+    assert.equal((await dono("POST", "/caixa/reabrir")).code, "CASH_ALREADY_OPEN");
+    assert.equal((await rec("POST", "/caixa/fechar", { countedCents: cx.gavetaCents })).status, 200);
+    assert.equal((await rec("POST", "/caixa/reabrir")).status, 403);
+    const h = (await dono("GET", "/caixa")).json.historico[0];
+    assert.equal((await rec("GET", `/caixa/anteriores/${h.id}`)).status, 403);
+    const res = (await dono("GET", `/caixa/anteriores/${h.id}`)).json.caixa;
+    assert.deepEqual([res.gavetaCents, res.itens.length], [cx.gavetaCents, cx.itens.length]);
+    const de = (await dono("POST", "/caixa/reabrir")).json.caixa;
+    assert.deepEqual([de.id, de.gavetaCents], [cx.id, cx.gavetaCents]);
+  });
+
+  await test("Como conheceu: lista da clínica, renomear muda quem já tem, tirar não apaga, e relatório só da gestão", async () => {
+    const l = (await rec("GET", "/origens")).json.opcoes;
+    const insta = l.find((o) => o.name === "Instagram");
+    assert.ok(insta && l.length >= 11);
+    assert.equal((await rec("POST", "/origens", { name: "Feira" })).status, 403);
+    assert.equal((await dono("POST", "/origens", { name: "instagram" })).code, "OPTION_EXISTS");
+    const nova = (await dono("POST", "/origens", { name: "Instagram", campanha: "Verão" })).json.opcoes.find((o) => o.campanha === "Verão");
+    const pid = await paciente("Origem Teste");
+    const poe = (body, quem = rec) => quem("PUT", `/origens/paciente/${pid}`, body);
+    assert.equal((await poe({ optionId: "outra" })).status, 404);
+    assert.equal((await poe({ optionId: nova.id }, med)).status, 403);
+    assert.deepEqual((await poe({ optionId: nova.id, por: "Pessoa Fictícia" })).json.resposta, { optionId: nova.id, rotulo: "Instagram · Verão", por: "Pessoa Fictícia" });
+    await dono("PUT", `/origens/${nova.id}`, { name: "Instagram", campanha: "Verão 2" });
+    const ver = async () => (await rec("GET", `/origens/paciente/${pid}`)).json;
+    assert.equal((await ver()).resposta.rotulo, "Instagram · Verão 2");
+    assert.equal((await dono("DELETE", `/origens/${nova.id}`)).status, 200);
+    const v = await ver();
+    assert.equal(v.resposta.rotulo, "Instagram · Verão 2");
+    assert.ok(!v.opcoes.some((o) => o.id === nova.id));
+    assert.equal((await poe({ optionId: nova.id, por: "" })).status, 200, "quem já tem pode ficar com ela");
+    assert.equal((await rec("GET", `/origens/relatorio?de=${hoje}&ate=${hoje}`)).status, 403);
+    const rel = (await dono("GET", `/origens/relatorio?de=${hoje}&ate=${hoje}`)).json.linhas;
+    assert.deepEqual(rel.find((x) => x.nome === "Instagram · Verão 2"), { nome: "Instagram · Verão 2", pacientes: 1, atendidos: 0, pagoCents: 0 });
+    assert.ok(rel.some((x) => x.nome === "Não informado"));
+  });
+
   await test("Agenda: expediente por dia, pontos na faixa de dias e horários livres sugeridos", async () => {
     let dia = addDaysToDateStr(hoje, 30);
     while (new Date(`${dia}T12:00:00Z`).getUTCDay() !== 3) dia = addDaysToDateStr(dia, 1);

@@ -332,6 +332,8 @@ export function isAllowedByAccess(req) {
   if (/^\/vouchers(\/|$)/.test(path)) return R;
   if (/^\/automacoes\/paciente\/[^/]+$/.test(path)) return R && m === "PUT";
   if (/^\/clientes\/[^/]+\/link$/.test(path)) return R && m === "PUT";
+  // Como conheceu: a equipe responde na ficha; a lista e o relatório são da gestão.
+  if (path === "/origens" || /^\/origens\/paciente\/[^/]+$/.test(path)) return m === "GET" ? R || clinical : R && m === "PUT";
   if (path === "/patients") return m === "GET" || m === "POST";
   // Ficha: recepcao recebe a versao sem dado clinico e nao grava campo clinico (ver filtros).
   if (/^\/patients\/[^/]+$/.test(path)) return m === "GET" || m === "PATCH";
