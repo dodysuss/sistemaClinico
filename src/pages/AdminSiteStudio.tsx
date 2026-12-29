@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { api, type AdminContextResponse } from "../lib/api";
 import { navigate } from "../lib/router";
+import { PALETAS, paletaDe } from "../lib/paleta";
 import { FotosDoSite } from "../components/FotosDoSite";
 import { CboPicker } from "../components/CboPicker";
 
@@ -36,14 +37,6 @@ interface StudioPayload {
   }>;
   faqs?: Array<{ q: string; a: string }>;
 }
-
-const PALETTES = [
-  { key: "rose", label: "Rosé", swatch: "#93575c" },
-  { key: "azul", label: "Azul Clínico", swatch: "#1a5cff" },
-  { key: "esmeralda", label: "Esmeralda Saúde", swatch: "var(--ok)" },
-  { key: "grafite", label: "Grafite Editorial", swatch: "var(--tinta)" },
-  { key: "vinho", label: "Vinho Boutique", swatch: "var(--perigo)" },
-];
 
 export const AdminSiteStudio: React.FC<{
   context: AdminContextResponse | null;
@@ -276,18 +269,19 @@ export const AdminSiteStudio: React.FC<{
               <div>
                 <label className="field-label">Paleta curada</label>
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-                  {PALETTES.map((p) => (
+                  {PALETAS.map((p) => (
                     <button
-                      key={p.key}
+                      key={p.id}
+                      aria-pressed={paletaDe(clinicForm.palette) === p.id}
                       type="button"
                       className="btn btn-secondary btn-sm"
                       style={{
                         justifyContent: "flex-start",
-                        borderColor: clinicForm.palette === p.key ? p.swatch : "var(--borda)",
-                        borderWidth: clinicForm.palette === p.key ? 2 : 1,
+                        borderColor: paletaDe(clinicForm.palette) === p.id ? p.cor : "var(--linha-forte)",
+                        borderWidth: paletaDe(clinicForm.palette) === p.id ? 2 : 1,
                       }}
                       onClick={() =>
-                        setClinicForm({ ...clinicForm, palette: p.key })
+                        setClinicForm({ ...clinicForm, palette: p.chave })
                       }
                     >
                       <span
@@ -295,7 +289,7 @@ export const AdminSiteStudio: React.FC<{
                           width: 12,
                           height: 12,
                           borderRadius: 99,
-                          background: p.swatch,
+                          background: p.cor,
                           display: "inline-block",
                         }}
                       />

@@ -282,3 +282,15 @@
   --cl-brilho: #ecc8c9;
   --cl-borda: rgba(42, 31, 32, 0.12);
 }
+
+/* Paleta Curada 5: Vinho Boutique */
+.cl[data-palette="vinho"] {
+  --cl-cor: #7a1f3d;
+  --cl-escura: #3d0f1f;
+  --cl-suave: #faf1f3;
+  --cl-tinta: #26121a;
+  --cl-tinta-2: rgba(38, 18, 26, 0.74);
+  --cl-tinta-3: rgba(38, 18, 26, 0.6);
+  --cl-brilho: #f0b7c8;
+  --cl-borda: rgba(38, 18, 26, 0.12);
+}

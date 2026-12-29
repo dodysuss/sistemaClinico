@@ -47,6 +47,7 @@ export const PALETTE_PRESETS = [
   { key: "rose", label: "Rosé", primaryColor: "#93575c" },
   { key: "azul", label: "Azul Clínico", primaryColor: "#1a5cff" },
   { key: "esmeralda", label: "Esmeralda Saúde", primaryColor: "#0f766e" },
+  { key: "vinho", label: "Vinho Boutique", primaryColor: "#7a1f3d" },
   { key: "terracota", label: "Terracota Acolhedor", primaryColor: "#b45309" },
   { key: "petroleo", label: "Petróleo Cirúrgico", primaryColor: "#0369a1" },
   { key: "grafite", label: "Grafite Editorial", primaryColor: "#18181b" },

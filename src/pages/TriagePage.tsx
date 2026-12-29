@@ -13,6 +13,7 @@ import {
   Lock,
   ShieldCheck,
 } from "lucide-react";
+import { paletaDe } from "../lib/paleta";
 import { PulsoLogo } from "../components/PulsoLogo";
 import {
   api,
@@ -46,14 +47,6 @@ const CONDITION_OPTIONS = [
 ];
 
 const BLOOD_TYPES = ["Não sei", "A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"];
-
-function normalizePalette(raw?: string): string {
-  const v = String(raw || "azul").toLowerCase();
-  if (v === "rose") return "rose";
-  if (v === "verde" || v === "botanico") return "verde";
-  if (v === "grafite" || v === "editorial") return "grafite";
-  return "azul";
-}
 
 function formatCpfMask(raw: string): string {
   const digits = raw.replace(/\D/g, "").slice(0, 11);
@@ -209,7 +202,7 @@ export const TriagePage: React.FC<TriagePageProps> = ({ token }) => {
     }
   };
 
-  const palette = normalizePalette(data?.clinic?.palette);
+  const palette = paletaDe(data?.clinic?.palette);
 
   if (loading) {
     return (

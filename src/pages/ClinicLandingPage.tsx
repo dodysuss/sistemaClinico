@@ -27,16 +27,8 @@ import {
   type PublicSlot,
 } from "../lib/api";
 import { navigate } from "../lib/router";
+import { PALETAS, paletaConhecida, paletaDe, type Paleta } from "../lib/paleta";
 import { BookingDrawer } from "../components/BookingDrawer";
-
-export type ClinicalPalette = "azul" | "verde" | "grafite" | "rose";
-
-const PALETTE_OPTIONS: Array<{ id: ClinicalPalette; label: string }> = [
-  { id: "rose", label: "Rosé" },
-  { id: "azul", label: "Azul Clínico" },
-  { id: "verde", label: "Verde Botânico" },
-  { id: "grafite", label: "Grafite Editorial" },
-];
 
 /** Fotos da mesma sessão (estetoscópio e caderno) contam como uma só na galeria. */
 const photoFamily = (url: string) => (/\/clinica\/p54072\d\d\.webp$/.test(url) ? "estetoscopio-caderno" : url);
@@ -51,21 +43,9 @@ const MOSAIC_FALLBACK = [
 
 const WEEKDAY_LABELS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 
-function normalizePalette(raw?: string | null): ClinicalPalette {
-  const val = String(raw || "").trim().toLowerCase();
-  if (val === "rose") return "rose";
-  if (val === "verde" || val === "botanico") return "verde";
-  if (val === "grafite" || val === "editorial") return "grafite";
-  return "azul";
-}
-
-function readUrlPaletteOverride(): ClinicalPalette | null {
+function readUrlPaletteOverride(): Paleta | null {
   if (typeof window === "undefined") return null;
-  const param = new URLSearchParams(window.location.search).get("paleta");
-  if (!param) return null;
-  const val = param.trim().toLowerCase();
-  if (val === "rose" || val === "azul" || val === "verde" || val === "grafite") return val;
-  return null;
+  return paletaConhecida(new URLSearchParams(window.location.search).get("paleta"));
 }
 
 function buildWhatsAppHref(whatsapp?: string | null, message?: string): string {
@@ -120,7 +100,7 @@ function renderFiveStars(rating = 5): React.ReactNode {
 export interface ClinicLandingPageProps {
   slug: string | null;
   initialData?: PublicClinicPayload | null;
-  paletteOverride?: ClinicalPalette | null;
+  paletteOverride?: Paleta | null;
   previewMode?: boolean;
   onOpenBooking?: (serviceId?: string, professionalId?: string) => void;
 }
@@ -137,7 +117,7 @@ export const ClinicLandingPage: React.FC<ClinicLandingPageProps> = ({
   const [loading, setLoading] = useState<boolean>(!initialData);
   const [error, setError] = useState<string>("");
   const [scrolled, setScrolled] = useState<boolean>(false);
-  const [selectedPalette, setSelectedPalette] = useState<ClinicalPalette | null>(
+  const [selectedPalette, setSelectedPalette] = useState<Paleta | null>(
     () => paletteOverride || readUrlPaletteOverride(),
   );
 
@@ -172,7 +152,7 @@ export const ClinicLandingPage: React.FC<ClinicLandingPageProps> = ({
         setData(clinicRes);
         setOtherClinics(listRes.clinics || []);
         if (!paletteOverride && !readUrlPaletteOverride()) {
-          setSelectedPalette(normalizePalette(clinicRes.clinic.palette));
+          setSelectedPalette(paletaDe(clinicRes.clinic.palette));
         }
       })
       .catch((err) => {
@@ -226,9 +206,9 @@ export const ClinicLandingPage: React.FC<ClinicLandingPageProps> = ({
       .catch(() => {});
   }, [slug, initialData]);
 
-  const activePalette: ClinicalPalette = useMemo(() => {
+  const activePalette: Paleta = useMemo(() => {
     if (selectedPalette) return selectedPalette;
-    return normalizePalette(data?.clinic?.palette);
+    return paletaDe(data?.clinic?.palette);
   }, [selectedPalette, data?.clinic?.palette]);
 
   if (loading) {
@@ -1000,7 +980,7 @@ export const ClinicLandingPage: React.FC<ClinicLandingPageProps> = ({
           </div>
 
           <div className="cl-rodape-tools" role="group" aria-label="Paletas curadas da clínica">
-            {PALETTE_OPTIONS.map((pal) => (
+            {PALETAS.map((pal) => (
               <button
                 key={pal.id}
                 type="button"

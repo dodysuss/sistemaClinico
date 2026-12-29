@@ -16,6 +16,7 @@ import {
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
+import { paletaDe } from "../lib/paleta";
 import { PulsoLogo } from "../components/PulsoLogo";
 import {
   api,
@@ -30,14 +31,6 @@ import { navigate } from "../lib/router";
 
 interface ProposalPageProps {
   token: string;
-}
-
-function normalizePalette(raw?: string): string {
-  const v = String(raw || "azul").toLowerCase();
-  if (v === "rose") return "rose";
-  if (v === "verde" || v === "botanico") return "verde";
-  if (v === "grafite" || v === "editorial") return "grafite";
-  return "azul";
 }
 
 function getInitials(name: string): string {
@@ -194,7 +187,7 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({ token }) => {
     }
   };
 
-  const palette = normalizePalette(data?.clinic?.palette);
+  const palette = paletaDe(data?.clinic?.palette);
 
   if (loading) {
     return (

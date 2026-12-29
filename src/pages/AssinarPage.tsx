@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { AlertCircle, ArrowRight, Camera, CheckCircle2, Download, Eraser, Loader2, RotateCcw, ShieldCheck } from "lucide-react";
+import { paletaDe } from "../lib/paleta";
 import { PulsoLogo } from "../components/PulsoLogo";
 import { FichaPerguntas, FichaRespostas, problemaNaFicha } from "../components/FichaCelular";
 import { api, ApiError, type AssinarInfo, type CampoModelo } from "../lib/api";
@@ -15,10 +16,6 @@ const PASSOS: Array<{ id: Passo; label: string }> = [
   { id: "revisar", label: "Confirmar" },
 ];
 
-const paleta = (v?: string) => {
-  const p = String(v || "").toLowerCase();
-  return p === "rose" ? "rose" : p === "verde" || p === "botanico" ? "verde" : p === "grafite" || p === "editorial" ? "grafite" : "azul";
-};
 const mascaraCpf = (v: string) =>
   v.replace(/\D/g, "").slice(0, 11).replace(/(\d{3})(\d)/, "$1.$2").replace(/(\d{3})(\d)/, "$1.$2").replace(/(\d{3})(\d{1,2})$/, "$1-$2");
 const semPrefixo = (dataUrl: string) => dataUrl.slice(dataUrl.indexOf(",") + 1);
@@ -360,7 +357,7 @@ export const AssinarPage: React.FC<{ token: string }> = ({ token }) => {
   const pdfPronto = useCallback(() => setLeu(true), []);
 
   const moldura = (conteudo: React.ReactNode) => (
-    <div className="cl cl-pt as" data-palette={paleta(info?.clinic.palette)}>
+    <div className="cl cl-pt as" data-palette={paletaDe(info?.clinic.palette)}>
       <header className="cl-pt-bar">
         <div className="cl-pt-bar-in">
           <span className="cl-pt-brand">

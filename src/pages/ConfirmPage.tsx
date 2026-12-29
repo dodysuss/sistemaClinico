@@ -20,6 +20,7 @@ import {
   ShieldCheck,
   XCircle,
 } from "lucide-react";
+import { paletaDe } from "../lib/paleta";
 import { PulsoLogo } from "../components/PulsoLogo";
 import {
   api,
@@ -64,14 +65,6 @@ const MONTH_LONG = [
   "novembro",
   "dezembro",
 ];
-
-function normalizePalette(raw?: string): string {
-  const v = String(raw || "azul").toLowerCase();
-  if (v === "rose") return "rose";
-  if (v === "verde" || v === "botanico") return "verde";
-  if (v === "grafite" || v === "editorial") return "grafite";
-  return "azul";
-}
 
 function getTodayStr(): string {
   const now = new Date();
@@ -433,7 +426,7 @@ export const ConfirmPage: React.FC<ConfirmPageProps> = ({ token }) => {
     return groups.filter((g) => g.items.length > 0);
   }, [activeDaySlots]);
 
-  const palette = normalizePalette(data?.clinic?.palette);
+  const palette = paletaDe(data?.clinic?.palette);
 
   if (loading) {
     return (
