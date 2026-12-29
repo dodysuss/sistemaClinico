@@ -679,7 +679,7 @@ export function buildRecoveryReport(
     const publicPath = `/p/${prop.token}`;
     const publicUrl = baseOrigin ? `${baseOrigin}${publicPath}` : publicPath;
     const scriptText =
-      `Olá ${firstName}! Aqui é da ${clinic.name}. Vi que você recebeu o plano ${prop.title} (${formatMoneyBr(prop.final_cents)} — ${prop.installments_label || "condição facilitada"}). ` +
+      `Olá ${firstName}! Aqui é da ${clinic.name}. Vi que você recebeu o plano ${prop.title} (${formatMoneyBr(prop.final_cents)}${prop.installments_label ? ` — ${prop.installments_label}` : ""}). ` +
       `Ficou alguma dúvida técnica ou sobre o parcelamento? ${prop.guarantee_text ? prop.guarantee_text + " " : ""}Se quiser, já reservo sua vaga esta semana por aqui: ${publicUrl}`;
 
     stalledProposals.push({

@@ -157,3 +157,10 @@
 .pg-dados dd { margin: 0; font-weight: 600; color: var(--tinta-1); }
 .pg-acoes { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
 .pg-acoes > p { flex: 1 1 200px; margin: 0; font-size: 14px; color: var(--tinta-1); }
+
+/* ---------- Condições do orçamento ---------- */
+.orc-cond { display: grid; gap: 6px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.orc-cond > div { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 14px; color: var(--tinta-1); }
+.orc-cond input[type="checkbox"] { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--acao); }
+.orc-cond label { cursor: pointer; }
+.orc-cond .input { flex: none; width: 76px; }

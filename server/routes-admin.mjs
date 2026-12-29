@@ -4539,8 +4539,9 @@ export function createAdminRouter(db, { aoApagarPaciente, sinaisDosPacientes } =
         discountCents,
         finalCents,
         depositCents,
-        String(body.installmentsLabel || "Ate 6x sem juros ou 10% a vista no Pix").trim().slice(0, 180),
-        String(body.guaranteeText || "Acompanhamento de retorno incluso por 90 dias.").trim().slice(0, 400),
+        // Condição que a clínica não escolheu não aparece para o paciente.
+        String(body.installmentsLabel || "").trim().slice(0, 180),
+        String(body.guaranteeText || "").trim().slice(0, 400),
         status,
         pixTxid,
         pixPayload,

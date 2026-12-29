@@ -1860,7 +1860,10 @@ try {
       const r = await criar([{ [chave]: "Sessão", qty: 2, unitCents: 30000 }]);
       assert.equal(r.status, 201, JSON.stringify(r.json));
       assert.equal(r.json.proposal.finalCents, 60000);
+      assert.deepEqual([r.json.proposal.installmentsLabel, r.json.proposal.guaranteeText], ["", ""], "sem condição marcada, nada é prometido");
     }
+    const com = await dono("POST", `/patients/${pid}/proposals`, { title: "Pacote facial", items: [{ name: "Sessão", qty: 1, unitCents: 100 }], installmentsLabel: "Até 3x sem juros" });
+    assert.deepEqual([com.json.proposal.installmentsLabel, com.json.proposal.guaranteeText], ["Até 3x sem juros", ""]);
     assert.equal((await criar([{ name: "Sessão", qty: 1, unitCents: 0 }])).code, "INVALID_AMOUNT");
   });
 

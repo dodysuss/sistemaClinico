@@ -213,6 +213,13 @@ const STATUS_ORCAMENTO: Record<string, string> = { draft: "Rascunho", sent: "Env
 
 type DesfechoTipo = "liberar" | "retorno" | "encaminhar";
 
+const CONDICOES = [
+  { id: "parcelas", antes: "Até", depois: "vezes sem juros", numero: "Número de parcelas", min: 2, max: 24 },
+  { id: "avista", antes: "Desconto de", depois: "% à vista no Pix", numero: "Desconto à vista em porcentagem", min: 1, max: 90 },
+  { id: "retorno", antes: "Retorno incluso por", depois: "dias", numero: "Dias de retorno incluso", min: 1, max: 730 },
+] as const;
+const CONDICOES_VAZIAS: Record<(typeof CONDICOES)[number]["id"], { on: boolean; n: number }> = { parcelas: { on: false, n: 6 }, avista: { on: false, n: 10 }, retorno: { on: false, n: 90 } };
+
 export const PatientDrawer360: React.FC<{
   patientId: string | null;
   context: AdminContextResponse | null;
@@ -358,6 +365,8 @@ export const PatientDrawer360: React.FC<{
   const [propItems, setPropItems] = useState<Array<{ title: string; qty: number; unitReais: string }>>([
     { title: "", qty: 1, unitReais: "" },
   ]);
+  /** Condições que aparecem para o paciente: só as marcadas. */
+  const [condicoes, setCondicoes] = useState(CONDICOES_VAZIAS);
   const [pagamento, setPagamento] = useState<PagamentoDaFicha | null>(null);
   const [copiedToken, setCopiedToken] = useState<string | null>(null);
 
@@ -668,7 +677,8 @@ export const PatientDrawer360: React.FC<{
       propTitle.trim().length < 3 ? "Escreva o título do orçamento, com pelo menos 3 letras."
         : !validItems.length ? "Informe ao menos um item, com o valor."
           : semNome ? "Há um item com valor e sem nome."
-            : semValor ? `Informe o valor de “${semValor.name}”.` : "";
+            : semValor ? `Informe o valor de “${semValor.name}”.`
+              : CONDICOES.some((c) => condicoes[c.id].on && !(condicoes[c.id].n >= c.min && condicoes[c.id].n <= c.max)) ? "Confira os números das condições marcadas." : "";
     if (falta) {
       setFeedback({ kind: "err", msg: falta });
       return;
@@ -678,7 +688,10 @@ export const PatientDrawer360: React.FC<{
         title: propTitle.trim(),
         notes: propNotes.trim(),
         items: validItems,
+        installmentsLabel: [condicoes.parcelas.on && `Até ${condicoes.parcelas.n}x sem juros`, condicoes.avista.on && `${condicoes.avista.n}% de desconto à vista no Pix`].filter(Boolean).join(" ou "),
+        guaranteeText: condicoes.retorno.on ? `Acompanhamento de retorno incluso por ${condicoes.retorno.n} dias.` : "",
       });
+      setCondicoes(CONDICOES_VAZIAS);
       setPropTitle("");
       setPropNotes("");
       setPropItems([{ title: "", qty: 1, unitReais: "" }]);
@@ -2014,6 +2027,18 @@ export const PatientDrawer360: React.FC<{
                       >
                         <Plus size={13} /> Adicionar item
                       </button>
+                      <fieldset className="orc-cond">
+                        <legend className="field-label">Condições que o paciente vê no orçamento</legend>
+                        {CONDICOES.map((c) => (
+                          <div key={c.id}>
+                            <input id={`orc-${c.id}`} type="checkbox" checked={condicoes[c.id].on} onChange={(e) => setCondicoes({ ...condicoes, [c.id]: { ...condicoes[c.id], on: e.target.checked } })} />
+                            <label htmlFor={`orc-${c.id}`}>{c.antes}</label>
+                            <input type="number" className="input mono" aria-label={c.numero} min={c.min} max={c.max} step={1} disabled={!condicoes[c.id].on} value={condicoes[c.id].n || ""} onChange={(e) => setCondicoes({ ...condicoes, [c.id]: { on: true, n: Math.trunc(Number(e.target.value)) } })} />
+                            <label htmlFor={`orc-${c.id}`}>{c.depois}</label>
+                          </div>
+                        ))}
+                        <span className="field-hint">Nada marcado, nada aparece. O desconto é só um aviso: não muda o total.</span>
+                      </fieldset>
                     </form>
 
                     <div className="p360-list" style={{ marginTop: 16 }}>
