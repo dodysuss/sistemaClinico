@@ -9,7 +9,7 @@
 .fpg-op.is-on { background: var(--superficie); color: var(--t-azul); box-shadow: 0 0 0 2px var(--t-azul), 0 10px 20px -12px color-mix(in srgb, var(--t-azul) 70%, transparent); }
 .fpg-op:focus-visible { outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--t-azul) 40%, transparent); }
 
-.fpg-fundo { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; padding: 20px; background: rgba(15, 18, 26, 0.45); backdrop-filter: blur(4px); animation: fpg-in 160ms ease-out; }
+.fpg-fundo { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; padding: 20px; background: rgba(23, 19, 18, 0.45); backdrop-filter: blur(4px); animation: fpg-in 160ms ease-out; }
 .fpg-caixa {
   position: relative; width: min(460px, 100%); display: grid; justify-items: center; gap: 6px; text-align: center;
   padding: 30px 24px 24px; border-radius: 30px; background: var(--superficie);

@@ -17,7 +17,7 @@ const PASSOS: Array<{ id: Passo; label: string }> = [
 
 const paleta = (v?: string) => {
   const p = String(v || "").toLowerCase();
-  return p === "verde" || p === "botanico" ? "verde" : p === "grafite" || p === "editorial" ? "grafite" : "azul";
+  return p === "rose" ? "rose" : p === "verde" || p === "botanico" ? "verde" : p === "grafite" || p === "editorial" ? "grafite" : "azul";
 };
 const mascaraCpf = (v: string) =>
   v.replace(/\D/g, "").slice(0, 11).replace(/(\d{3})(\d)/, "$1.$2").replace(/(\d{3})(\d)/, "$1.$2").replace(/(\d{3})(\d{1,2})$/, "$1-$2");

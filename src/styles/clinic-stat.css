@@ -4,7 +4,7 @@
    Regra: nada de borda ou faixa colorida no card; a cor mora no ícone.
    ========================================================================== */
 :root {
-  --t-azul: #2f6bff;      --t-azul-s: #e6eeff;
+  --t-azul: #93575c;      --t-azul-s: #f5e6e4;
   --t-menta: #12a06a;     --t-menta-s: #def6ea;
   --t-ambar: #c98a00;     --t-ambar-s: #fff3cf;
   --t-lilas: #7a5cf0;     --t-lilas-s: #efeaff;
@@ -14,7 +14,7 @@
   --cstat-sombra: 0 1px 2px rgba(16, 24, 40, 0.04), 0 14px 34px -16px rgba(16, 24, 40, 0.16);
 }
 [data-theme="dark"] {
-  --t-azul: #7c9dff;      --t-azul-s: rgba(124, 157, 255, 0.16);
+  --t-azul: #e3a9ac;      --t-azul-s: rgba(227, 169, 172, 0.15);
   --t-menta: #4fd69c;     --t-menta-s: rgba(79, 214, 156, 0.14);
   --t-ambar: #f3c15a;     --t-ambar-s: rgba(243, 193, 90, 0.14);
   --t-lilas: #ad98ff;     --t-lilas-s: rgba(173, 152, 255, 0.15);
@@ -24,7 +24,9 @@
   --cstat-sombra: 0 1px 2px rgba(0, 0, 0, 0.3), 0 14px 34px -18px rgba(0, 0, 0, 0.6);
 }
 
+/* "azul" é o tom da marca (hoje, rosé). Só a etiqueta que a clínica escolhe como Azul continua azul. */
 .t-azul { --tc: var(--t-azul); --ts: var(--t-azul-s); }
+.eti.t-azul, .eti-cores .t-azul { --tc: #2f6bff; --ts: color-mix(in srgb, #2f6bff 16%, var(--superficie)); }
 .t-menta { --tc: var(--t-menta); --ts: var(--t-menta-s); }
 .t-ambar { --tc: var(--t-ambar); --ts: var(--t-ambar-s); }
 .t-lilas { --tc: var(--t-lilas); --ts: var(--t-lilas-s); }
@@ -82,10 +84,11 @@
 .cstat.is-hero .cstat-bar { background: rgba(255, 255, 255, 0.18); }
 .cstat.is-hero .cstat-bar > span { background: #fff; }
 .cstat.is-hero .cstat-badge { background: rgba(255, 255, 255, 0.2); color: #fff; }
-[data-theme="dark"] .cstat.is-hero { color: #0d1424; }
-[data-theme="dark"] .cstat.is-hero .cstat-value strong { color: #0d1424; }
-[data-theme="dark"] .cstat.is-hero .cstat-label, [data-theme="dark"] .cstat.is-hero .cstat-sub, [data-theme="dark"] .cstat.is-hero .cstat-total { color: rgba(13, 20, 36, 0.72); }
-[data-theme="dark"] .cstat.is-hero .ci-dot { background: rgba(13, 20, 36, 0.14); color: #0d1424; }
+[data-theme="dark"] .cstat.is-hero.t-azul { --tc: var(--superficie-escura-2); }
+[data-theme="dark"] .cstat.is-hero:not(.t-azul) { color: #0d1424; }
+[data-theme="dark"] .cstat.is-hero:not(.t-azul) .cstat-value strong { color: #0d1424; }
+[data-theme="dark"] .cstat.is-hero:not(.t-azul) .cstat-label, [data-theme="dark"] .cstat.is-hero:not(.t-azul) .cstat-sub, [data-theme="dark"] .cstat.is-hero:not(.t-azul) .cstat-total { color: rgba(13, 20, 36, 0.72); }
+[data-theme="dark"] .cstat.is-hero:not(.t-azul) .ci-dot { background: rgba(13, 20, 36, 0.14); color: #0d1424; }
 
 
 .cstat-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; }

@@ -73,6 +73,7 @@ Quer só dar uma olhada antes? Rode `npm run demo` no lugar de `npm start`, abra
 
 ## Atualizações
 
+- **29/12/2026 · Cores da logo.** Painel, entrada, textos legais e modo escuro passam de azul para rosé, creme e grafite. O site ganha a paleta **Rosé** em Estúdio do Site > Paleta & Pix. Continuam em azul só onde a cor tem significado: classificação de risco, receita B, etiqueta Azul e mapa de injetáveis.
 - **29/12/2026 · Símbolo novo.** A meia-lua da logo da clínica entra no lugar do coração azul: menu, entrada, páginas do paciente, aba do navegador e ícone do celular.
 - **29/12/2026 · Nome novo.** O sistema agora se chama **Sistema de Atendimento em Estética** no painel, na entrada, no aplicativo do celular e nos textos legais. Os nomes técnicos (`PULSO_…`, `X-Pulso-…`) continuam iguais, para não quebrar instalações e integrações.
 - **29/12/2026 · Anamnese pelo celular.** Em Fichas > Paciente responde (ou em Contratos e termos), a anamnese vai por link no WhatsApp: o paciente confirma quem é, responde, assina e tira a selfie. As respostas entram na aba Fichas, com alertas, autor e comprovante. Perguntas marcadas como **Só a equipe responde** não vão no link. A recepção envia, mas não lê as respostas. O link só abre fora da clínica com `PULSO_PUBLIC_URL`.

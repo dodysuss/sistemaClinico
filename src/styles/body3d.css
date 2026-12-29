@@ -6,11 +6,11 @@
   border-radius: 28px;
   overflow: hidden;
   background:
-    radial-gradient(120% 80% at 50% 30%, #ffffff 0%, #eef1f6 55%, #e3e8f0 100%);
+    radial-gradient(120% 80% at 50% 30%, #ffffff 0%, #f7f0ed 55%, #f2e5e1 100%);
   isolation: isolate;
   user-select: none;
 }
-[data-theme="dark"] .b3 { background: radial-gradient(120% 80% at 50% 30%, #1d2433 0%, #141a26 60%, #0f141d 100%); }
+[data-theme="dark"] .b3 { background: radial-gradient(120% 80% at 50% 30%, #2d2523 0%, #211b19 60%, #191413 100%); }
 .b3.is-failed { display: grid; place-items: center; height: 200px; color: var(--tinta-3); font-size: 14px; }
 .b3-host { position: absolute; inset: 0; }
 .b3-canvas { display: block; width: 100% !important; height: 100% !important; cursor: grab; touch-action: none; }
@@ -26,8 +26,8 @@
   width: 30px; height: 30px; border-radius: 50%; border: 0;
   display: grid; place-items: center;
   font: 800 12.5px/1 var(--fonte-texto); color: #fff;
-  background: var(--pc, #2f6bff);
-  box-shadow: 0 0 0 5px color-mix(in srgb, var(--pc, #2f6bff) 25%, transparent), 0 8px 18px -6px rgba(13, 20, 36, 0.45);
+  background: var(--pc, #ac585f);
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--pc, #ac585f) 25%, transparent), 0 8px 18px -6px rgba(29, 22, 20, 0.45);
   cursor: pointer; transition: opacity 160ms ease;
 }
 
@@ -37,22 +37,22 @@
 .b3-tip {
   position: absolute; left: 0; top: 0; pointer-events: none; z-index: 3;
   padding: 6px 11px; border-radius: 12px; white-space: nowrap;
-  background: rgba(13, 20, 36, 0.88); color: #fff; font: 650 12.5px/1.2 var(--fonte-texto);
+  background: rgba(29, 22, 20, 0.88); color: #fff; font: 650 12.5px/1.2 var(--fonte-texto);
 }
 
 .b3-zoom { position: absolute; left: 16px; top: 50%; transform: translateY(-50%); display: grid; gap: 10px; z-index: 2; }
 .b3-zoom button {
   width: 44px; height: 44px; border-radius: 50%; border: 0; display: grid; place-items: center; cursor: pointer;
   background: rgba(255, 255, 255, 0.86); color: var(--tinta-1); backdrop-filter: blur(10px);
-  box-shadow: 0 6px 18px -8px rgba(13, 20, 36, 0.3);
+  box-shadow: 0 6px 18px -8px rgba(29, 22, 20, 0.3);
 }
-[data-theme="dark"] .b3-zoom button { background: rgba(30, 37, 52, 0.86); }
+[data-theme="dark"] .b3-zoom button { background: rgba(46, 38, 36, 0.86); }
 .b3-zoom button:hover { background: var(--superficie); }
 
 .b3-top { position: absolute; left: 16px; right: 16px; top: 14px; display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; z-index: 2; pointer-events: none; }
 .b3-top > * { pointer-events: auto; }
-.b3-seg, .b3-layers { display: inline-flex; align-items: center; gap: 4px; padding: 4px; border-radius: var(--raio-pilula); background: rgba(255, 255, 255, 0.86); backdrop-filter: blur(10px); box-shadow: 0 6px 18px -10px rgba(13, 20, 36, 0.3); }
-[data-theme="dark"] .b3-seg, [data-theme="dark"] .b3-layers { background: rgba(30, 37, 52, 0.86); }
+.b3-seg, .b3-layers { display: inline-flex; align-items: center; gap: 4px; padding: 4px; border-radius: var(--raio-pilula); background: rgba(255, 255, 255, 0.86); backdrop-filter: blur(10px); box-shadow: 0 6px 18px -10px rgba(29, 22, 20, 0.3); }
+[data-theme="dark"] .b3-seg, [data-theme="dark"] .b3-layers { background: rgba(46, 38, 36, 0.86); }
 .b3-layers > svg { margin: 0 4px 0 8px; color: var(--tinta-3); }
 .b3-seg button, .b3-layers button { border: 0; background: transparent; padding: 7px 13px; border-radius: var(--raio-pilula); font: 650 12.5px/1 var(--fonte-texto); color: var(--tinta-2); cursor: pointer; }
 .b3-seg button:hover { background: var(--rebaixo); color: var(--tinta-1); }

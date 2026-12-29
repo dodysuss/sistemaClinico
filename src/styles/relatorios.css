@@ -149,8 +149,8 @@
 .rl-legenda { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--tinta-2); }
 .rl-legenda i { width: 10px; height: 10px; border-radius: 3px; }
 .rl-legenda i + * { margin-left: 8px; }
-.rel-page .s1 { background: #2f6bff; } .rel-page .s2 { background: #c98a00; }
-[data-theme="dark"] .rel-page .s1 { background: #5f86f5; } [data-theme="dark"] .rel-page .s2 { background: #c98a2b; }
+.rel-page .s1 { background: #ac585f; } .rel-page .s2 { background: #c98a00; }
+[data-theme="dark"] .rel-page .s1 { background: #b56f75; } [data-theme="dark"] .rel-page .s2 { background: #c98a2b; }
 .rl-seis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); height: 200px; }
 .rl-seis button { display: grid; grid-template-rows: minmax(0, 1fr) 18px; gap: 6px; min-width: 0; padding: 0; border: 0; border-radius: 10px 10px 0 0; background: none; font: inherit; cursor: pointer; }
 .rl-seis button.is-foco { background: var(--hover); }

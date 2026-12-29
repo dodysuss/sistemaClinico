@@ -34,6 +34,7 @@ interface ProposalPageProps {
 
 function normalizePalette(raw?: string): string {
   const v = String(raw || "azul").toLowerCase();
+  if (v === "rose") return "rose";
   if (v === "verde" || v === "botanico") return "verde";
   if (v === "grafite" || v === "editorial") return "grafite";
   return "azul";
@@ -197,7 +198,7 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({ token }) => {
 
   if (loading) {
     return (
-      <div className="cl cl-pt" data-palette="azul">
+      <div className="cl cl-pt" data-palette="rose">
         <div className="cl-pt-wrap cl-pt-wrap--narrow">
           <div className="cl-pt-sheet cl-pt-empty">
             <Loader2 size={28} className="cl-spin" aria-hidden="true" />
@@ -211,7 +212,7 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({ token }) => {
 
   if (error || !data) {
     return (
-      <div className="cl cl-pt" data-palette="azul">
+      <div className="cl cl-pt" data-palette="rose">
         <div className="cl-pt-wrap cl-pt-wrap--narrow">
           <div className="cl-pt-sheet cl-pt-empty">
             <AlertCircle size={32} aria-hidden="true" />

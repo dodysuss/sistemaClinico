@@ -29,9 +29,10 @@ import {
 import { navigate } from "../lib/router";
 import { BookingDrawer } from "../components/BookingDrawer";
 
-export type ClinicalPalette = "azul" | "verde" | "grafite";
+export type ClinicalPalette = "azul" | "verde" | "grafite" | "rose";
 
 const PALETTE_OPTIONS: Array<{ id: ClinicalPalette; label: string }> = [
+  { id: "rose", label: "Rosé" },
   { id: "azul", label: "Azul Clínico" },
   { id: "verde", label: "Verde Botânico" },
   { id: "grafite", label: "Grafite Editorial" },
@@ -52,6 +53,7 @@ const WEEKDAY_LABELS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 
 function normalizePalette(raw?: string | null): ClinicalPalette {
   const val = String(raw || "").trim().toLowerCase();
+  if (val === "rose") return "rose";
   if (val === "verde" || val === "botanico") return "verde";
   if (val === "grafite" || val === "editorial") return "grafite";
   return "azul";
@@ -62,7 +64,7 @@ function readUrlPaletteOverride(): ClinicalPalette | null {
   const param = new URLSearchParams(window.location.search).get("paleta");
   if (!param) return null;
   const val = param.trim().toLowerCase();
-  if (val === "azul" || val === "verde" || val === "grafite") return val;
+  if (val === "rose" || val === "azul" || val === "verde" || val === "grafite") return val;
   return null;
 }
 

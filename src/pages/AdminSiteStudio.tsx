@@ -38,7 +38,8 @@ interface StudioPayload {
 }
 
 const PALETTES = [
-  { key: "azul", label: "Azul Clínico", swatch: "var(--acao)" },
+  { key: "rose", label: "Rosé", swatch: "#93575c" },
+  { key: "azul", label: "Azul Clínico", swatch: "#1a5cff" },
   { key: "esmeralda", label: "Esmeralda Saúde", swatch: "var(--ok)" },
   { key: "grafite", label: "Grafite Editorial", swatch: "var(--tinta)" },
   { key: "vinho", label: "Vinho Boutique", swatch: "var(--perigo)" },

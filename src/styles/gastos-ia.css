@@ -1,7 +1,7 @@
 .gia {
   display: grid; justify-items: center; gap: 6px; padding: 24px 20px 20px; border-radius: 28px; text-align: center;
   background: radial-gradient(160px 110px at 50% 0%, color-mix(in srgb, var(--t-lilas) 12%, transparent), transparent 75%), var(--superficie);
-  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.05), 0 18px 36px -24px rgba(16, 24, 40, 0.3);
+  box-shadow: 0 1px 2px rgba(33, 25, 23, 0.05), 0 18px 36px -24px rgba(33, 25, 23, 0.3);
 }
 .gia-selo { width: 46px; height: 46px; border-radius: 15px; display: grid; place-items: center; margin-bottom: 4px; background: var(--superficie); color: var(--t-lilas); box-shadow: 0 0 0 1px color-mix(in srgb, var(--t-lilas) 16%, transparent), 0 8px 16px -8px color-mix(in srgb, var(--t-lilas) 60%, transparent); }
 .gia h2 { margin: 0; font: 800 16px/1.2 var(--fonte-titulo); color: var(--tinta-1); }

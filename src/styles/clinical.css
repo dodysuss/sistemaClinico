@@ -3832,12 +3832,12 @@
   width: min(100%, 300px);
   border-radius: 20px;
   background: var(--cl-branco);
-  box-shadow: 0 18px 40px -22px rgba(15, 23, 42, 0.35);
+  box-shadow: 0 18px 40px -22px rgba(34, 25, 23, 0.35);
   padding: 16px;
   display: grid;
   gap: 10px;
   font-size: 13px;
-  color: var(--cl-tinta, #0f172a);
+  color: var(--cl-tinta, #221917);
 }
 .cl-mock-top { display: flex; align-items: center; gap: 8px; font-weight: 700; }
 .cl-mock-top svg { color: var(--cl-cor); }
@@ -3857,13 +3857,13 @@
   height: 64px;
   border-radius: 10px;
   background:
-    linear-gradient(90deg, var(--cl-tinta, #0f172a) 50%, transparent 0) 0 0 / 16px 16px,
-    linear-gradient(var(--cl-tinta, #0f172a) 50%, transparent 0) 0 0 / 16px 16px;
+    linear-gradient(90deg, var(--cl-tinta, #221917) 50%, transparent 0) 0 0 / 16px 16px,
+    linear-gradient(var(--cl-tinta, #221917) 50%, transparent 0) 0 0 / 16px 16px;
   background-color: var(--cl-suave);
   opacity: 0.85;
 }
 .cl-mock-pix strong { display: block; font-size: 16px; }
-.cl-mock-pix small, .cl-mock small { color: var(--cl-tinta-suave, #64748b); font-size: 12px; }
+.cl-mock-pix small, .cl-mock small { color: var(--cl-tinta-suave, #80736f); font-size: 12px; }
 .cl-mock-ok { display: flex; align-items: center; gap: 6px; color: #15803d; font-weight: 700; font-size: 12.5px; }
 .cl-mock-lista { display: grid; gap: 6px; }
 .cl-mock-lista div { display: flex; align-items: center; gap: 8px; }

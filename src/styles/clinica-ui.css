@@ -56,7 +56,7 @@
   height: 56px;
   border-radius: 18px;
   background: var(--superficie);
-  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.05);
+  box-shadow: 0 1px 2px rgba(33, 25, 23, 0.05);
 }
 .at-time strong { font-size: 15px; }
 .at-time span { font-size: 10.5px; }
@@ -68,7 +68,7 @@
   border: 0 !important;
 }
 .ag-week-col { border-radius: 22px; }
-.ag-week-card { border: 0 !important; border-radius: 16px !important; box-shadow: 0 1px 2px rgba(16, 24, 40, 0.05); }
+.ag-week-card { border: 0 !important; border-radius: 16px !important; box-shadow: 0 1px 2px rgba(33, 25, 23, 0.05); }
 
 /* ---------- Grade de KPIs: mesma altura, respiro maior ---------- */
 .at-kpis { gap: 14px !important; }
@@ -104,11 +104,11 @@
 [data-theme="dark"] { --pastel-coral: rgba(243, 193, 90, 0.14); --pastel-coral-ink: #f3c15a; }
 /* Espaço Gestão em lilás (antes coral) */
 .c-coral { --eq: var(--t-lilas) !important; --eq-suave: var(--t-lilas-s) !important; }
-/* Gráfico do caixa: "falta evitada" em azul-água, legenda em bolinha */
+/* Gráfico do caixa: "falta evitada" em dourado, legenda em bolinha */
 .bento-stat-pill { width: 12px !important; height: 12px !important; border-radius: 50% !important; flex: none; }
-.bento-stat-pill.is-blue { background-color: #8fe6ff !important; }
-.bento-bar-a { fill: color-mix(in srgb, #8fe6ff 50%, transparent) !important; }
-.bento-bar-a.is-sel { fill: #8fe6ff !important; }
+.bento-stat-pill.is-blue { background-color: #f3d6a8 !important; }
+.bento-bar-a { fill: color-mix(in srgb, #f3d6a8 50%, transparent) !important; }
+.bento-bar-a.is-sel { fill: #f3d6a8 !important; }
 .bento-dark-stat { align-items: center !important; }
 /* "Faltou": texto vermelho sobre fundo suave, sem contorno */
 .ag-step-btn.is-danger-step { border-color: transparent !important; background: var(--erro-suave) !important; color: var(--erro) !important; }
@@ -122,14 +122,14 @@
   border: 0;
   border-radius: 20px;
   background: color-mix(in srgb, var(--t-azul) 9%, var(--superficie));
-  box-shadow: 0 10px 30px -22px rgba(13, 20, 36, 0.35);
+  box-shadow: 0 10px 30px -22px rgba(29, 22, 20, 0.35);
 }
 .ver-como-bar svg { color: var(--t-azul); }
 
 /* Marca do corpo: card sem faixa lateral; a cor fica só no número */
 .bm-card { border-left: 0 !important; border-radius: 22px; }
-.bm-card { border: 0 !important; background: var(--superficie); box-shadow: 0 14px 34px -26px rgba(13, 20, 36, 0.4); padding: 14px 16px; }
-.bm-card.is-pending .bm-num { background: var(--t-azul); }
+.bm-card { border: 0 !important; background: var(--superficie); box-shadow: 0 14px 34px -26px rgba(29, 22, 20, 0.4); padding: 14px 16px; }
+.bm-card.is-pending .bm-num { background: var(--acao); }
 .bm-about { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: 14px; background: var(--rebaixo); font-size: 13px; line-height: 1.45; color: var(--tinta-2); }
 .bm-about svg { flex: none; margin-top: 2px; color: var(--t-azul); }
 .bm-about em { font-style: normal; color: var(--tinta-1); font-weight: 600; }
@@ -157,7 +157,7 @@
 .ag-month-cell.is-today { background: color-mix(in srgb, var(--t-azul) 12%, var(--superficie)); box-shadow: inset 0 0 0 2px var(--t-azul); }
 .ag-month-top { display: flex; align-items: center; justify-content: space-between; }
 .ag-month-top strong { font-size: 15px; }
-.ag-month-count { min-width: 22px; height: 22px; padding: 0 7px; border-radius: 999px; display: grid; place-items: center; background: var(--t-azul); color: #fff; font-size: 11.5px; font-weight: 800; }
+.ag-month-count { min-width: 22px; height: 22px; padding: 0 7px; border-radius: 999px; display: grid; place-items: center; background: var(--acao); color: #fff; font-size: 11.5px; font-weight: 800; }
 .ag-month-list { display: grid; gap: 3px; }
 .ag-month-item { font-size: 11.5px; line-height: 1.3; color: var(--tinta-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 2px 6px; border-radius: 8px; background: var(--superficie); }
 .ag-month-item b { color: var(--tinta-1); font-weight: 700; }
@@ -192,7 +192,7 @@
   background:
     radial-gradient(120px 90px at 50% 0%, color-mix(in srgb, var(--tc) 9%, transparent), transparent 75%),
     var(--superficie) !important;
-  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.05), 0 14px 28px -16px rgba(16, 24, 40, 0.22) !important;
+  box-shadow: 0 1px 2px rgba(33, 25, 23, 0.05), 0 14px 28px -16px rgba(33, 25, 23, 0.22) !important;
   justify-items: center;
   align-content: start;
   text-align: center;
@@ -221,7 +221,7 @@
   box-shadow:
     0 0 0 1px color-mix(in srgb, var(--tc) 14%, transparent),
     0 8px 16px -8px color-mix(in srgb, var(--tc) 55%, transparent),
-    0 2px 4px rgba(16, 24, 40, 0.06) !important;
+    0 2px 4px rgba(33, 25, 23, 0.06) !important;
 }
 .cstat-top > .ci-dot svg { width: 21px; height: 21px; }
 .cstat.is-hero .cstat-top > .ci-dot {
@@ -251,5 +251,5 @@
 }
 .fx-brand-mark:has(.pulso-mascote)::after { display: none; }
 .pulso-mascote { display: block; flex: none; object-fit: contain; filter: drop-shadow(0 2px 5px rgba(60, 30, 34, 0.22)); user-select: none; }
-.auth-rail-mark:has(.pulso-mascote) { width: 48px; height: 48px; border-radius: 15px; background: #fff; box-shadow: 0 8px 18px -8px rgba(5, 20, 70, 0.45); }
+.auth-rail-mark:has(.pulso-mascote) { width: 48px; height: 48px; border-radius: 15px; background: #fff; box-shadow: 0 8px 18px -8px rgba(49, 31, 26, 0.45); }
 .auth-rail-mark .pulso-mascote { width: 48px; height: 48px; filter: none; }
