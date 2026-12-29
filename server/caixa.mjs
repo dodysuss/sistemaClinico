@@ -59,7 +59,7 @@ const horaSp = (iso) => (toSaoPauloIso(iso) || "").slice(11, 16);
 function pagosEntre(db, clinicId, de, ate) {
   return db
     .prepare(`
-      SELECT t.id, t.type, t.amount_cents, t.method, t.category, t.description, t.paid_at, p.name AS patient_name, s.id AS service_id, s.name AS service_name
+      SELECT t.id, t.type, t.amount_cents, t.fee_cents, t.method, t.category, t.description, t.paid_at, p.name AS patient_name, s.id AS service_id, s.name AS service_name
       FROM transactions t
       LEFT JOIN patients p ON p.id = t.patient_id
       LEFT JOIN appointments a ON a.id = t.appointment_id
@@ -76,7 +76,7 @@ function resumoDoCaixa(db, sessao) {
   const inicio = Date.parse(sessao.opened_at);
   const movs = db.prepare("SELECT * FROM cash_moves WHERE session_id = ? ORDER BY created_at DESC").all(sessao.id);
   const porTx = new Map(movs.filter((m) => m.transaction_id).map((m) => [m.transaction_id, m]));
-  const recebidos = pagosEntre(db, sessao.clinic_id, diaSp(sessao.opened_at), addDaysToDateStr(getSaoPauloTodayDateStr(), 1)).filter((t) => t.type === "income" && Date.parse(t.paid_at) >= inicio);
+  const recebidos = pagosEntre(db, sessao.clinic_id, diaSp(sessao.opened_at), addDaysToDateStr(getSaoPauloTodayDateStr(), 1)).filter((t) => t.type === "income" && Date.parse(t.paid_at) >= inicio && Date.parse(t.paid_at) <= Date.now());
   const porForma = {};
   for (const t of recebidos) porForma[t.method] = (porForma[t.method] || 0) + t.amount_cents;
   const soma = (f) => movs.filter((m) => !m.undone_at && f(m)).reduce((n, m) => n + m.amount_cents, 0);
@@ -252,19 +252,21 @@ export function createCaixaRouter(db) {
     const servicos = new Map();
     let receita = 0;
     let despesa = 0;
+    let taxas = 0;
     for (const t of linhas) {
       if (t.type === "expense") {
         despesa += t.amount_cents;
         continue;
       }
       receita += t.amount_cents;
+      taxas += t.fee_cents;
       if (!t.service_id) continue;
       const s = servicos.get(t.service_id) || { id: t.service_id, name: t.service_name, cents: 0, n: 0 };
       s.cents += t.amount_cents;
       s.n += 1;
       servicos.set(t.service_id, s);
     }
-    res.json({ de, ate, receitaCents: receita, despesaCents: despesa, resultadoCents: receita - despesa, servicos: [...servicos.values()].sort((a, b) => b.cents - a.cents).slice(0, 6), produtos: produtosVendidos(db, req.clinic.id, de, ate) });
+    res.json({ de, ate, receitaCents: receita, despesaCents: despesa, taxasCents: taxas, resultadoCents: receita - despesa - taxas, servicos: [...servicos.values()].sort((a, b) => b.cents - a.cents).slice(0, 6), produtos: produtosVendidos(db, req.clinic.id, de, ate) });
   }));
 
   return router;

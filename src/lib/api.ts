@@ -878,6 +878,8 @@ export interface MonthReportSummary {
   expensesCents: number;
   expensesPendingCents: number;
   payoutCents: number;
+  /** Taxas de cartão descontadas dos recebimentos do mês. */
+  feesCents: number;
   newPatients: number;
   patientsSeen: number;
   noShowRate: number;
@@ -906,7 +908,8 @@ export interface MonthReport {
     receivedCents: number;
     payoutCents: number;
   }[];
-  byService: { serviceId: string | null; name: string; completed: number; producedCents: number }[];
+  byService: { serviceId: string | null; name: string; completed: number; producedCents: number; costCents: number; commissionCents: number }[];
+  byExpense: { category: string; cents: number }[];
   byPayer: { contractId: string | null; name: string; completed: number; producedCents: number }[];
   daily: { date: string; completed: number; noShow: number }[];
 }
@@ -1152,6 +1155,7 @@ export interface WaConversation {
 export interface FinancePeriodo {
   receitaCents: number;
   despesaCents: number;
+  taxasCents: number;
   resultadoCents: number;
   recebimentos: number;
   pacientes: number;
@@ -1468,6 +1472,86 @@ export interface CaixaEstado {
   historico: Array<{ id: string; openedAt: string; openedBy: string; closedAt: string; closedBy: string; incomeCents: number; expectedCents: number; countedCents: number; note: string }>;
   fechamento?: { expectedCents: number; countedCents: number; diferencaCents: number; incomeCents: number };
 }
+export interface ContaFinanceira {
+  id: string;
+  name: string;
+  kind: "banco" | "digital" | "maquininha" | "dinheiro";
+  active: boolean;
+  desde: string;
+  saldoCents: number;
+  aCairCents: number;
+}
+export interface FormaDaConta {
+  method: string;
+  accountId: string | null;
+  feePct: number;
+  days: number;
+}
+export interface ContasEstado {
+  contas: ContaFinanceira[];
+  formas: FormaDaConta[];
+  semConta: { n: number; cents: number };
+}
+export interface LinhaExtrato {
+  id: string;
+  tipo: "lancamento" | "movimento";
+  dia: string;
+  texto: string;
+  detalhe: string;
+  method: string | null;
+  brutoCents: number;
+  taxaCents: number;
+  valorCents: number;
+  saldoCents: number;
+  receita: boolean;
+}
+export interface ExtratoConta {
+  inicioCents: number;
+  fimCents: number;
+  linhas: LinhaExtrato[];
+}
+interface ContaDoRepasse {
+  bruto: number;
+  taxa: number;
+  custo: number;
+  repasse: number;
+}
+export interface RepasseItem extends ContaDoRepasse {
+  id: string;
+  dia: string;
+  texto: string;
+  pct: number;
+  /** A comissão veio do serviço, não do profissional. */
+  varia?: boolean;
+}
+export interface RepasseProfissional extends ContaDoRepasse {
+  id: string;
+  name: string;
+  role: string;
+  pct: number;
+  active: boolean;
+  itens: RepasseItem[];
+  antes: { n: number; cents: number; desde: string | null };
+}
+export interface RepassePago extends ContaDoRepasse {
+  id: string;
+  name: string;
+  de: string;
+  ate: string;
+  n: number;
+  method: string | null;
+  conta: string;
+  lancado: boolean;
+  por: string;
+  em: string;
+}
+export type RepasseDetalhe = RepassePago & { itens: RepasseItem[] };
+export interface RepassesEstado {
+  config: { descontaTaxa: boolean; custo: "nao" | "cadastro" | "estoque" };
+  profissionais: RepasseProfissional[];
+  pagos: RepassePago[];
+}
+
 export interface FinancePeriodo {
   de: string;
   ate: string;
@@ -2605,6 +2689,26 @@ export const api = {
     saida: (body: { loteId: string; kind: "uso" | "perda"; qty: string; note: string }) => request<EstoqueEstado>("/api/admin/estoque/saidas", { method: "POST", body }),
     contar: (body: { loteId: string; contado: string; note: string }) => request<EstoqueEstado>("/api/admin/estoque/contagens", { method: "POST", body }),
     desfazer: (id: string) => request<EstoqueEstado>(`/api/admin/estoque/movimentos/${encodeURIComponent(id)}/desfazer`, { method: "POST", body: {} }),
+  },
+
+  /* ---------- CONTAS E REPASSE ---------- */
+  contas: {
+    estado: () => request<ContasEstado>("/api/admin/finance/contas"),
+    criar: (body: { name: string; kind: string; saldoCents: number }) => request<ContasEstado>("/api/admin/finance/contas", { method: "POST", body }),
+    salvar: (id: string, body: { name: string; kind: string; active: boolean }) => request<ContasEstado>(`/api/admin/finance/contas/${encodeURIComponent(id)}`, { method: "PUT", body }),
+    formas: (formas: FormaDaConta[]) => request<ContasEstado>("/api/admin/finance/formas", { method: "PUT", body: { formas } }),
+    transferir: (body: { deId: string; paraId: string; amountCents: number; note: string }) => request<ContasEstado>("/api/admin/finance/contas/transferir", { method: "POST", body }),
+    acertar: (id: string, body: { saldoCents: number; note: string }) => request<ContasEstado & { diferencaCents: number }>(`/api/admin/finance/contas/${encodeURIComponent(id)}/acertar`, { method: "POST", body }),
+    desfazer: (id: string) => request<ContasEstado>(`/api/admin/finance/contas/movimentos/${encodeURIComponent(id)}/desfazer`, { method: "POST", body: {} }),
+    extrato: (id: string, query: { de: string; ate: string }) => request<ExtratoConta>(`/api/admin/finance/contas/${encodeURIComponent(id)}/extrato`, { query }),
+    corrigir: (id: string, body: { accountId: string | null; feeCents?: number; dia?: string }) => request<ContasEstado>(`/api/admin/finance/contas/lancamentos/${encodeURIComponent(id)}`, { method: "PUT", body }),
+  },
+  repasses: {
+    estado: (query: { de: string; ate: string }) => request<RepassesEstado>("/api/admin/finance/repasses", { query }),
+    config: (body: RepassesEstado["config"]) => request<RepassesEstado["config"]>("/api/admin/finance/repasses/config", { method: "PUT", body }),
+    pagar: (body: { professionalId: string; de: string; ate: string; totalCents: number; method: string; accountId?: string; lancar: boolean }) => request<RepassesEstado>("/api/admin/finance/repasses", { method: "POST", body }),
+    um: (id: string) => request<RepasseDetalhe>(`/api/admin/finance/repasses/${encodeURIComponent(id)}`),
+    desfazer: (id: string) => request<{ ok: boolean }>(`/api/admin/finance/repasses/${encodeURIComponent(id)}/desfazer`, { method: "POST", body: {} }),
   },
 
   /* ---------- CAIXA ---------- */

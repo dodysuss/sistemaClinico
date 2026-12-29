@@ -73,6 +73,7 @@ Quer só dar uma olhada antes? Rode `npm run demo` no lugar de `npm start`, abra
 
 ## Atualizações
 
+- **29/12/2026 · Contas e repasse.** **Contas da clínica** com saldo, extrato, transferência, taxa da maquininha e o dia em que o cartão cai. **Repasse** com desconto opcional de taxa e custo, pagamento registrado e comprovante. O relatório do mês mostra quanto sobra por serviço e as despesas por tipo.
 - **28/12/2026 · Venda de produtos.** O caixa vende **produtos e kits** com desconto, pagamento dividido, troco e leitor de código de barras, e o estoque baixa sozinho. Cada serviço pode ter os **materiais que gasta**: concluir o atendimento dá a baixa.
 - **28/12/2026 · Agenda.** Vários serviços seguidos na mesma visita, **repetição com conferência de cada data** (e outro horário sugerido quando está ocupado), arrastar para remarcar com o mouse e impressão do dia, da semana ou do mês.
 - **28/12/2026 · Serviços.** Cor na agenda, custo, comissão própria, quem atende pelo link, preço escondido, alteração em massa e planilha. **Sala e equipamento “um por vez” só recebem um atendimento por horário**, na agenda e no link.
@@ -108,7 +109,7 @@ Sistema de gestão para clínicas de estética. Junta o site que agenda sozinho,
 - **Documentos para assinar:** o paciente recebe o link no WhatsApp, confirma quem é, lê, assina e tira a selfie. A clínica guarda o comprovante com data, IP, aparelho e a conferência de que nada mudou.
 - **Conversas no WhatsApp:** todas as conversas da clínica num lugar, setores, e uma IA que responde, triagem e passa para a equipe em assunto de saúde.
 - **CRM e recuperação:** funil Kanban, orçamentos parados, faltas e retornos vencidos com mensagem pronta.
-- **Financeiro:** quanto entrou, quanto sobrou, repasse por profissional, recibo A4 e cobrança Pix.
+- **Financeiro:** quanto entrou, quanto sobrou, saldo das contas, taxas de cartão, repasse por profissional com comprovante, recibo A4 e cobrança Pix.
 - **Relatórios e contratos:** números do mês, acordos com empresas e convênios com teto.
 - **Agência e API:** clone uma clínica de exemplo, chaves de API e webhooks para n8n, ZapFlow e afins.
 

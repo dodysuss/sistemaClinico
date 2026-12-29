@@ -533,7 +533,7 @@ export const App: React.FC = () => {
             <AdminRadar context={adminCtx} onRefreshContext={refreshActive} />
           )}
           {route.section === "financeiro" && (
-            <AdminFinance context={adminCtx} onRefreshContext={refreshActive} />
+            <AdminFinance context={adminCtx} aba={route.id} onRefreshContext={refreshActive} />
           )}
           {route.section === "site" && (
             <AdminSiteStudio context={adminCtx} onRefreshContext={refreshActive} />

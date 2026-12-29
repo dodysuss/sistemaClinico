@@ -594,7 +594,7 @@ try {
     const total = (tipo) => db.prepare("SELECT amount_cents AS v, paid_at FROM transactions WHERE clinic_id = ? AND type = ? AND status = 'paid'").all(C, tipo).filter((t) => t.paid_at && toSaoPauloIso(t.paid_at).slice(0, 10) === hoje).reduce((s, t) => s + t.v, 0);
     assert.equal(r.receitaCents, total("income"));
     assert.equal(r.despesaCents, total("expense"));
-    assert.equal(r.resultadoCents, r.receitaCents - r.despesaCents);
+    assert.equal(r.resultadoCents, r.receitaCents - r.despesaCents - r.taxasCents);
     assert.ok(r.servicos.find((s) => s.id === servico.id).cents >= 25000);
     assert.equal((await rec("GET", url)).status, 403);
     assert.equal((await dono("GET", `/finance/periodo?de=${hoje}&ate=2020-01-01`)).status, 400);
@@ -703,6 +703,146 @@ try {
     assert.deepEqual([await saldo(gaze), await saldo(cera)], [-1, -4.5]);
     const m = (await dono("GET", `/estoque/movimentos?produtoId=${gaze}`)).json.movimentos[0];
     assert.deepEqual([m.kind, m.paciente, m.note], ["servico", "Material Teste", "Serviço com material"]);
+  });
+
+  await test("Contas: forma de pagamento escolhe a conta, a taxa e o dia em que cai; transferência, acerto e extrato; só a gestão", async () => {
+    for (const [m, u] of [["GET", "/finance/contas"], ["POST", "/finance/contas"], ["PUT", "/finance/formas"], ["GET", "/finance/repasses"], ["POST", "/finance/repasses"]]) {
+      assert.equal((await rec(m, u, m === "GET" ? undefined : {})).status, 403);
+      assert.equal((await med(m, u, m === "GET" ? undefined : {})).status, 403);
+    }
+    const criar = (name, saldoCents, kind = "banco") => dono("POST", "/finance/contas", { name, kind, saldoCents });
+    assert.equal((await criar("", 0)).code, "MISSING_NAME");
+    assert.equal((await criar("Banco T", "")).code, "INVALID_AMOUNT");
+    await criar("Banco T", 100000);
+    assert.equal((await criar("banco t", 0)).code, "ACCOUNT_EXISTS");
+    const achar = (r, nome) => r.json.contas.find((c) => c.name === nome);
+    let r = await criar("Gaveta T", 0, "dinheiro");
+    const [banco, gaveta] = [achar(r, "Banco T").id, achar(r, "Gaveta T").id];
+    const outra = db.prepare("SELECT id FROM clinics WHERE id != ? LIMIT 1").get(C).id;
+    db.prepare("INSERT INTO finance_accounts (id, clinic_id, name, since, created_at) VALUES ('cta_outra', ?, 'De outra clínica', ?, ?)").run(outra, agora(), agora());
+    assert.equal((await dono("PUT", "/finance/formas", { formas: [{ method: "pix", accountId: "cta_outra" }] })).code, "INVALID_ACCOUNT");
+    assert.equal((await dono("PUT", "/finance/formas", { formas: [{ method: "pix", accountId: banco, feePct: 31 }] })).code, "INVALID_FEE");
+    assert.equal((await dono("GET", "/finance/contas/cta_outra/extrato?de=2026-01-01&ate=2026-01-02")).status, 404);
+    const formas = [{ method: "pix", accountId: banco }, { method: "dinheiro", accountId: gaveta }, { method: "cartao_credito", accountId: banco, feePct: 3.5, days: 30 }, { method: "cartao_debito", accountId: null, feePct: 0, days: 0 }];
+    assert.equal((await dono("PUT", "/finance/formas", { formas })).status, 200);
+    assert.equal((await dono("PUT", `/finance/contas/${banco}`, { active: false })).code, "ACCOUNT_IN_USE");
+
+    const p = await paciente("Conta Teste");
+    const pagar = async (method, amountCents) => (await rec("POST", `/dia/${atendimento(p)}/pagamento`, { method, amountCents })).json.transactionId;
+    const cartao = await pagar("cartao_credito", 10000);
+    await pagar("pix", 5000);
+    await pagar("dinheiro", 2000);
+    const despesa = await dono("POST", "/finance/transactions", { type: "expense", category: "aluguel", description: "Aluguel T", amountCents: 3000, method: "pix", status: "paid", accountId: gaveta });
+    assert.equal(despesa.status, 201);
+    const saldos = async () => { const e = await dono("GET", "/finance/contas"); return [achar(e, "Banco T"), achar(e, "Gaveta T")].flatMap((c) => [c.saldoCents, c.aCairCents]); };
+    assert.deepEqual(await saldos(), [105000, 9650, -1000, 0], "crédito desconta 3,5% e só cai em 30 dias; a despesa sai da conta escolhida");
+
+    assert.equal((await dono("POST", "/finance/contas/transferir", { deId: banco, paraId: banco, amountCents: 1 })).code, "INVALID_ACCOUNT");
+    await dono("POST", "/finance/contas/transferir", { deId: banco, paraId: gaveta, amountCents: 4000 });
+    assert.deepEqual(await saldos(), [101000, 9650, 3000, 0]);
+    assert.equal((await dono("POST", `/finance/contas/${gaveta}/acertar`, { saldoCents: 2500 })).json.diferencaCents, -500);
+    const ext = async (id, de = hoje, ate = hoje) => (await dono("GET", `/finance/contas/${id}/extrato?de=${de}&ate=${ate}`)).json;
+    let e = await ext(gaveta);
+    assert.deepEqual([e.inicioCents, e.fimCents, e.linhas.map((l) => l.valorCents)], [0, 2500, [-500, 4000, -3000, 2000]]);
+    assert.equal((await dono("POST", `/finance/contas/movimentos/${e.linhas[0].id}/desfazer`)).status, 200);
+    assert.equal((await saldos())[2], 3000);
+
+    // Mudar a regra não mexe no que já foi pago; o lançamento se corrige um a um.
+    await dono("PUT", "/finance/formas", { formas: [{ method: "cartao_credito", accountId: gaveta, feePct: 10, days: 0 }] });
+    assert.deepEqual(await saldos(), [101000, 9650, 3000, 0]);
+    assert.ok(!(await ext(banco)).linhas.some((l) => l.id === cartao), "ainda não caiu");
+    assert.equal((await dono("PUT", `/finance/contas/lancamentos/${cartao}`, { feeCents: 10001 })).code, "INVALID_FEE");
+    await dono("PUT", `/finance/contas/lancamentos/${cartao}`, { feeCents: 500, dia: hoje });
+    assert.deepEqual(await saldos(), [110500, 0, 3000, 0]);
+    assert.ok((await ext(banco)).linhas.some((l) => l.id === cartao && l.taxaCents === 500));
+
+    // Trocar a forma refaz conta e taxa; voltar para pendente limpa.
+    await dono("PATCH", `/finance/transactions/${cartao}`, { method: "cartao_debito" });
+    const tx = () => ({ ...db.prepare("SELECT account_id, fee_cents, settle_on FROM transactions WHERE id = ?").get(cartao) });
+    assert.deepEqual(tx(), { account_id: null, fee_cents: 0, settle_on: null });
+    assert.ok((await ext("sem")).linhas.some((l) => l.id === cartao));
+    await dono("PATCH", `/finance/transactions/${cartao}`, { method: "cartao_credito" });
+    assert.deepEqual(tx(), { account_id: gaveta, fee_cents: 1000, settle_on: null });
+    await dono("PATCH", `/finance/transactions/${cartao}`, { status: "pending" });
+    assert.deepEqual(tx(), { account_id: null, fee_cents: 0, settle_on: null });
+    await dono("DELETE", `/finance/transactions/${cartao}`);
+  });
+
+  await test("Repasse: desconta taxa e custo uma vez por atendimento, paga, trava o que foi pago e desfaz", async () => {
+    const quem = (await dono("POST", "/studio/professionals", { name: "Dra. Repasse Teste", role: "Esteticista", cboCode: "322130", commissionPct: 40 })).json.professional.id;
+    const srv = (await dono("POST", "/studio/services", { name: "Serviço Repasse", category: "Facial", durationMin: 30, priceCents: 30000, costCents: 6000 })).json.service.id;
+    const pid = await paciente("Paga Repasse");
+    const apt = (status) => { const id = atendimento(pid, { serviceId: srv, status, preco: 30000 }); db.prepare("UPDATE appointments SET professional_id = ? WHERE id = ?").run(quem, id); return id; };
+    await dono("PUT", "/finance/formas", { formas: [{ method: "cartao_credito", feePct: 5, days: 0 }, { method: "pix" }] });
+    const a = apt("completed");
+    const pagar = async (id, method, amountCents) => { const r = await rec("POST", `/dia/${id}/pagamento`, { method, amountCents }); assert.equal(r.status, 201, JSON.stringify(r.json)); return r.json.transactionId; };
+    const t1 = await pagar(a, "pix", 5000);
+    const t2 = await pagar(a, "cartao_credito", 20000);
+    const url = `/finance/repasses?de=${hoje}&ate=${hoje}`;
+    const meu = async () => (await dono("GET", url)).json.profissionais.find((x) => x.id === quem);
+    const nums = (x) => [x.bruto, x.taxa, x.custo, x.repasse];
+    const cfg = (descontaTaxa, custo) => dono("PUT", "/finance/repasses/config", { descontaTaxa, custo });
+    assert.deepEqual(nums(await meu()), [25000, 0, 0, 10000], "sem configurar, é o percentual sobre o recebido");
+    assert.equal((await cfg(true, "outro")).code, "INVALID_COST_MODE");
+    await cfg(true, "cadastro");
+    // Custo de 60,00: 50,00 no primeiro pagamento e 10,00 no segundo. Base: 250 - 10 - 60 = 180.
+    assert.deepEqual(nums(await meu()), [25000, 1000, 6000, 7200]);
+    const falta = await pagar(apt("no_show"), "pix", 1000);
+    assert.deepEqual(nums(await meu()), [26000, 1000, 6000, 7600], "falta não tem custo");
+
+    const pedido = { professionalId: quem, de: hoje, ate: hoje, method: "pix", totalCents: 7600 };
+    assert.equal((await dono("POST", "/finance/repasses", { ...pedido, totalCents: 7000 })).code, "AMOUNT_CHANGED");
+    assert.equal((await dono("POST", "/finance/repasses", { ...pedido, method: "fiado" })).code, "INVALID_METHOD");
+    assert.equal((await dono("POST", "/finance/transactions", { type: "expense", category: "repasse", description: "x", amountCents: 1, status: "paid" })).code, "INVALID_CATEGORY");
+    const mes = hoje.slice(0, 7);
+    const doMes = async () => (await dono("GET", `/reports/month?month=${mes}`)).json;
+    const m0 = await doMes();
+    const s0 = (await dono("GET", `/finance/summary?from=${hoje}&to=${hoje}`)).json.summary;
+    const pg = await dono("POST", "/finance/repasses", pedido);
+    assert.equal(pg.status, 201, JSON.stringify(pg.json));
+    const id = pg.json.repasseId;
+    const m1 = await doMes();
+    assert.deepEqual([m1.summary.resultCents, m1.summary.payoutCents], [m0.summary.resultCents, m0.summary.payoutCents], "pagar não desconta duas vezes do resultado");
+    const s1 = (await dono("GET", `/finance/summary?from=${hoje}&to=${hoje}`)).json.summary;
+    assert.deepEqual([s1.expensesCents - s0.expensesCents, s1.netAfterPayoutsCents], [7600, s0.netAfterPayoutsCents]);
+    const srvMes = m1.byService.find((x) => x.serviceId === srv);
+    assert.deepEqual([srvMes.producedCents, srvMes.costCents, srvMes.commissionCents], [30000, 6000, 9600]);
+
+    assert.deepEqual(nums(await meu()), [0, 0, 0, 0]);
+    assert.equal((await dono("POST", "/finance/repasses", { ...pedido, totalCents: 0 })).code, "NOTHING_TO_PAY");
+    const saida = db.prepare("SELECT transaction_id AS t FROM payouts WHERE id = ?").get(id).t;
+    for (const [m, u, b] of [["DELETE", t1], ["PATCH", t2, { amountCents: 1 }], ["DELETE", saida], ["PATCH", saida, { category: "aluguel" }]]) assert.equal((await dono(m, `/finance/transactions/${u}`, b)).code, "PAYOUT_LOCKED");
+    assert.equal((await dono("PUT", `/finance/contas/lancamentos/${t2}`, { feeCents: 1 })).code, "PAYOUT_LOCKED");
+    assert.equal((await dono("PATCH", `/finance/transactions/${t2}`, { description: "Só o texto" })).status, 200);
+
+    // Mudar percentual e desconto depois não altera o que foi pago; o custo já descontado não volta.
+    await dono("PATCH", `/studio/professionals/${quem}`, { commissionPct: 50 });
+    const t3 = await pagar(a, "pix", 5000);
+    assert.deepEqual(nums(await meu()), [5000, 0, 0, 2500]);
+    const comp = (await dono("GET", `/finance/repasses/${id}`)).json;
+    assert.deepEqual([comp.repasse, comp.itens.length, comp.itens.find((i) => i.id === t1).custo, comp.itens.find((i) => i.id === t2).custo], [7600, 3, 5000, 1000]);
+    assert.equal((await rec("GET", `/finance/repasses/${id}`)).status, 403);
+
+    assert.equal((await dono("POST", `/finance/repasses/${id}/desfazer`)).status, 200);
+    assert.equal(db.prepare("SELECT status FROM transactions WHERE id = ?").get(saida).status, "cancelled");
+    assert.deepEqual(nums(await meu()), [31000, 1000, 6000, 12000]);
+    // Acerto feito por fora: marca como pago sem lançar despesa.
+    const fora = await dono("POST", "/finance/repasses", { professionalId: quem, de: hoje, ate: hoje, totalCents: 12000, lancar: false });
+    assert.equal(fora.json.pagos[0].lancado, false);
+    assert.equal(db.prepare("SELECT transaction_id AS t FROM payouts WHERE id = ?").get(fora.json.repasseId).t, null);
+    assert.ok(t3 && falta);
+
+    // Custo pelo estoque: preço de compra do lote, só do que saiu.
+    const creme = (await dono("POST", "/estoque/produtos", { name: "Creme Repasse", unit: "un", packSize: 1 })).json.id;
+    await dono("POST", "/estoque/entradas", { produtoId: creme, embalagens: 10, totalCents: 5000 });
+    const usa = (await dono("POST", "/studio/services", { name: "Usa creme", category: "Facial", durationMin: 30, priceCents: 10000, costCents: 9999, materiais: [{ produtoId: creme, qty: 3 }] })).json.service.id;
+    await cfg(false, "estoque");
+    const b = atendimento(pid, { serviceId: usa, status: "in_progress" });
+    db.prepare("UPDATE appointments SET professional_id = ? WHERE id = ?").run(quem, b);
+    await rec("POST", `/appointments/${b}/status`, { status: "completed" });
+    await pagar(b, "pix", 10000);
+    assert.deepEqual(nums(await meu()), [10000, 0, 1500, 4250]);
+    await cfg(false, "nao");
   });
 
   await test("Agenda: expediente por dia, pontos na faixa de dias e horários livres sugeridos", async () => {

@@ -4,6 +4,7 @@ import type { ClinicIconName } from "../lib/clinic-icons";
 import { ChevronLeft, ChevronRight, FileDown, FileText, Loader2 } from "lucide-react";
 import { api, ApiError, formatCurrency, type AdminContextResponse, type MonthReport } from "../lib/api";
 import { compare, openMonthReport } from "../lib/relatorio-executivo";
+import { nomeDaDespesa } from "../lib/despesas";
 import "../styles/relatorios.css";
 
 const thisMonth = () => new Date(Date.now() - 3 * 3600 * 1000).toISOString().slice(0, 7);
@@ -19,6 +20,8 @@ function csvCell(v: string | number) {
   const t = String(v);
   return /[;"\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
 }
+
+const sobra = (x: MonthReport["byService"][number]) => x.producedCents - x.costCents - x.commissionCents;
 
 /** Planilha (CSV com ; para abrir direto no Excel em português). */
 function downloadCsv(r: MonthReport) {
@@ -39,14 +42,18 @@ function downloadCsv(r: MonthReport) {
     ["A receber no mês (R$)", reais(s.receivablePendingCents)],
     ["Em atraso (R$)", reais(s.overdueCents)],
     ["Despesas pagas (R$)", reais(s.expensesCents)],
+    ["Taxas de cartão (R$)", reais(s.feesCents)],
     ["Repasse da equipe (R$)", reais(s.payoutCents)],
     ["Resultado (R$)", reais(s.resultCents)],
     [],
     ["Profissional", "Marcados", "Feitos", "Faltas", "Taxa de falta (%)", "Produção (R$)", "Recebido (R$)", "Comissão (%)", "Repasse (R$)"],
     ...r.byProfessional.map((p) => [p.name, p.scheduled, p.completed, p.noShow, String(p.noShowRate).replace(".", ","), reais(p.producedCents), reais(p.receivedCents), p.commissionPct, reais(p.payoutCents)]),
     [],
-    ["Serviço", "Atendimentos", "Produção (R$)"],
-    ...r.byService.map((x) => [x.name, x.completed, reais(x.producedCents)]),
+    ["Serviço", "Atendimentos", "Produção (R$)", "Custo (R$)", "Comissão (R$)", "Sobra (R$)"],
+    ...r.byService.map((x) => [x.name, x.completed, reais(x.producedCents), reais(x.costCents), reais(x.commissionCents), reais(sobra(x))]),
+    [],
+    ["Despesa por tipo", "Valor (R$)"],
+    ...r.byExpense.map((x) => [nomeDaDespesa(x.category), reais(x.cents)]),
     [],
     ["Pagador", "Atendimentos", "Produção (R$)"],
     ...r.byPayer.map((x) => [x.name, x.completed, reais(x.producedCents)]),
@@ -234,11 +241,11 @@ export const AdminRelatorios: React.FC<{ context: AdminContextResponse }> = ({ c
             <div className="rel-kpis">
               <Kpi label="Recebido" value={formatCurrency(s.receivedCents)} sub="Pelo dia em que entrou" cur={s.receivedCents} prev={p.receivedCents} prevLabel={prevLabel} />
               <Kpi label="Despesas pagas" value={formatCurrency(s.expensesCents)} cur={s.expensesCents} prev={p.expensesCents} lower prevLabel={prevLabel} />
-              <Kpi label="Repasse da equipe" value={formatCurrency(s.payoutCents)} sub="Comissão sobre o recebido" cur={s.payoutCents} prev={p.payoutCents} lower prevLabel={prevLabel} />
+              <Kpi label="Repasse da equipe" value={formatCurrency(s.payoutCents)} sub="Comissão do que foi recebido" cur={s.payoutCents} prev={p.payoutCents} lower prevLabel={prevLabel} />
               <Kpi
                 label="Resultado"
                 value={formatCurrency(s.resultCents)}
-                sub="Recebido − despesas − repasse"
+                sub={s.feesCents ? "Recebido − taxas − despesas − repasse" : "Recebido − despesas − repasse"}
                 cur={s.resultCents}
                 prev={p.resultCents}
                 prevLabel={prevLabel}
@@ -249,6 +256,11 @@ export const AdminRelatorios: React.FC<{ context: AdminContextResponse }> = ({ c
               <span>
                 Produção: <strong className="mono">{formatCurrency(s.producedCents)}</strong> (valor dos atendimentos feitos)
               </span>
+              {s.feesCents > 0 && (
+                <span>
+                  Taxas de cartão: <strong className="mono">{formatCurrency(s.feesCents)}</strong>
+                </span>
+              )}
               <span>
                 Ticket médio: <strong className="mono">{formatCurrency(s.avgTicketCents)}</strong>
               </span>
@@ -309,9 +321,8 @@ export const AdminRelatorios: React.FC<{ context: AdminContextResponse }> = ({ c
             </div>
           </section>
 
-          <div className="rel-two">
             <section className="rel-section">
-              <h2 className="rel-h2">Por serviço</h2>
+              <h2 className="rel-h2">Quanto sobra por serviço</h2>
               <div className="data-table-wrap">
                 <table className="data-table rel-table">
                   <thead>
@@ -319,6 +330,9 @@ export const AdminRelatorios: React.FC<{ context: AdminContextResponse }> = ({ c
                       <th>Serviço</th>
                       <th>Feitos</th>
                       <th>Produção</th>
+                      <th>Custo</th>
+                      <th>Comissão</th>
+                      <th>Sobra</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -327,12 +341,45 @@ export const AdminRelatorios: React.FC<{ context: AdminContextResponse }> = ({ c
                         <td>{x.name}</td>
                         <td className="mono">{x.completed}</td>
                         <td className="mono">{formatCurrency(x.producedCents)}</td>
+                        <td className="mono">{formatCurrency(x.costCents)}</td>
+                        <td className="mono">{formatCurrency(x.commissionCents)}</td>
+                        <td className="mono"><strong>{formatCurrency(sobra(x))}</strong></td>
                       </tr>
                     ))}
                     {!data.byService.length && (
                       <tr>
-                        <td colSpan={3} className="rel-empty">
+                        <td colSpan={6} className="rel-empty">
                           Nenhum atendimento feito no mês.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+              <p className="rel-dica">Custo é o que saiu do estoque no atendimento ou, sem baixa, o custo cadastrado no serviço. Sessão de plano entra com valor zero, porque foi paga na venda do plano.</p>
+            </section>
+          <div className="rel-two">
+            <section className="rel-section">
+              <h2 className="rel-h2">Para onde foi o dinheiro</h2>
+              <div className="data-table-wrap">
+                <table className="data-table rel-table">
+                  <thead>
+                    <tr>
+                      <th>Despesa paga</th>
+                      <th>Valor</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.byExpense.map((x) => (
+                      <tr key={x.category}>
+                        <td>{nomeDaDespesa(x.category)}</td>
+                        <td className="mono">{formatCurrency(x.cents)}</td>
+                      </tr>
+                    ))}
+                    {!data.byExpense.length && (
+                      <tr>
+                        <td colSpan={2} className="rel-empty">
+                          Nenhuma despesa paga no mês.
                         </td>
                       </tr>
                     )}

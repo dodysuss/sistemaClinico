@@ -81,6 +81,7 @@ export const FinancePeriodo: React.FC<{ versao: unknown }> = ({ versao }) => {
           <dl>
             <div><dt>Faturamento bruto</dt><dd className="mono">{formatCurrency(d.receitaCents)}</dd></div>
             <div><dt>Despesas pagas</dt><dd className="mono">{formatCurrency(d.despesaCents)}</dd></div>
+            {d.taxasCents > 0 && <div><dt>Taxas de cartão</dt><dd className="mono">{formatCurrency(d.taxasCents)}</dd></div>}
             <div><dt>Lucro líquido</dt><dd className={`mono ${d.resultadoCents < 0 ? "is-neg" : "is-pos"}`}>{formatCurrency(d.resultadoCents)}</dd></div>
           </dl>
           <div>

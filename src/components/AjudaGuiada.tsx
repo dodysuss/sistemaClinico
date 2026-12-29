@@ -22,6 +22,7 @@ const PASSOS: Partial<Record<AdminSection, Passo[]>> = {
     { alvo: "caixa-acoes", titulo: "Venda, lance e feche", texto: "Em Vender, escolha o produto ou o kit: o estoque baixa sozinho. Lance entradas avulsas, despesas e sangrias. No fim do dia, conte a gaveta e feche: o Pulso mostra se bateu." },
   ],
   financeiro: [
+    { alvo: "fin-abas", titulo: "Resumo, contas e repasse", texto: "Em Contas, cadastre o banco e a taxa da maquininha: o saldo se atualiza sozinho. Em Repasse, veja quanto cada profissional tem a receber e registre o pagamento." },
     { alvo: "fin-periodo", titulo: "Hoje, semana ou mês", texto: "Veja quanto entrou, quanto saiu e quanto sobrou no período, e os serviços que mais venderam." },
     { alvo: "fin-lancar", titulo: "Contas a pagar e a receber", texto: "Lance com a situação Pendente e a data de vencimento. Quando pagar ou receber, marque no extrato." },
   ],

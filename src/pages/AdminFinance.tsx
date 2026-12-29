@@ -1,6 +1,10 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { FinancePainelView } from "../components/FinancePainel";
 import { FinancePeriodo } from "../components/FinancePeriodo";
+import { EscolherConta, FinanceContas } from "../components/FinanceContas";
+import { FinanceRepasse } from "../components/FinanceRepasse";
+import { TIPOS_DESPESA } from "../lib/despesas";
+import { navigate } from "../lib/router";
 import "../styles/caixa.css";
 import { Paginacao, usePaginacao } from "../components/Paginacao";
 import { PixDaClinica } from "../components/PixDaClinica";
@@ -20,16 +24,13 @@ import {
 import { api, ApiError, formatCurrency, formatDateBr, type AdminContextResponse, type FinancePainel } from "../lib/api";
 import { reaisToCents } from "../lib/money";
 
-const hoje = () => new Date().toISOString().slice(0, 10);
+const ABAS = [
+  { id: "", label: "Resumo" },
+  { id: "contas", label: "Contas" },
+  { id: "repasse", label: "Repasse" },
+];
 
-interface FinanceSummary {
-  receivedCents: number;
-  pendingDepositsCents: number;
-  receivableCents: number;
-  expensesCents: number;
-  totalPayoutCents: number;
-  netBalanceCents: number;
-}
+const hoje = () => new Date().toISOString().slice(0, 10);
 
 interface FinanceTx {
   id: string;
@@ -57,9 +58,11 @@ interface PixChargeResult {
 
 export const AdminFinance: React.FC<{
   context: AdminContextResponse | null;
+  /** Parte aberta: contas, repasse ou (vazio) o resumo. */
+  aba?: string | null;
   onRefreshContext?: () => void;
-}> = ({ context, onRefreshContext }) => {
-  const [summary, setSummary] = useState<FinanceSummary | null>(null);
+}> = ({ context, aba, onRefreshContext }) => {
+  const parte = ABAS.find((a) => a.id === aba)?.id || "";
   const [painel, setPainel] = useState<FinancePainel | null>(null);
   const [txs, setTxs] = useState<FinanceTx[]>([]);
   const [loading, setLoading] = useState(true);
@@ -72,6 +75,8 @@ export const AdminFinance: React.FC<{
   const [txAmount, setTxAmount] = useState("");
   const [txMethod, setTxMethod] = useState("dinheiro");
   const [txVence, setTxVence] = useState("");
+  const [txConta, setTxConta] = useState("");
+  const [txCategoria, setTxCategoria] = useState<string>(TIPOS_DESPESA[0].id);
   const [txStatus, setTxStatus] = useState<"paid" | "pending">("paid");
 
   // Gerador Pix EMVCo ao vivo
@@ -93,15 +98,11 @@ export const AdminFinance: React.FC<{
         .financePainel()
         .then(setPainel)
         .catch(() => setPainel(null));
-      const [sumRes, txRes] = await Promise.all([
-        api.growth.getFinanceSummary(),
-        api.growth.listTransactions({
-          kind: kindFilter || undefined,
-          status: statusFilter || undefined,
-          limit: 500,
-        }),
-      ]);
-      setSummary((sumRes.summary as FinanceSummary) || null);
+      const txRes = await api.growth.listTransactions({
+        kind: kindFilter || undefined,
+        status: statusFilter || undefined,
+        limit: 500,
+      });
       setTxs((txRes.transactions as FinanceTx[]) || []);
     } finally {
       setLoading(false);
@@ -152,7 +153,8 @@ export const AdminFinance: React.FC<{
       method: txMethod,
       status: txStatus,
       dueDate: txStatus === "pending" && txVence ? txVence : undefined,
-      category: txType === "expense" ? "despesa_operacional" : "consulta",
+      category: txType === "expense" ? txCategoria : "consulta",
+      accountId: txStatus === "paid" && txConta ? txConta : undefined,
       });
     } catch (err) {
       falhou(err, "Não foi possível lançar.");
@@ -200,17 +202,31 @@ export const AdminFinance: React.FC<{
       <div className="page-head">
         <div>
           <h1 className="page-title">Financeiro</h1>
-          <p className="page-sub">Quanto entrou, quanto sobrou, o que falta receber e quem pagou por último.</p>
+          <p className="page-sub">{parte === "contas" ? "O saldo de cada conta e o que ainda vai cair." : parte === "repasse" ? "Quanto cada profissional tem a receber e o que já foi pago." : "Quanto entrou, quanto sobrou, o que falta receber e quem pagou por último."}</p>
         </div>
-        <div className="page-actions">
-          <button type="button" className="btn btn-secondary" onClick={loadFinance}>
-            <RefreshCw size={15} /> Atualizar
-          </button>
-        </div>
+        {parte === "" && (
+          <div className="page-actions">
+            <button type="button" className="btn btn-secondary" onClick={loadFinance}>
+              <RefreshCw size={15} /> Atualizar
+            </button>
+          </div>
+        )}
       </div>
 
+      <nav className="fin-abas" aria-label="Partes do financeiro" data-ajuda="fin-abas">
+        {ABAS.map((a) => (
+          <button key={a.id} type="button" aria-current={parte === a.id ? "page" : undefined} className={parte === a.id ? "is-on" : ""} onClick={() => navigate(`/admin/financeiro${a.id ? `/${a.id}` : ""}`)}>
+            {a.label}
+          </button>
+        ))}
+      </nav>
+      {parte === "contas" && <FinanceContas key={context?.clinic?.id} />}
+      {parte === "repasse" && <FinanceRepasse key={context?.clinic?.id} clinica={context?.clinic?.name || "Clínica"} onMudou={loadFinance} />}
+
+      {parte === "" && (
+        <>
       <FinancePeriodo versao={txs} />
-      {painel && <FinancePainelView p={painel} repasseCents={summary?.totalPayoutCents} />}
+      {painel && <FinancePainelView p={painel} />}
 
       {notice && (
         <div className={`fin-notice is-${notice.tone}`} role={notice.tone === "err" ? "alert" : "status"}>
@@ -280,6 +296,15 @@ export const AdminFinance: React.FC<{
                 <option value="pending">Pendente</option>
               </select>
             </div>
+            {txType === "expense" && (
+              <div>
+                <label className="field-label" htmlFor="fin-categoria">Tipo de despesa</label>
+                <select id="fin-categoria" className="select" value={txCategoria} onChange={(e) => setTxCategoria(e.target.value)}>
+                  {TIPOS_DESPESA.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+                </select>
+              </div>
+            )}
+            {txStatus === "paid" && <EscolherConta id="fin-conta" valor={txConta} onChange={setTxConta} />}
             {txStatus === "pending" && (
               <div>
                 <label className="field-label" htmlFor="fin-vence">{txType === "expense" ? "Pagar até" : "Receber até"}</label>
@@ -345,7 +370,9 @@ export const AdminFinance: React.FC<{
                         {t.dueDate ? formatDateBr(t.dueDate) : "—"}
                       </td>
                       <td style={{ padding: "10px 14px" }}>
-                        {t.status === "pending" ? (
+                        {t.status === "cancelled" ? (
+                          <span className="badge">Cancelado</span>
+                        ) : t.status === "pending" ? (
                           t.dueDate && t.dueDate.slice(0, 10) < hoje() ? (
                             <span className="badge badge-err">Atrasado</span>
                           ) : (
@@ -378,7 +405,7 @@ export const AdminFinance: React.FC<{
                             >
                               <CheckCircle2 size={14} /> {t.type === "expense" ? "Paguei" : "Recebi"}
                             </button>
-                          ) : t.type === "expense" ? (
+                          ) : t.type === "expense" || t.status === "cancelled" ? (
                             <span className="fin-act" aria-hidden="true" />
                           ) : (
                             <button
@@ -488,6 +515,8 @@ export const AdminFinance: React.FC<{
         </aside>
         </div>
       </div>
+        </>
+      )}
 
       {baixaTx && (
         <ReceberComo

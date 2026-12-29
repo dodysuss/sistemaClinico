@@ -4,6 +4,7 @@ import { api, formatCurrency, type EstoqueEstado, type EstoqueFornecedor, type E
 import { PONTO_TIPOS, dataHora, deCentavos, erroTexto, numeroBr, paraCentavos } from "../lib/estetica";
 import { nomeDaForma } from "../lib/pagamento";
 import type { Access } from "../lib/spaces";
+import { Campo, Formulario } from "../components/Formulario";
 import { Janela } from "../components/Janela";
 import { LinhasDeProduto, type LinhaProduto } from "../components/LinhasDeProduto";
 import "../styles/estoque.css";
@@ -22,44 +23,6 @@ const mesBr = (v: string) => v.split("-").reverse().join("/");
 const loteNome = (l: EstoqueLote) => (l.lote ? `Lote ${l.lote}` : "Sem lote");
 const soNumero = (v: string) => v.replace(/[^\d.,]/g, "").slice(0, 10);
 const emNumero = (v: string) => Number(v.trim().replace(",", ".")) || 0;
-
-/** Janela com formulário: cuida do envio, do erro e do botão. */
-const Formulario: React.FC<{ titulo: string; sub?: string; larga?: boolean; botao: string; onClose: () => void; enviar: () => Promise<void>; children: React.ReactNode }> = ({ titulo, sub, larga, botao, onClose, enviar, children }) => {
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
-  return (
-    <Janela titulo={titulo} sub={sub} larga={larga} onClose={onClose}>
-      <form
-        className="at-modal-body"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          setBusy(true);
-          setErr("");
-          try {
-            await enviar();
-          } catch (x) {
-            setErr(erroTexto(x, "Não deu certo. Tente de novo."));
-            setBusy(false);
-          }
-        }}
-      >
-        <div className="es-campos">{children}</div>
-        {err && <p className="anx-err" role="alert">{err}</p>}
-        <footer className="at-modal-foot">
-          <button type="button" className="btn btn-ghost" onClick={onClose}>Cancelar</button>
-          <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? <Loader2 size={16} className="wa-spin" /> : <Save size={16} />} {botao}</button>
-        </footer>
-      </form>
-    </Janela>
-  );
-};
-const Campo: React.FC<{ id: string; label: string; dica?: string; largo?: boolean; children: React.ReactNode }> = ({ id, label, dica, largo, children }) => (
-  <div className={`es-campo${largo ? " es-largo" : ""}`}>
-    <label className="field-label" htmlFor={id}>{label}</label>
-    {children}
-    {dica && <span className="field-hint">{dica}</span>}
-  </div>
-);
 
 const FormProduto: React.FC<{ p: EstoqueProduto | null; onClose: () => void; onSalvo: Salvo }> = ({ p, onClose, onSalvo }) => {
   const [f, setF] = useState({ name: p?.name || "", brand: p?.brand || "", tipo: (p?.tipo || "") as PontoTipo | "", unit: (p?.unit || "un") as PontoUnidade, packName: p?.packName || "", packSize: numeroBr(p?.packSize || 1).replace(/\./g, ""), minimo: p?.minimo ? numeroBr(p.minimo).replace(/\./g, "") : "", active: p?.active ?? true, venda: deCentavos(p?.precoVenda || 0), codigo: p?.codigo || "" });

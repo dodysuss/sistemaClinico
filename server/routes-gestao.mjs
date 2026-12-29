@@ -1,3 +1,4 @@
+import { comissoes, configDoRepasse, custoDeEstoque } from "./repasses.mjs";
 import express from "express";
 import { createActiveClinicMiddleware, createRequireAuth } from "./auth.mjs";
 import { makeId, safeJsonParse } from "./db.mjs";
@@ -104,7 +105,7 @@ export function buildMonthReport(db, clinicId, month) {
   const appts = db
     .prepare(`
       SELECT a.id, a.status, a.kind, a.starts_at, a.price_cents, a.professional_id, a.service_id, a.patient_id, a.contract_id,
-             s.name AS service_name, ct.client_name AS contract_title, ct.items_json AS contract_items
+             s.name AS service_name, s.cost_cents AS service_cost, s.commission_pct AS service_pct, ct.client_name AS contract_title, ct.items_json AS contract_items
       FROM appointments a
       LEFT JOIN services s ON s.id = a.service_id
       LEFT JOIN contracts ct ON ct.id = a.contract_id
@@ -114,10 +115,8 @@ export function buildMonthReport(db, clinicId, month) {
 
   const tx = db
     .prepare(`
-      SELECT t.type, t.status, t.category, t.amount_cents, t.professional_id, t.due_date, t.paid_at, sv.commission_pct
+      SELECT t.type, t.status, t.category, t.amount_cents, t.professional_id, t.due_date, t.paid_at, t.id, t.fee_cents
       FROM transactions t
-      LEFT JOIN appointments ap ON ap.id = t.appointment_id
-      LEFT JOIN services sv ON sv.id = ap.service_id
       WHERE t.clinic_id = ? AND t.status != 'cancelled'
         AND (substr(COALESCE(t.paid_at, t.due_date), 1, 7) = ? OR (t.status = 'pending' AND substr(t.due_date, 1, 7) <= ?))
     `)
@@ -138,12 +137,17 @@ export function buildMonthReport(db, clinicId, month) {
     expensesCents: 0,
     expensesPendingCents: 0,
     payoutCents: 0,
+    feesCents: 0,
     newPatients: 0,
     patientsSeen: 0,
   };
 
   const byProf = new Map(profs.map((p) => [p.id, { professionalId: p.id, name: p.name, role: p.role, active: Boolean(p.active), commissionPct: Number(p.commission_pct || 0), scheduled: 0, completed: 0, noShow: 0, cancelled: 0, producedCents: 0, receivedCents: 0, payoutCents: 0 }]));
   const byService = new Map();
+  const byExpense = new Map();
+  const comissao = new Map(comissoes(db, clinicId).map((c) => [c.id, c]));
+  const gasto = custoDeEstoque(db, clinicId);
+  const cfg = configDoRepasse(db, clinicId);
   const byPayer = new Map();
   const days = new Map();
   const seen = new Set();
@@ -172,9 +176,14 @@ export function buildMonthReport(db, clinicId, month) {
         p.producedCents += value;
       }
       const sk = a.service_id || "_";
-      const sv = byService.get(sk) || { serviceId: a.service_id, name: a.service_name || "Sem serviço", completed: 0, producedCents: 0 };
+      const sv = byService.get(sk) || { serviceId: a.service_id, name: a.service_name || "Sem serviço", completed: 0, producedCents: 0, costCents: 0, commissionCents: 0 };
+      // Custo real do estoque quando houve baixa; senão, o custo cadastrado no serviço.
+      const custo = gasto.get(a.id) || a.service_cost || 0;
+      const desconto = cfg.custo === "estoque" ? gasto.get(a.id) || 0 : cfg.custo === "cadastro" ? a.service_cost || 0 : 0;
       sv.completed += 1;
       sv.producedCents += value;
+      sv.costCents += custo;
+      sv.commissionCents += Math.round((Math.max(0, value - desconto) * (a.service_pct ?? p?.commissionPct ?? 0)) / 100);
       byService.set(sk, sv);
       const pk = a.contract_id || "_particular";
       const py = byPayer.get(pk) || { contractId: a.contract_id || null, name: a.contract_id ? a.contract_title : "Particular", completed: 0, producedCents: 0 };
@@ -202,12 +211,13 @@ export function buildMonthReport(db, clinicId, month) {
     if (t.type === "income") {
       if (t.status === "paid" && when === month) {
         s.receivedCents += amt;
+        s.feesCents += t.fee_cents;
         const p = t.professional_id && byProf.get(t.professional_id);
         if (p) {
           p.receivedCents += amt;
-          // Serviço com comissão própria vale mais que o padrão do profissional.
-          p.payoutCents += amt * (t.commission_pct ?? p.commissionPct);
-          if (t.commission_pct !== null) p.commissionVaries = true;
+          const c = comissao.get(t.id);
+          p.payoutCents += c?.repasse || 0;
+          if (c?.varia) p.commissionVaries = true;
         }
       } else if (t.status === "pending") {
         const due = String(t.due_date || "").slice(0, 10);
@@ -215,13 +225,17 @@ export function buildMonthReport(db, clinicId, month) {
         if (due < now && due < endOfMonth) s.overdueCents += amt;
       }
     } else if (t.type === "expense") {
-      if (t.status === "paid" && when === month) s.expensesCents += amt;
+      // Repasse pago não entra aqui: a comissão do mês já é descontada em payoutCents.
+      if (t.category === "repasse") continue;
+      if (t.status === "paid" && when === month) {
+        s.expensesCents += amt;
+        byExpense.set(t.category, (byExpense.get(t.category) || 0) + amt);
+      }
       else if (t.status === "pending" && String(t.due_date || "").slice(0, 7) === month) s.expensesPendingCents += amt;
     }
   }
 
   for (const p of byProf.values()) {
-    p.payoutCents = Math.round(p.payoutCents / 100);
     s.payoutCents += p.payoutCents;
   }
 
@@ -239,13 +253,14 @@ export function buildMonthReport(db, clinicId, month) {
       ...s,
       noShowRate: decided ? Math.round((s.noShow / decided) * 1000) / 10 : 0,
       avgTicketCents: s.completed ? Math.round(s.producedCents / s.completed) : 0,
-      resultCents: s.receivedCents - s.expensesCents - s.payoutCents,
+      resultCents: s.receivedCents - s.feesCents - s.expensesCents - s.payoutCents,
     },
     byProfessional: [...byProf.values()]
       .filter((p) => p.active || p.scheduled || p.receivedCents)
       .map((p) => ({ ...p, noShowRate: p.completed + p.noShow ? Math.round((p.noShow / (p.completed + p.noShow)) * 1000) / 10 : 0 }))
       .sort((a, b) => b.completed - a.completed || a.name.localeCompare(b.name)),
     byService: [...byService.values()].sort((a, b) => b.producedCents - a.producedCents),
+    byExpense: [...byExpense].map(([category, cents]) => ({ category, cents })).sort((a, b) => b.cents - a.cents),
     byPayer: [...byPayer.values()].sort((a, b) => b.producedCents - a.producedCents),
     daily: [...days.values()].sort((a, b) => a.date.localeCompare(b.date)),
   };

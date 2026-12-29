@@ -14,6 +14,8 @@ import {
 import { audit, origemDoPainel } from "./security.mjs";
 import { alterarServicosEmMassa, extrasDoServico, financeiroDoServico, gravarRecursos, recursosDe, salvarExtras } from "./recursos.mjs";
 import { materiaisDe } from "./vendas.mjs";
+import { contaDe } from "./contas.mjs";
+import { comissoes, travaRepasse } from "./repasses.mjs";
 import { comErro, transacao } from "./rotas-util.mjs";
 import {
   hashSecret,
@@ -379,6 +381,7 @@ function formatTransactionRow(row) {
     status: row.status,
     pixTxid: row.pix_txid || "",
     pixPayload: row.pix_payload || "",
+    feeCents: row.fee_cents || 0,
     dueDate: row.due_date,
     paidAt: row.paid_at || null,
     createdAt: row.created_at,
@@ -886,20 +889,19 @@ export function buildFinanceSummary(db, clinic, filters = {}) {
         t.*,
         p.name AS patient_name,
         p.phone AS patient_phone,
-        pr.name AS professional_name,
-        sv.commission_pct AS service_commission_pct,
-        COALESCE(sv.commission_pct, pr.commission_pct, 0) AS applied_commission_pct
+        pr.name AS professional_name
       FROM transactions t
       LEFT JOIN patients p ON p.id = t.patient_id
       LEFT JOIN professionals pr ON pr.id = t.professional_id
-      LEFT JOIN appointments ap ON ap.id = t.appointment_id
-      LEFT JOIN services sv ON sv.id = ap.service_id
       WHERE ${conditions.join(" AND ")}
       ORDER BY t.due_date DESC, t.created_at DESC
     `)
     .all(...params);
 
+  const comissao = new Map(comissoes(db, clinic.id).map((c) => [c.id, c]));
   let receivedCents = 0;
+  let feesCents = 0;
+  let payoutsPaidCents = 0;
   let pendingDepositsCents = 0;
   let receivableCents = 0;
   let expensesCents = 0;
@@ -925,6 +927,7 @@ export function buildFinanceSummary(db, clinic, filters = {}) {
     if (row.type === "income") {
       if (row.status === "paid") {
         receivedCents += amt;
+        feesCents += row.fee_cents || 0;
         paidIncomeCount += 1;
         dayBucket.incomePaidCents += amt;
 
@@ -946,8 +949,9 @@ export function buildFinanceSummary(db, clinic, filters = {}) {
             txCount: 0,
           };
           ps.grossPaidCents += amt;
-          ps.payout += amt * Number(row.applied_commission_pct || 0);
-          if (row.service_commission_pct !== null) ps.varia = true;
+          const c = comissao.get(row.id);
+          ps.payout += c?.repasse || 0;
+          if (c?.varia) ps.varia = true;
           ps.txCount += 1;
           profStatsMap.set(row.professional_id, ps);
         }
@@ -972,6 +976,7 @@ export function buildFinanceSummary(db, clinic, filters = {}) {
     } else if (row.type === "expense") {
       if (row.status === "paid") {
         expensesCents += amt;
+        if (row.category === "repasse") payoutsPaidCents += amt;
         dayBucket.expenseCents += amt;
       } else if (row.status === "pending") {
         expensesPendingCents += amt;
@@ -992,7 +997,7 @@ export function buildFinanceSummary(db, clinic, filters = {}) {
     const stats = profStatsMap.get(prof.id) || { grossPaidCents: 0, pendingCents: 0, payout: 0, txCount: 0 };
     const commissionPct = Number(prof.commission_pct || 0);
     // Serviço com comissão própria vale mais que o padrão do profissional.
-    const payoutCents = Math.round(stats.payout / 100);
+    const payoutCents = stats.payout;
     const clinicMarginCents = stats.grossPaidCents - payoutCents;
     return {
       professionalId: prof.id,
@@ -1022,9 +1027,12 @@ export function buildFinanceSummary(db, clinic, filters = {}) {
       expensesCents,
       expensesPendingCents,
       totalPayoutCents,
-      netBalanceCents: receivedCents - expensesCents,
-      netAfterPayoutsCents: receivedCents - expensesCents - totalPayoutCents,
-      projectedNetCents: receivedCents + receivableCents - (expensesCents + expensesPendingCents),
+      feesCents,
+      payoutsPaidCents,
+      netBalanceCents: receivedCents - feesCents - expensesCents,
+      // O repasse já pago está nas despesas: sai daqui para não descontar duas vezes.
+      netAfterPayoutsCents: receivedCents - feesCents - (expensesCents - payoutsPaidCents) - totalPayoutCents,
+      projectedNetCents: receivedCents - feesCents + receivableCents - (expensesCents + expensesPendingCents),
       paidIncomeCount,
       pendingIncomeCount,
       avgTicketCents: paidIncomeCount > 0 ? Math.round(receivedCents / paidIncomeCount) : 0,
@@ -1274,7 +1282,7 @@ export function createGrowthAdminRouter(db) {
       .prepare(`
         SELECT substr(paid_at, 1, 7) AS mes,
           SUM(CASE WHEN type = 'income' THEN amount_cents ELSE 0 END) AS rec,
-          SUM(CASE WHEN type = 'expense' THEN amount_cents ELSE 0 END) AS desp,
+          SUM(CASE WHEN type = 'expense' THEN amount_cents ELSE fee_cents END) AS desp,
           COUNT(CASE WHEN type = 'income' THEN 1 END) AS n
         FROM transactions WHERE clinic_id = ? AND status = 'paid' AND paid_at IS NOT NULL AND substr(paid_at, 1, 7) >= ?
         GROUP BY 1
@@ -1286,7 +1294,8 @@ export function createGrowthAdminRouter(db) {
       db
         .prepare(`
           SELECT COALESCE(SUM(CASE WHEN type = 'income' THEN amount_cents END), 0) AS rec,
-            COALESCE(SUM(CASE WHEN type = 'expense' THEN amount_cents END), 0) AS desp,
+            COALESCE(SUM(CASE WHEN type = 'expense' THEN amount_cents ELSE fee_cents END), 0) AS desp,
+            COALESCE(SUM(fee_cents), 0) AS taxas,
             COUNT(CASE WHEN type = 'income' THEN 1 END) AS n,
             COUNT(DISTINCT CASE WHEN type = 'income' THEN patient_id END) AS pacientes
           FROM transactions WHERE clinic_id = ? AND status = 'paid' AND substr(paid_at, 1, 7) = ? AND substr(paid_at, 9, 2) <= ?
@@ -1329,6 +1338,7 @@ export function createGrowthAdminRouter(db) {
       mesAteHoje: {
         receitaCents: agora.rec,
         despesaCents: agora.desp,
+        taxasCents: agora.taxas,
         resultadoCents: agora.rec - agora.desp,
         recebimentos: agora.n,
         pacientes: agora.pacientes,
@@ -1337,6 +1347,7 @@ export function createGrowthAdminRouter(db) {
       mesmoPeriodoAnterior: {
         receitaCents: antes.rec,
         despesaCents: antes.desp,
+        taxasCents: antes.taxas,
         resultadoCents: antes.rec - antes.desp,
         recebimentos: antes.n,
         pacientes: antes.pacientes,
@@ -1400,6 +1411,15 @@ export function createGrowthAdminRouter(db) {
       const professionalId = body.professionalId ? String(body.professionalId).trim() : null;
       const appointmentId = body.appointmentId ? String(body.appointmentId).trim() : null;
       const proposalId = body.proposalId ? String(body.proposalId).trim() : null;
+      if (category === "repasse") {
+        return res.status(400).json({ error: "Pague o repasse em Financeiro > Repasse.", code: "INVALID_CATEGORY" });
+      }
+      let accountId = null;
+      try {
+        accountId = status === "paid" ? contaDe(db, clinic.id, body.accountId)?.id || null : null;
+      } catch (e) {
+        return res.status(e.status || 500).json({ error: e.message, code: e.code });
+      }
 
       let pixTxid = "";
       let pixPayload = "";
@@ -1428,8 +1448,8 @@ export function createGrowthAdminRouter(db) {
         INSERT INTO transactions (
           id, clinic_id, patient_id, appointment_id, proposal_id, professional_id,
           type, category, description, amount_cents, method, status,
-          pix_txid, pix_payload, due_date, paid_at, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          pix_txid, pix_payload, due_date, paid_at, created_at, account_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         id,
         clinic.id,
@@ -1448,6 +1468,7 @@ export function createGrowthAdminRouter(db) {
         dueDate,
         paidAt,
         nowIso,
+        accountId,
       );
 
       const created = db
@@ -1585,6 +1606,13 @@ export function createGrowthAdminRouter(db) {
       body.professionalId !== undefined ? (body.professionalId ? String(body.professionalId) : null) : existing.professional_id;
     const paidAt =
       status === "paid" ? existing.paid_at || new Date().toISOString() : status === "pending" ? null : existing.paid_at;
+    if (status !== existing.status || amountCents !== existing.amount_cents || professionalId !== existing.professional_id || method !== existing.method || category !== existing.category) {
+      try {
+        travaRepasse(db, existing.id);
+      } catch (e) {
+        return res.status(e.status || 500).json({ error: e.message, code: e.code });
+      }
+    }
 
     db.prepare(`
       UPDATE transactions
@@ -1613,6 +1641,11 @@ export function createGrowthAdminRouter(db) {
       .get(req.params.id, clinic.id);
     if (!existing) {
       return res.status(404).json({ error: "Lançamento não encontrado.", code: "NOT_FOUND" });
+    }
+    try {
+      travaRepasse(db, existing.id);
+    } catch (e) {
+      return res.status(e.status || 500).json({ error: e.message, code: e.code });
     }
     db.prepare("DELETE FROM transactions WHERE id = ? AND clinic_id = ?").run(existing.id, clinic.id);
     return res.json({ ok: true, deletedId: existing.id });
