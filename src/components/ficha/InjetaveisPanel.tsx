@@ -1,17 +1,27 @@
-import React, { Suspense, lazy, useCallback, useEffect, useState } from "react";
-import { Check, Copy, Loader2, Pencil, Plus, Save, Trash2 } from "lucide-react";
-import { ApiError, api, type EstoqueProduto, type MapaInjetaveis, type PontoInjetavel } from "../../lib/api";
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
+import { Check, Copy, Download, Loader2, MessageCircle, Pencil, Plus, Save, Send, Trash2 } from "lucide-react";
+import { ApiError, api, type ArquivoEnviado, type EstoqueProduto, type MapaInjetaveis, type PontoInjetavel } from "../../lib/api";
 import { PLANOS_APLICACAO, PONTO_TIPOS, REGIOES, dataHora, doseTexto, erroTexto, numeroBr, pontoTipo } from "../../lib/estetica";
 import "../../styles/estoque.css";
-import type { NovoPonto } from "../Mapa3D";
+import { doModeloAntigo, regiaoNoRosto, ZONAS_ROSTO, type ZonaRosto } from "../../lib/rosto3d";
+import { AvisoArquivo } from "../AvisoArquivo";
+import { fileToBase64 } from "../ExamesPanel";
+import { Janela } from "../Janela";
+import type { ImagemMapa, NovoPonto } from "../Mapa3D";
 
 const Mapa3D = lazy(() => import("../Mapa3D"));
+const MapaRosto3D = lazy(() => import("../MapaRosto3D"));
 
 type Padrao = Pick<PontoInjetavel, "tipo" | "produto" | "dose" | "unidade" | "plano" | "lote" | "validade" | "loteId">;
 const PADRAO: Padrao = { tipo: "toxina", produto: "", dose: null, unidade: "U", plano: "", lote: "", validade: "" };
 interface Rascunho {
   id: string | null;
   area: "facial" | "corporal";
+  /** Os mapas faciais são feitos na cabeça do planejamento 3D. */
+  modelo: "rosto" | "";
+  /** Veio do modelo antigo: as posições são aproximadas até alguém conferir. */
+  convertido?: boolean;
+  encaixar?: boolean;
   title: string;
   notes: string;
   pontos: PontoInjetavel[];
@@ -150,8 +160,77 @@ const TabelaPontos: React.FC<{ pontos: PontoInjetavel[]; sel?: number | null; on
   </ol>
 );
 
+const nomeDoMapa = (m: MapaInjetaveis) => m.title || (m.area === "facial" ? "Mapa facial" : "Mapa corporal");
+/** Rascunho a partir de um mapa gravado. Os faciais de antes passam para a cabeça do planejamento 3D. */
+const rascunhoDe = (m: MapaInjetaveis): Rascunho => {
+  const antigo = m.area === "facial" && m.modelo !== "rosto";
+  return { id: m.id, area: m.area, modelo: m.area === "facial" ? "rosto" : "", convertido: antigo, encaixar: antigo, title: m.title, notes: m.notes, pontos: antigo ? m.pontos.map(doModeloAntigo) : m.pontos };
+};
+
+/** O mapa em PDF, com as fotos do 3D: baixar ou mandar pelo WhatsApp do paciente. */
+const EnviarMapa: React.FC<{ mapa: MapaInjetaveis; phone?: string | null; sem3d: boolean; ver: (captura: React.MutableRefObject<(() => Promise<ImagemMapa[]>) | null>) => React.ReactNode; onClose: () => void }> = ({ mapa, phone, sem3d, ver, onClose }) => {
+  const captura = useRef<(() => Promise<ImagemMapa[]>) | null>(null);
+  const [observacoes, setObservacoes] = useState(false);
+  const [confirmar, setConfirmar] = useState(false);
+  const [busy, setBusy] = useState<"" | "pdf" | "wa">("");
+  const [envio, setEnvio] = useState<ArquivoEnviado | null>(null);
+  const [err, setErr] = useState("");
+  const temObs = Boolean(mapa.notes) || mapa.pontos.some((p) => p.nota);
+  const corpo = async () => {
+    if (!captura.current && !sem3d) throw new Error("Espere o mapa 3D terminar de abrir.");
+    const fotos = (await captura.current?.()) || [];
+    return { observacoes, imagens: await Promise.all(fotos.map(async (f) => ({ titulo: f.titulo, jpeg: await fileToBase64(f.jpeg as File) }))) };
+  };
+  const fazer = async (qual: "pdf" | "wa", fn: () => Promise<void>) => {
+    setBusy(qual);
+    setErr("");
+    try {
+      await fn();
+    } catch (e) {
+      setErr(erroTexto(e, "Não deu certo. Tente de novo."));
+    } finally {
+      setBusy("");
+    }
+  };
+  const baixar = () =>
+    void fazer("pdf", async () => {
+      const url = URL.createObjectURL(await api.injetaveis.pdf(mapa.id, await corpo()));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "mapa-de-injetaveis.pdf";
+      a.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+    });
+  return (
+    <Janela larga titulo="Enviar mapa ao paciente" sub={nomeDoMapa(mapa)} onClose={onClose}>
+      <div className="at-modal-body">
+        {ver(captura)}
+        <p className="field-hint">O PDF leva as fotos do mapa, os produtos, as doses e os lotes.</p>
+        {temObs && <label className="es-check"><input type="checkbox" checked={observacoes} onChange={(e) => setObservacoes(e.target.checked)} /> Incluir as observações da equipe</label>}
+        {err && <p className="anx-err" role="alert">{err}</p>}
+        {envio && <AvisoArquivo nome="O mapa" envio={envio} baixar={baixar} />}
+        {confirmar ? (
+          <div className="pg-acoes">
+            <p>Enviar o mapa para {phone}?</p>
+            <button type="button" className="btn btn-ghost" onClick={() => setConfirmar(false)}>Voltar</button>
+            <button type="button" className="btn btn-primary" disabled={Boolean(busy)} onClick={() => void fazer("wa", async () => { setEnvio(await api.injetaveis.enviar(mapa.id, await corpo())); setConfirmar(false); })}>
+              {busy === "wa" ? <Loader2 size={16} className="wa-spin" /> : <Send size={16} />} Enviar
+            </button>
+          </div>
+        ) : (
+          <div className="pg-acoes">
+            <button type="button" className="btn btn-secondary" disabled={Boolean(busy)} onClick={baixar}>{busy === "pdf" ? <Loader2 size={16} className="wa-spin" /> : <Download size={16} />} Baixar PDF</button>
+            <button type="button" className="btn btn-primary" disabled={!phone || Boolean(busy)} onClick={() => { setEnvio(null); setConfirmar(true); }}><MessageCircle size={16} /> Enviar pelo WhatsApp</button>
+            {!phone && <p className="field-hint">Para enviar, cadastre o telefone do paciente.</p>}
+          </div>
+        )}
+      </div>
+    </Janela>
+  );
+};
+
 /** Mapa de injetáveis: planejador facial e corporal em 3D. */
-export const InjetaveisPanel: React.FC<{ patientId: string; appointmentId?: string; inicial?: { id: string; fora: number } | null; onInicial?: () => void }> = ({ patientId, appointmentId, inicial, onInicial }) => {
+export const InjetaveisPanel: React.FC<{ patientId: string; phone?: string | null; appointmentId?: string; inicial?: { id: string; fora: number } | null; onInicial?: () => void }> = ({ patientId, phone, appointmentId, inicial, onInicial }) => {
   const [lista, setLista] = useState<MapaInjetaveis[] | null>(null);
   const [r, setR] = useState<Rascunho | null>(null);
   const [aberto, setAberto] = useState<string | null>(null);
@@ -159,6 +238,8 @@ export const InjetaveisPanel: React.FC<{ patientId: string; appointmentId?: stri
   const [sel, setSel] = useState<number | null>(null);
   const [foco, setFoco] = useState<{ regiao: string; n: number } | null>(null);
   const [sem3d, setSem3d] = useState(false);
+  const [enviar, setEnviar] = useState<MapaInjetaveis | null>(null);
+  const [temRosto, setTemRosto] = useState(false);
   const [busy, setBusy] = useState("");
   const [err, setErr] = useState("");
   const [sujo, setSujo] = useState(false);
@@ -179,8 +260,14 @@ export const InjetaveisPanel: React.FC<{ patientId: string; appointmentId?: stri
     setLista(null);
     setR(null);
     setAberto(null);
+    setEnviar(null);
+    setTemRosto(false);
+    let vivo = true;
+    api.planejamento3d.listar(patientId).then((x) => vivo && setTemRosto(Boolean(x.rostoEm)), () => undefined);
     void load();
-  }, [load]);
+    return () => { vivo = false; };
+  }, [load, patientId]);
+  const lerRosto = useCallback(async () => (await api.planejamento3d.lerRosto(patientId)).arrayBuffer(), [patientId]);
 
   const abrir = (x: Rascunho) => {
     setR(x);
@@ -197,12 +284,16 @@ export const InjetaveisPanel: React.FC<{ patientId: string; appointmentId?: stri
     if (!inicial || !lista) return;
     const m = lista.find((x) => x.id === inicial.id && x.status === "planejado");
     if (m) {
-      abrir({ id: m.id, area: m.area, title: m.title, notes: m.notes, pontos: m.pontos });
+      abrir(rascunhoDe(m));
       setFora(inicial.fora);
     }
     onInicial?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [inicial, lista]);
+  const repetir = (m: MapaInjetaveis) => {
+    const x = rascunhoDe(m);
+    abrir({ ...x, id: null, notes: "", pontos: x.pontos.map((p) => ({ ...p, lote: "", validade: "", loteId: undefined })) });
+  };
   const muda = (x: Partial<Rascunho>) => {
     setR((v) => (v ? { ...v, ...x } : v));
     setSujo(true);
@@ -237,7 +328,7 @@ export const InjetaveisPanel: React.FC<{ patientId: string; appointmentId?: stri
   const salvar = async (aplicar: boolean) => {
     if (!r) return;
     if (aplicar && !window.confirm("Registrar como aplicado? Depois disso o mapa vira registro do prontuário e não muda mais.")) return;
-    const corpo = { area: r.area, title: r.title, notes: r.notes, pontos: r.pontos };
+    const corpo = { area: r.area, modelo: r.modelo, title: r.title, notes: r.notes, pontos: r.pontos };
     const ok = await fazer("salvar", async () => {
       const { mapa } = r.id ? await api.injetaveis.salvar(r.id, { ...corpo, ...(appointmentId ? { appointmentId } : {}) }) : await api.injetaveis.criar({ ...corpo, patientId, appointmentId });
       // Se o "aplicar" falhar, o próximo clique continua neste mesmo mapa em vez de criar outro.
@@ -264,13 +355,29 @@ export const InjetaveisPanel: React.FC<{ patientId: string; appointmentId?: stri
   const grupos = [...new Set((r?.pontos || []).filter((p) => p.previsto).map(itemDe))];
   const mudaGrupo = (item: string, x: Partial<Padrao>) => r && muda({ pontos: r.pontos.map((p) => (p.previsto && itemDe(p) === item ? { ...p, ...x } : p)) });
   const ponto = r && sel !== null ? r.pontos[sel] : null;
-  const regioes = r ? REGIOES.filter((x) => x.area === r.area) : [];
-  const mapa3d = (x: { area: "facial" | "corporal"; pontos: PontoInjetavel[] }, editavel: boolean) =>
+  const regioes = !r ? [] : r.modelo === "rosto" ? (Object.keys(ZONAS_ROSTO) as ZonaRosto[]).map((id) => ({ id, label: ZONAS_ROSTO[id], region: regiaoNoRosto(id) })) : REGIOES.filter((x) => x.area === r.area).map((x) => ({ id: x.id, label: x.label, region: x.id }));
+  const mapa3d = (x: { area: "facial" | "corporal"; modelo: "rosto" | ""; pontos: PontoInjetavel[]; encaixar?: boolean }, editavel: boolean, captura?: React.MutableRefObject<(() => Promise<ImagemMapa[]>) | null>) =>
     sem3d ? (
       <p className="es-caixa">O 3D não abre neste computador. {editavel ? "Clique nas regiões abaixo para marcar os pontos." : "A lista de pontos está abaixo."}</p>
     ) : (
       <Suspense fallback={<div className="b3 b3-wait">Abrindo o modelo 3D…</div>}>
-        <Mapa3D
+        {x.modelo === "rosto" ? (
+          <MapaRosto3D
+            key={editavel ? "ed" : "ver"}
+            pontos={x.pontos}
+            selecionado={editavel ? sel : null}
+            foco={editavel ? foco : null}
+            readOnly={!editavel}
+            encaixar={x.encaixar}
+            onEncaixar={(pontos) => setR((v) => (v ? { ...v, pontos, encaixar: false } : v))}
+            lerRosto={temRosto ? lerRosto : undefined}
+            captura={captura}
+            onAdd={editavel ? adicionar : undefined}
+            onSelect={editavel ? setSel : undefined}
+            onFail={() => setSem3d(true)}
+          />
+        ) : <Mapa3D
+          captura={captura}
           key={`${x.area}-${editavel ? "ed" : "ver"}`}
           area={x.area}
           pontos={x.pontos}
@@ -280,7 +387,7 @@ export const InjetaveisPanel: React.FC<{ patientId: string; appointmentId?: stri
           onAdd={editavel ? adicionar : undefined}
           onSelect={editavel ? setSel : undefined}
           onFail={() => setSem3d(true)}
-        />
+        />}
       </Suspense>
     );
 
@@ -293,8 +400,8 @@ export const InjetaveisPanel: React.FC<{ patientId: string; appointmentId?: stri
         </div>
         {!r && (
           <div className="asp-linha">
-            <button type="button" className="btn btn-primary btn-sm" onClick={() => abrir({ id: null, area: "facial", title: "", notes: "", pontos: [] })}><Plus size={14} /> Mapa facial</button>
-            <button type="button" className="btn btn-primary btn-sm" onClick={() => abrir({ id: null, area: "corporal", title: "", notes: "", pontos: [] })}><Plus size={14} /> Mapa corporal</button>
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => abrir({ id: null, area: "facial", modelo: "rosto", title: "", notes: "", pontos: [] })}><Plus size={14} /> Mapa facial</button>
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => abrir({ id: null, area: "corporal", modelo: "", title: "", notes: "", pontos: [] })}><Plus size={14} /> Mapa corporal</button>
           </div>
         )}
       </div>
@@ -309,7 +416,7 @@ export const InjetaveisPanel: React.FC<{ patientId: string; appointmentId?: stri
                   key={x.id}
                   type="button"
                   className={`ex-chip${foco?.regiao === x.id && !sem3d ? " is-on" : ""}`}
-                  onClick={() => (sem3d ? adicionar({ x: 0, y: 0, z: 0, region: x.id, label: x.label }) : setFoco((f) => ({ regiao: x.id, n: (f?.n || 0) + 1 })))}
+                  onClick={() => (sem3d ? adicionar({ x: 0, y: 0, z: 0, region: x.region, label: x.label }) : setFoco((f) => ({ regiao: x.id, n: (f?.n || 0) + 1 })))}
                 >
                   {x.label}
                 </button>
@@ -322,10 +429,11 @@ export const InjetaveisPanel: React.FC<{ patientId: string; appointmentId?: stri
               <input id="inj-titulo" className="input" maxLength={140} value={r.title} onChange={(e) => muda({ title: e.target.value })} placeholder={r.area === "facial" ? "Ex.: Toxina terço superior" : "Ex.: Bioestimulador glúteo"} />
             </div>
 
+            {r.convertido && <p className="es-caixa">Este mapa foi feito no modelo de rosto antigo. Os pontos passaram para o novo em posição aproximada: confira cada um antes de salvar.</p>}
             {grupos.length > 0 && (
               <div className="es-caixa">
                 <strong>Produto de cada item</strong>
-                <span className="es-fraco">Vale para todos os pontos do item. Os pontos vieram do planejamento 3D para outro modelo de rosto: confira as posições antes de aplicar.</span>
+                <span className="es-fraco">Vale para todos os pontos do item.</span>
                 {fora > 0 && <span className="es-fraco">{fora === 1 ? "1 marcação ficou" : `${fora} marcações ficaram`} só no planejamento, por não ser injetável.</span>}
                 {grupos.map((g, i) => {
                   const doGrupo = r.pontos.filter((p) => p.previsto && itemDe(p) === g);
@@ -392,7 +500,7 @@ export const InjetaveisPanel: React.FC<{ patientId: string; appointmentId?: stri
               <li key={m.id} className="es-card es-card-corpo">
                 <div className="es-linha-topo">
                   <button type="button" className="es-card-nome es-link" onClick={() => setAberto(aberto === m.id ? null : m.id)} aria-expanded={aberto === m.id}>
-                    <strong>{m.title || (m.area === "facial" ? "Mapa facial" : "Mapa corporal")}</strong>
+                    <strong>{nomeDoMapa(m)}</strong>
                     <span>{m.status === "aplicado" ? `Aplicado em ${dataHora(m.appliedAt)} por ${m.appliedBy}${m.appliedRegistry ? ` (${m.appliedRegistry})` : ""}` : `Planejado em ${dataHora(m.createdAt)} por ${m.createdBy}`}</span>
                   </button>
                   <span className={`badge ${m.status === "aplicado" ? "badge-ok" : "badge-warn"}`}>{m.status === "aplicado" ? "Aplicado" : "Planejado"}</span>
@@ -407,11 +515,12 @@ export const InjetaveisPanel: React.FC<{ patientId: string; appointmentId?: stri
                 )}
                 <div className="asp-linha">
                   <button type="button" className="btn btn-ghost btn-sm" onClick={() => setAberto(aberto === m.id ? null : m.id)}>{aberto === m.id ? "Fechar" : "Ver mapa"}</button>
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setAberto(null); setEnviar(m); }}><MessageCircle size={14} /> Enviar pelo WhatsApp</button>
                   {m.status === "planejado" && (
-                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => abrir({ id: m.id, area: m.area, title: m.title, notes: m.notes, pontos: m.pontos })}><Pencil size={14} /> Editar ou aplicar</button>
+                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => abrir(rascunhoDe(m))}><Pencil size={14} /> Editar ou aplicar</button>
                   )}
                   {/* Lote e validade mudam de um atendimento para o outro: não vêm na cópia. */}
-                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => abrir({ id: null, area: m.area, title: m.title, notes: "", pontos: m.pontos.map((p) => ({ ...p, lote: "", validade: "", loteId: undefined })) })}><Copy size={14} /> Repetir</button>
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => repetir(m)}><Copy size={14} /> Repetir</button>
                   {m.status === "planejado" && (
                     <button type="button" className="btn btn-ghost btn-sm" disabled={busy === m.id} onClick={() => { if (window.confirm("Apagar este planejamento?")) void fazer(m.id, () => api.injetaveis.apagar(m.id)); }}><Trash2 size={14} /> Apagar</button>
                   )}
@@ -421,6 +530,7 @@ export const InjetaveisPanel: React.FC<{ patientId: string; appointmentId?: stri
           </ul>
         )
       )}
+      {enviar && <EnviarMapa mapa={enviar} phone={phone} sem3d={sem3d} ver={(captura) => mapa3d(enviar, false, captura)} onClose={() => setEnviar(null)} />}
     </section>
   );
 };

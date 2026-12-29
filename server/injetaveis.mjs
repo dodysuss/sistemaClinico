@@ -6,7 +6,8 @@ import express from "express";
 import { createActiveClinicMiddleware, createRequireAuth } from "./auth.mjs";
 import { makeId, safeJsonParse } from "./db.mjs";
 import { baixarMapa, completarComEstoque } from "./estoque.mjs";
-import { agoraIso, atendimentoDe, autorDe, comErro, falha, limpo, pacienteDe, transacao } from "./rotas-util.mjs";
+import { lerImagens, montarMapaPdf } from "./mapa-pdf.mjs";
+import { agoraIso, atendimentoDe, autorDe, comErro, conversaDoPaciente, falha, limpo, mandarArquivo, pacienteDe, transacao } from "./rotas-util.mjs";
 import { audit } from "./security.mjs";
 
 const AREAS = new Set(["facial", "corporal"]);
@@ -37,6 +38,8 @@ function ensureSchema(db) {
   `);
   // Mapa que veio de um planejamento 3D (planejamento3d.mjs).
   if (!db.prepare("PRAGMA table_info(injectable_maps)").all().some((c) => c.name === "face_plan_id")) db.exec("ALTER TABLE injectable_maps ADD COLUMN face_plan_id TEXT DEFAULT NULL");
+  // 'rosto' = a cabeça do planejamento 3D. Vazio = modelo de corpo inteiro (mapas corporais e os faciais de antes).
+  if (!db.prepare("PRAGMA table_info(injectable_maps)").all().some((c) => c.name === "modelo")) db.exec("ALTER TABLE injectable_maps ADD COLUMN modelo TEXT NOT NULL DEFAULT ''");
 }
 
 const coord = (v) => {
@@ -75,15 +78,15 @@ function limparPontos(raw) {
 }
 
 /** Mapa planejado novo. Os pontos já chegam conferidos contra o estoque ou sem lote. */
-export function criarMapa(db, req, { patientId, appointmentId = null, area, title, notes, pontos, planoId = null }) {
+export function criarMapa(db, req, { patientId, appointmentId = null, area, title, notes, pontos, planoId = null, modelo = "" }) {
   const lista = completarComEstoque(db, req.clinic.id, limparPontos(pontos));
   if (!lista.length) throw falha(400, "Marque ao menos um ponto.", "EMPTY_MAP");
   const id = makeId("inj");
   const agora = agoraIso();
   db.prepare(`
-    INSERT INTO injectable_maps (id, clinic_id, patient_id, appointment_id, area, title, notes, points_json, created_by, created_at, updated_at, face_plan_id)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(id, req.clinic.id, patientId, appointmentId, area, limpo(title, 140), limpo(notes, 2000), JSON.stringify(lista), autorDe(req), agora, agora, planoId);
+    INSERT INTO injectable_maps (id, clinic_id, patient_id, appointment_id, area, title, notes, points_json, created_by, created_at, updated_at, face_plan_id, modelo)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(id, req.clinic.id, patientId, appointmentId, area, limpo(title, 140), limpo(notes, 2000), JSON.stringify(lista), autorDe(req), agora, agora, planoId, area === "facial" && modelo === "rosto" ? "rosto" : "");
   audit(db, req, "injectable.created", { meta: { mapaId: id, patientId, pontos: lista.length, ...(planoId ? { planoId } : {}) } });
   return id;
 }
@@ -109,6 +112,7 @@ function formatar(r) {
     patientId: r.patient_id,
     appointmentId: r.appointment_id,
     area: r.area,
+    modelo: r.modelo,
     title: r.title,
     notes: r.notes,
     pontos,
@@ -123,7 +127,7 @@ function formatar(r) {
   };
 }
 
-export function createInjetaveisRouter(db) {
+export function createInjetaveisRouter(db, { wa }) {
   ensureSchema(db);
   const router = express.Router();
   router.use(createRequireAuth(db), createActiveClinicMiddleware(db));
@@ -150,7 +154,7 @@ export function createInjetaveisRouter(db) {
     const p = pacienteDe(db, req, b.patientId);
     const a = atendimentoDe(db, req, b.appointmentId, p.id);
     if (!AREAS.has(b.area)) throw falha(400, "Escolha rosto ou corpo.", "INVALID_AREA");
-    const id = criarMapa(db, req, { patientId: p.id, appointmentId: a?.id || null, area: b.area, title: b.title, notes: b.notes, pontos: b.pontos });
+    const id = criarMapa(db, req, { patientId: p.id, appointmentId: a?.id || null, area: b.area, title: b.title, notes: b.notes, pontos: b.pontos, modelo: b.modelo });
     res.status(201).json({ mapa: formatar(db.prepare("SELECT * FROM injectable_maps WHERE id = ?").get(id)) });
   }));
 
@@ -161,8 +165,8 @@ export function createInjetaveisRouter(db) {
     const pontos = completarComEstoque(db, req.clinic.id, limparPontos(b.pontos));
     if (!pontos.length) throw falha(400, "Marque ao menos um ponto.", "EMPTY_MAP");
     const a = b.appointmentId === undefined ? { id: r.appointment_id } : atendimentoDe(db, req, b.appointmentId, r.patient_id);
-    db.prepare("UPDATE injectable_maps SET title = ?, notes = ?, points_json = ?, appointment_id = ?, updated_at = ? WHERE id = ?")
-      .run(limpo(b.title, 140), limpo(b.notes, 2000), JSON.stringify(pontos), a?.id || null, agoraIso(), r.id);
+    db.prepare("UPDATE injectable_maps SET title = ?, notes = ?, points_json = ?, appointment_id = ?, modelo = ?, updated_at = ? WHERE id = ?")
+      .run(limpo(b.title, 140), limpo(b.notes, 2000), JSON.stringify(pontos), a?.id || null, r.area === "facial" && b.modelo === "rosto" ? "rosto" : r.modelo, agoraIso(), r.id);
     audit(db, req, "injectable.updated", { meta: { mapaId: r.id, patientId: r.patient_id, pontos: pontos.length } });
     res.json({ mapa: formatar(mapaDe(req)) });
   }));
@@ -185,6 +189,39 @@ export function createInjetaveisRouter(db) {
     });
     audit(db, req, "injectable.applied", { meta: { mapaId: r.id, patientId: r.patient_id, pontos: pontos.length, baixas } });
     res.json({ mapa: formatar(mapaDe(req)) });
+  }));
+
+  /** O arquivo do mapa. As imagens do 3D vêm da tela; o resto sai do que está gravado. */
+  const pdfDe = (req) => {
+    const r = mapaDe(req);
+    const p = db.prepare("SELECT * FROM patients WHERE id = ?").get(r.patient_id);
+    const clinica = db.prepare("SELECT * FROM clinics WHERE id = ?").get(req.clinic.id);
+    return { r, p, ...montarMapaPdf(clinica, p, formatar(r), { imagens: lerImagens(req.body?.imagens), observacoes: req.body?.observacoes === true }) };
+  };
+
+  router.post("/:id/pdf", rota((req, res) => {
+    const x = pdfDe(req);
+    audit(db, req, "injectable.pdf", { meta: { mapaId: x.r.id, patientId: x.r.patient_id } });
+    res.setHeader("Content-Disposition", `attachment; filename="${x.nome}"`);
+    mandarArquivo(res, x.buf, "application/pdf");
+  }));
+
+  router.post("/:id/whatsapp", rota(async (req, res) => {
+    const x = pdfDe(req);
+    const { numero, contato } = conversaDoPaciente(db, wa, req.clinic.id, x.p);
+    if (!numero) throw falha(400, "O paciente está sem telefone válido na ficha.", "INVALID_PHONE");
+    const primeiro = String(x.p.name || "").trim().split(/\s+/)[0] || "";
+    const caption = `Olá${primeiro ? `, ${primeiro}` : ""}! Segue o mapa ${x.r.status === "aplicado" ? "da sua aplicação" : "do seu planejamento"} na ${req.clinic.name}.`;
+    const msg = await wa.sendFile(req.clinic.id, contato().id, { buf: x.buf, mime: "application/pdf", name: x.nome }, {
+      caption,
+      registro: "💉 Mapa de injetáveis enviado ao paciente",
+      author: autorDe(req),
+      userId: req.user.id,
+      meta: { mapa: x.r.id },
+    });
+    const enviado = msg.status !== "failed";
+    audit(db, req, "injectable.sent", { meta: { mapaId: x.r.id, patientId: x.r.patient_id, enviado } });
+    res.json({ enviado, erro: enviado ? "" : msg.error || "O WhatsApp não enviou.", whatsappUrl: enviado ? "" : `https://wa.me/${numero}?text=${encodeURIComponent(caption)}` });
   }));
 
   router.delete("/:id", rota((req, res) => {

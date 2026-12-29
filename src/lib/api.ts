@@ -937,6 +937,8 @@ export interface ContractItem {
   name: string;
   qty: number;
   unitCents: number;
+  /** Valor do item na venda, já com o desconto. */
+  totalCents?: number;
 }
 
 export interface Contract {
@@ -948,6 +950,8 @@ export interface Contract {
   patientId: string | null;
   patientName: string;
   proposalId: string | null;
+  /** De onde o contrato nasceu; vazio = feito à mão. */
+  origem: "" | "venda" | "plano";
   clientType: "" | "convenio" | "empresa";
   clientName: string;
   clientDoc: string;
@@ -974,6 +978,14 @@ export interface Contract {
   monthTotalCents?: number;
 }
 
+export interface VendaSemContrato {
+  saleId?: string;
+  patientPlanId?: string;
+  nome: string;
+  dia: string;
+  totalCents: number;
+}
+
 export interface ContractProduction {
   month: string;
   label: string;
@@ -994,7 +1006,19 @@ export interface ContractProduction {
   charge: { id: string; amountCents: number; status: string } | null;
 }
 
+export interface Clausula {
+  titulo: string;
+  /** Parágrafos separados por linha em branco; {{servicos}} e {{pagamentos}} viram quadros. */
+  texto: string;
+}
+export interface ContratoPadrao {
+  clausulas: Clausula[];
+  proprio: boolean;
+  sistema: Clausula[];
+}
+
 export interface ContractDetail extends Contract {
+  clausulas: Clausula[];
   patient: { id: string; name: string; cpf: string; phone: string; email: string } | null;
   schedule: { id: string; description: string; amountCents: number; dueDate: string; status: string; paidAt: string | null }[];
   production: ContractProduction | null;
@@ -2687,6 +2711,10 @@ export const api = {
   gestao: {
     monthReport: (month?: string) => request<MonthReport>("/api/admin/reports/month", { query: { month } }),
     listContracts: (kind?: ContractKind) => request<{ contracts: Contract[] }>("/api/admin/contracts", { query: { kind } }),
+    contratosDoPaciente: (patientId: string) => request<{ contracts: Contract[]; semContrato: VendaSemContrato[] }>("/api/admin/contracts", { query: { patientId } }),
+    contratoPadrao: () => request<ContratoPadrao>("/api/admin/contracts/padrao"),
+    salvarContratoPadrao: (clausulas: Clausula[] | null) => request<ContratoPadrao>("/api/admin/contracts/padrao", { method: "PUT", body: { clausulas } }),
+    contratoDaVenda: (body: { saleId?: string; patientPlanId?: string }) => request<{ contract: ContractDetail }>("/api/admin/contracts/da-venda", { method: "POST", body }),
     getContract: (id: string, month?: string) =>
       request<{ contract: ContractDetail; clinic: ContractClinic | null }>(`/api/admin/contracts/${encodeURIComponent(id)}`, { query: { month } }),
     createContract: (body: Record<string, unknown>) => request<{ contract: ContractDetail }>("/api/admin/contracts", { method: "POST", body }),
@@ -2945,6 +2973,13 @@ export const api = {
     criar: (body: MapaInput & { patientId: string; appointmentId?: string }) => request<{ mapa: MapaInjetaveis }>("/api/admin/injetaveis", { method: "POST", body }),
     salvar: (id: string, body: MapaInput & { appointmentId?: string }) => request<{ mapa: MapaInjetaveis }>(`/api/admin/injetaveis/${encodeURIComponent(id)}`, { method: "PUT", body }),
     aplicar: (id: string, confirmarEstoque = false) => request<{ mapa: MapaInjetaveis }>(`/api/admin/injetaveis/${encodeURIComponent(id)}/aplicar`, { method: "POST", body: { confirmarEstoque } }),
+    pdf: async (id: string, body: MapaPdfInput) => {
+      const clinicId = getStoredClinicId();
+      const r = await fetch(`/api/admin/injetaveis/${encodeURIComponent(id)}/pdf`, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", ...(clinicId ? { "X-Clinic-Id": clinicId } : {}) }, body: JSON.stringify(body) });
+      if (!r.ok) throw new ApiError(((await r.json().catch(() => null)) as { error?: string } | null)?.error || "Não foi possível gerar o PDF.", r.status, `HTTP_${r.status}`);
+      return r.blob();
+    },
+    enviar: (id: string, body: MapaPdfInput) => request<ArquivoEnviado>(`/api/admin/injetaveis/${encodeURIComponent(id)}/whatsapp`, { method: "POST", body }),
     apagar: (id: string) => request<{ ok: boolean }>(`/api/admin/injetaveis/${encodeURIComponent(id)}`, { method: "DELETE" }),
   },
 
@@ -3348,9 +3383,15 @@ export interface EstoqueMovimento {
 }
 export interface MapaInput {
   area: "facial" | "corporal";
+  /** "rosto" = a cabeça do planejamento 3D; vazio = o modelo de corpo inteiro. */
+  modelo: "rosto" | "";
   title: string;
   notes: string;
   pontos: PontoInjetavel[];
+}
+export interface MapaPdfInput {
+  imagens: Array<{ titulo: string; jpeg: string }>;
+  observacoes: boolean;
 }
 export interface MapaInjetaveis extends MapaInput {
   id: string;
@@ -3370,8 +3411,11 @@ export interface PlanoItem {
   name: string;
   sessions: number;
 }
+/** Plano e pacote funcionam igual; só o cadastro é separado. */
+export type TipoPlano = "plano" | "pacote";
 export interface Plano {
   id: string;
+  kind: TipoPlano;
   name: string;
   description: string;
   items: PlanoItem[];
@@ -3382,6 +3426,7 @@ export interface Plano {
   sold: number;
 }
 export interface PlanoInput {
+  kind?: TipoPlano;
   name: string;
   description: string;
   items: Array<{ id?: string; serviceId: string | null; name: string; sessions: number }>;
@@ -3395,6 +3440,9 @@ export interface PlanoVendido {
   patientId: string;
   patientName: string;
   planId: string | null;
+  kind: TipoPlano;
+  /** Pago em uma venda do Caixa (veio de um orçamento): as parcelas ficam lá. */
+  naVenda: boolean;
   name: string;
   items: Array<PlanoItem & { usadas: number; restantes: number }>;
   status: "ativo" | "concluido" | "vencido" | "cancelado";

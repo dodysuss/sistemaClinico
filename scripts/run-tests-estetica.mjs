@@ -1990,10 +1990,9 @@ try {
   });
 
   await test("Planejamento 3D → Injetáveis: cada ponto no lado e na região certos, produto e lote de uma vez, baixa no estoque", async () => {
-    const { ZONAS, paraModelo } = await import("../server/plano-para-injetaveis.mjs");
+    const { ZONAS } = await import("../server/plano-para-injetaveis.mjs");
     for (const [z, [, c]] of Object.entries(ZONAS)) {
-      const q = paraModelo(c);
-      assert.ok(q.every(Number.isFinite) && (c[0] ? q[0] > 0.015 : Math.abs(q[0]) < 0.01), `${z}: lado trocado (${q})`);
+      assert.ok(c.every(Number.isFinite) && c[0] >= 0, `${z}: o centro é o do lado esquerdo`);
     }
     const pid = await paciente("Leva Tresde");
     const m = (x) => ({ id: crypto.randomUUID().slice(0, 8), tipo: "punto", producto: "toxina", cantidad: 4, zona: "frente", puntos: [0.2, 0.62, 0.44], normales: [0, 0, 1], espejo: false, ...x });
@@ -2020,6 +2019,8 @@ try {
     ]);
     assert.ok(mapa.pontos[0].x > 0 && mapa.pontos[1].x < 0);
     assert.equal(mapa.notes, "Rever");
+    assert.equal(mapa.modelo, "rosto", "mesma cabeça do planejamento");
+    assert.deepEqual([mapa.pontos[0].x, mapa.pontos[0].y, mapa.pontos[0].z], [0.2, 0.62, 0.44], "no mesmo lugar");
     assert.equal((await med("POST", `/planejamento3d/${plano}/injetaveis`, {})).code, "PLAN_LINKED");
     assert.equal((await med("POST", `/injetaveis/${mapa.id}/aplicar`, {})).code, "INCOMPLETE_POINT", "sem marca não aplica");
     const lotes = db.prepare("SELECT l.id, p.tipo FROM stock_lots l JOIN stock_products p ON p.id = l.product_id WHERE l.clinic_id = ? AND p.name LIKE '%(exemplo)'").all(C);
@@ -2082,6 +2083,103 @@ try {
     assert.deepEqual([l.pontos, l.fora], [2, 1]);
     const mapa = (await med("GET", `/injetaveis?patientId=${pid}`)).json.mapas[0];
     assert.deepEqual(mapa.pontos.map((p) => [p.previsto, p.tipo, p.dose, p.unidade]), [["Harmonização Full Face Teste", "preenchedor", 1, "mL"], ["Botox Testa Teste", "toxina", 8, "U"]]);
+  });
+
+  await test("Mapa de injetáveis: PDF com ou sem fotos, WhatsApp pede telefone e só a equipe clínica envia", async () => {
+    const pid = await paciente("Mapa Enviado");
+    const ponto = { tipo: "toxina", label: "Testa", region: "frente", dose: 4, unidade: "U", x: 0.1, y: 0.6, z: 0.4, nota: "SEGREDO DA EQUIPE" };
+    const m = (await med("POST", "/injetaveis", { patientId: pid, area: "facial", modelo: "rosto", title: "Terço superior", notes: "", pontos: [ponto] })).json.mapa;
+    assert.equal(m.modelo, "rosto");
+    const corpo = (await med("POST", "/injetaveis", { patientId: pid, area: "corporal", modelo: "rosto", title: "", notes: "", pontos: [ponto] })).json.mapa;
+    assert.equal(corpo.modelo, "", "o corpo continua no modelo de corpo inteiro");
+    const jpeg = Buffer.from("/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=", "base64").toString("base64");
+    for (const imagens of [[], [{ titulo: "Frente", jpeg }]]) {
+      const r = await med("POST", `/injetaveis/${m.id}/pdf`, { imagens, observacoes: false });
+      assert.equal(r.status, 200, JSON.stringify(r.json));
+      assert.equal(r.buf.subarray(0, 4).toString(), "%PDF");
+    }
+    assert.equal((await med("POST", `/injetaveis/${m.id}/pdf`, { imagens: [{ titulo: "x", jpeg: "AAAA" }] })).code, "INVALID_IMAGE");
+    assert.equal((await rec("POST", `/injetaveis/${m.id}/pdf`, {})).status, 403);
+    const w = await med("POST", `/injetaveis/${m.id}/whatsapp`, { imagens: [] });
+    assert.equal(w.status, 200, JSON.stringify(w.json));
+    assert.ok(w.json.enviado || w.json.whatsappUrl.startsWith("https://wa.me/"), "sem WhatsApp ligado, sobra o link");
+    db.prepare("UPDATE patients SET phone = '' WHERE id = ?").run(pid);
+    assert.equal((await med("POST", `/injetaveis/${m.id}/whatsapp`, {})).code, "INVALID_PHONE");
+  });
+
+  await test("Venda cria o contrato na ficha: plano, serviço e orçamento com pacote; desfazer cancela junto", async () => {
+    if (!(await rec("GET", "/caixa")).json.caixa) await rec("POST", "/caixa/abrir", { openingCents: 0 });
+    const pid = await paciente("Contrato Automatico");
+    const item = { serviceId: servico.id, name: servico.name, sessions: 5 };
+    const base = { description: "", items: [item], priceCents: 50000, validityDays: 90, maxInstallments: 3 };
+    const plano = (await dono("POST", "/planos", { ...base, name: "Plano Contrato" })).json.plano;
+    const pacote = (await dono("POST", "/planos", { ...base, kind: "pacote", name: "Combo Contrato" })).json.plano;
+    assert.deepEqual([plano.kind, pacote.kind], ["plano", "pacote"]);
+    assert.equal((await dono("PUT", `/planos/${pacote.id}`, { ...base, name: "Combo Contrato" })).json.plano.kind, "pacote", "sem dizer, não muda de cadastro");
+    const ler = async () => (await rec("GET", `/contracts?patientId=${pid}`)).json;
+
+    const pv = (await rec("POST", "/planos/vendas", { patientId: pid, planId: plano.id, installments: 2, firstPaid: true, method: "pix" })).json.venda;
+    let [ct] = (await ler()).contracts;
+    assert.deepEqual([ct.title, ct.status, ct.totalCents, ct.paidCents, ct.origem, ct.sessions.total], ["Plano Contrato", "ativo", 50000, 25000, "plano", 5]);
+    const det = (await rec("GET", `/contracts/${ct.id}`)).json.contract;
+    assert.deepEqual(det.schedule.map((t) => [t.status, t.amountCents]), [["paid", 25000], ["pending", 25000]]);
+    assert.equal((await rec("POST", `/contracts/${ct.id}/status`, { status: "cancelado" })).code, "CONTRACT_FROM_SALE");
+    await dono("PUT", `/contracts/${ct.id}`, { totalCents: 1, terms: "Texto extra" });
+    [ct] = (await ler()).contracts;
+    assert.deepEqual([ct.totalCents, ct.terms], [50000, "Texto extra"], "o valor é o da venda");
+    await dono("POST", `/planos/vendas/${pv.id}/cancelar`, { motivo: "teste" });
+    assert.equal((await ler()).contracts[0].status, "cancelado");
+
+    const s = await rec("POST", "/caixa/vendas", { patientId: pid, itens: [{ kind: "servico", id: servico.id, qty: 1 }], pagamentos: [], emAberto: true });
+    assert.equal(s.status, 201, JSON.stringify(s.json));
+    assert.equal((await ler()).contracts.find((c) => c.status === "ativo").origem, "venda");
+    await rec("POST", `/caixa/vendas/${s.json.venda.id}/desfazer`, {});
+    assert.equal((await ler()).contracts.filter((c) => c.status === "ativo").length, 0);
+
+    const o = (await dono("POST", `/patients/${pid}/proposals`, { title: "Orçamento com pacote", items: [{ name: pacote.name, qty: 2, unitCents: 50000, planId: pacote.id }, { name: servico.name, qty: 1, unitCents: 10000, serviceId: servico.id }, { name: "Alheio", qty: 1, unitCents: 0, planId: "nao-existe" }], depositCents: 0 })).json.proposal;
+    const v = await rec("POST", `/caixa/orcamentos/${o.id}/vender`, { pagamentos: [{ method: "pix", amountCents: 55000 }], emAberto: true });
+    assert.equal(v.status, 201, JSON.stringify(v.json));
+    const doPacote = (await rec("GET", `/planos/vendas?patientId=${pid}`)).json.vendas.find((x) => x.status === "ativo");
+    assert.deepEqual([doPacote.kind, doPacote.naVenda, doPacote.items[0].sessions, doPacote.finalCents, doPacote.paidCents], ["pacote", true, 10, 100000, 50000]);
+    const ativo = (await ler()).contracts.filter((c) => c.status === "ativo");
+    assert.equal(ativo.length, 1, "um contrato só para o orçamento todo");
+    assert.equal(ativo[0].items.reduce((n, i) => n + i.totalCents, 0), 110000);
+    await rec("POST", `/planos/vendas/${doPacote.id}/usar`, { itemId: doPacote.items[0].id });
+    assert.equal((await rec("POST", `/caixa/vendas/${v.json.venda.id}/desfazer`, {})).code, "PLAN_IN_USE");
+    const uso = (await rec("GET", `/planos/vendas?patientId=${pid}`)).json.vendas.find((x) => x.id === doPacote.id).sessions[0];
+    await rec("POST", `/planos/vendas/${doPacote.id}/sessoes/${uso.id}/desfazer`);
+    assert.equal((await rec("POST", `/caixa/vendas/${v.json.venda.id}/desfazer`, {})).status, 200);
+    assert.ok((await ler()).contracts.every((c) => c.status === "cancelado"));
+    assert.equal((await med("GET", `/contracts?patientId=${pid}`)).status, 403, "preço é do balcão e da gestão");
+
+    // Venda de antes: sem contrato até alguém pedir.
+    const p2 = (await rec("POST", "/planos/vendas", { patientId: pid, planId: plano.id })).json.venda;
+    db.prepare("DELETE FROM contracts WHERE patient_plan_id = ?").run(p2.id);
+    const [falta] = (await ler()).semContrato;
+    assert.equal(falta.patientPlanId, p2.id);
+    assert.equal((await rec("POST", "/contracts/da-venda", { patientPlanId: p2.id })).status, 201);
+    assert.equal((await ler()).semContrato.length, 0);
+  });
+
+  await test("Texto do contrato: cláusula por cláusula, padrão da clínica só nos próximos e contrato fechado não muda", async () => {
+    const pid = await paciente("Clausula Teste");
+    const novo = async () => (await rec("POST", "/contracts", { kind: "paciente", patientId: pid, title: "Contrato de texto", items: [{ name: "Item", qty: 1, unitCents: 10000 }] })).json.contract;
+    const a = await novo();
+    assert.equal(a.clausulas.length, 7);
+    assert.ok(a.clausulas[0].texto.includes("{{servicos}}"));
+    const minha = [{ titulo: "Do Teste", texto: "Primeiro.\n\nSegundo." }, a.clausulas[1]];
+    const b = await rec("PUT", `/contracts/${a.id}`, { clausulas: minha });
+    assert.deepEqual(b.json.contract.clausulas, minha);
+    assert.equal(b.json.contract.totalCents, 10000);
+    for (const ruim of [[], [{ titulo: "", texto: "x" }], [{ titulo: "x", texto: "" }], "texto"]) assert.equal((await rec("PUT", `/contracts/${a.id}`, { clausulas: ruim })).code, "INVALID_CLAUSES");
+    assert.equal((await rec("PUT", "/contracts/padrao", { clausulas: minha })).status, 403);
+    assert.equal((await dono("PUT", "/contracts/padrao", { clausulas: [minha[0]] })).json.proprio, true);
+    assert.equal((await novo()).clausulas.length, 1);
+    assert.equal((await rec("GET", `/contracts/${a.id}`)).json.contract.clausulas.length, 2, "o que já existe não muda");
+    assert.equal((await dono("PUT", "/contracts/padrao", { clausulas: null })).json.proprio, false);
+    assert.equal((await novo()).clausulas.length, 7);
+    await rec("POST", `/contracts/${a.id}/status`, { status: "cancelado" });
+    assert.equal((await rec("PUT", `/contracts/${a.id}`, { clausulas: minha })).code, "CONTRACT_CLOSED");
   });
 
   await test("LGPD: a exportação leva tudo e apagar limpa só quem nunca foi atendido", async () => {

@@ -1,0 +1,1 @@
+import{a as U,i as P,n as I,o as w,r as L,t as A}from"./main-STUIKEUV.js";export{L as crearDetector};

@@ -360,6 +360,7 @@ export function isAllowedByAccess(req) {
   if (path === "/midia/minha-foto") return m === "POST";
   if (path === "/clinic-services") return m === "GET" && (clinical || R);
   // Recepção fecha contrato com paciente e cobra as parcelas no Pix (o roteador barra convênio).
+  if (path === "/contracts/da-venda") return R && m === "POST";
   if (path === "/contracts") return R && (m === "GET" || m === "POST");
   if (/^\/contracts\/[^/]+$/.test(path) && path !== "/contracts/payers") return R && (m === "GET" || m === "PUT" || m === "DELETE");
   if (/^\/contracts\/[^/]+\/(status|parcelas\/[^/]+\/(pix|recebido))$/.test(path)) return R && m === "POST";

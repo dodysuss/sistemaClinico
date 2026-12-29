@@ -70,14 +70,17 @@ export const VenderPlano: React.FC<{ patientId: string; planoInicial?: string; o
   };
 
   if (planos === null) return <p className="asp-vazio"><Loader2 size={14} className="wa-spin" /> Carregando…</p>;
-  if (!planos.length) return <p className="es-caixa">{err || "Nenhum plano ativo. A gestão cria em Planos e pacotes."}</p>;
+  if (!planos.length) return <p className="es-caixa">{err || "Nada à venda. A gestão cria em Planos ou em Pacotes."}</p>;
   return (
     <form className="es-caixa" onSubmit={vender}>
       <div className="es-campos">
         <div className="es-campo es-largo">
-          <label className="field-label" htmlFor="vp-plano">Plano</label>
+          <label className="field-label" htmlFor="vp-plano">Plano ou pacote</label>
           <select id="vp-plano" className="select" value={planId} onChange={(e) => setPlanId(e.target.value)}>
-            {planos.map((p) => <option key={p.id} value={p.id}>{p.name} · {formatCurrency(p.priceCents)}</option>)}
+            {(["plano", "pacote"] as const).map((k) => {
+              const l = planos.filter((p) => p.kind === k);
+              return l.length > 0 && <optgroup key={k} label={k === "plano" ? "Planos" : "Pacotes"}>{l.map((p) => <option key={p.id} value={p.id}>{p.name} · {formatCurrency(p.priceCents)}</option>)}</optgroup>;
+            })}
           </select>
           {plano && <span className="field-hint">{plano.items.map((i) => `${i.sessions}× ${i.name}`).join(" + ")}{plano.validityDays ? ` · vale ${plano.validityDays} dias` : " · sem prazo"}</span>}
         </div>
@@ -109,7 +112,7 @@ export const VenderPlano: React.FC<{ patientId: string; planoInicial?: string; o
       <p className="es-total">Total: <strong className="mono">{formatCurrency(final)}</strong></p>
       {err && <p className="anx-err" role="alert">{err}</p>}
       <div className="asp-linha">
-        <button type="submit" className="btn btn-primary btn-sm" disabled={busy || !plano}>{busy ? <Loader2 size={15} className="wa-spin" /> : <ShoppingBag size={15} />} Vender plano</button>
+        <button type="submit" className="btn btn-primary btn-sm" disabled={busy || !plano}>{busy ? <Loader2 size={15} className="wa-spin" /> : <ShoppingBag size={15} />} Vender</button>
         <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>Cancelar</button>
       </div>
     </form>
@@ -163,7 +166,7 @@ export const PlanosPanel: React.FC<{ patientId: string; appointmentId?: string; 
           <h3>Planos e pacotes</h3>
           <p>Sessões compradas, usadas e o que falta pagar.</p>
         </div>
-        {canMoney && !vendendo && <button type="button" className="btn btn-primary btn-sm" onClick={() => setVendendo(true)}><Plus size={14} /> Vender plano</button>}
+        {canMoney && !vendendo && <button type="button" className="btn btn-primary btn-sm" onClick={() => setVendendo(true)}><Plus size={14} /> Vender plano ou pacote</button>}
       </div>
       {vendendo && <VenderPlano patientId={patientId} onClose={() => setVendendo(false)} onDone={() => { setVendendo(false); void load(); onChanged?.(); }} />}
       {err && <p className="anx-err" role="alert">{err}</p>}
@@ -171,7 +174,7 @@ export const PlanosPanel: React.FC<{ patientId: string; appointmentId?: string; 
       {vendas === null ? (
         <p className="asp-vazio"><Loader2 size={14} className="wa-spin" /> Carregando…</p>
       ) : ordenadas.length === 0 ? (
-        !vendendo && <p className="asp-vazio">Este paciente não tem planos.</p>
+        !vendendo && <p className="asp-vazio">Este paciente não tem planos nem pacotes.</p>
       ) : (
         <ul className="es-lista">
           {ordenadas.map((v) => (
@@ -230,6 +233,7 @@ export const PlanosPanel: React.FC<{ patientId: string; appointmentId?: string; 
               {canMoney && (
                 <details className="es-det" open={v.installments.some((t) => t.status === "pending")}>
                   <summary>Pagamento: {formatCurrency(v.paidCents)} de {formatCurrency(v.finalCents)}{v.discountCents ? ` (desconto de ${formatCurrency(v.discountCents)})` : ""}</summary>
+                  {v.naVenda && <p className="field-hint">Pago em uma venda do orçamento. O que falta receber está em Caixa › Vendas.</p>}
                   <ul className="es-linhas">
                     {v.installments.filter((t) => t.status !== "cancelled").map((t) => (
                       <li key={t.id}>

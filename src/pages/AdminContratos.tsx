@@ -12,6 +12,7 @@ import {
   FileSignature,
   Loader2,
   Plus,
+  PenLine,
   Printer,
   Receipt,
   Save,
@@ -29,12 +30,15 @@ import {
   type Contract,
   type ContractClinic,
   type ContractDetail,
+  type ContratoPadrao,
   type ContractItem,
   type ContractKind,
   type ContractStatus,
 } from "../lib/api";
 import { reaisToCents } from "../lib/money";
-import { openContract } from "../lib/contrato-a4";
+import { clausulasProntas, openContract } from "../lib/contrato-a4";
+import { EditorClausulas } from "../components/EditorClausulas";
+import { Janela } from "../components/Janela";
 import "../styles/equipes.css";
 import "../styles/servicos.css";
 import "../styles/contratos.css";
@@ -586,14 +590,16 @@ const ContractForm: React.FC<{
 };
 
 /** Ficha do contrato: situação, parcelas ou produção do mês, e as ações. */
-const ContractView: React.FC<{
+export const ContractView: React.FC<{
   c: ContractDetail;
   clinic: ContractClinic | null;
   month: string;
   onMonth: (m: string) => void;
   onChanged: (c: ContractDetail | null, msg: string) => void;
   onEdit: () => void;
-}> = ({ c, clinic, month, onMonth, onChanged, onEdit }) => {
+  /** Na ficha do paciente não há o formulário: editar é na tela Contratos. */
+  semEditar?: boolean;
+}> = ({ c, clinic, month, onMonth, onChanged, onEdit, semEditar = false }) => {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const isPatient = c.kind === "paciente";
@@ -616,6 +622,31 @@ const ContractView: React.FC<{
   const [baixa, setBaixa] = useState<{ contractId: string; txId: string; cents: number; titulo: string } | null>(null);
   const [pix, setPix] = useState<{ payload: string; qrDataUrl: string; amountCents: number; whatsappUrl: string } | null>(null);
   const [copiado, setCopiado] = useState(false);
+  const [texto, setTexto] = useState(false);
+  if (texto) {
+    const nome = clinic?.name || "Clínica";
+    const prontas = clausulasProntas(c, nome);
+    return (
+      <div className="at-modal-body">
+        <EditorClausulas
+          inicial={prontas}
+          aviso="Este é o texto que sai impresso e que vai para assinar. Se o contrato já foi enviado para assinatura, mande de novo depois de salvar."
+          restaurar={async () => {
+            const { clausulas } = await api.gestao.contratoPadrao();
+            return clausulasProntas({ ...c, clausulas, terms: "" }, nome);
+          }}
+          onSalvar={async (l) => {
+            // Cláusula que ninguém mexeu continua acompanhando o valor, as datas e os itens do contrato.
+            const clausulas = l.map((x) => c.clausulas.find((_, n) => prontas[n].titulo === x.titulo && prontas[n].texto === x.texto) || x);
+            const r = await api.gestao.updateContract(c.id, { clausulas, terms: "" });
+            setTexto(false);
+            onChanged(r.contract, "Texto do contrato salvo.");
+          }}
+          onFechar={() => setTexto(false)}
+        />
+      </div>
+    );
+  }
   async function cobrarPix(txId: string) {
     setBusy(true);
     setErr("");
@@ -658,7 +689,7 @@ const ContractView: React.FC<{
           <div>
             <span>Valor</span>
             <strong className="mono">
-              {formatCurrency(c.totalCents)} <small>{c.installments > 1 ? `em ${c.installments}x` : "à vista"}</small>
+              {formatCurrency(c.totalCents)} <small>{c.origem ? "" : c.installments > 1 ? `em ${c.installments}x` : "à vista"}</small>
             </strong>
           </div>
         ) : (
@@ -675,7 +706,7 @@ const ContractView: React.FC<{
         <thead>
           <tr>
             <th>Serviço</th>
-            {isPatient && <th>Sessões</th>}
+            {isPatient && <th>{c.origem === "venda" ? "Qtd." : "Sessões"}</th>}
             <th>{isPatient ? "Valor" : "Por atendimento"}</th>
           </tr>
         </thead>
@@ -684,7 +715,7 @@ const ContractView: React.FC<{
             <tr key={k}>
               <td>{i.name}</td>
               {isPatient && <td className="mono">{i.qty}</td>}
-              <td className="mono">{formatCurrency(i.unitCents)}</td>
+              <td className="mono">{formatCurrency(i.totalCents ?? i.unitCents)}</td>
             </tr>
           ))}
         </tbody>
@@ -715,11 +746,11 @@ const ContractView: React.FC<{
           <table className="ct-table">
             <thead>
               <tr>
-                <th>Parcela</th>
-                <th>Vencimento</th>
+                <th>{c.origem ? "Pagamento" : "Parcela"}</th>
+                <th>{c.origem ? "Data" : "Vencimento"}</th>
                 <th>Valor</th>
                 <th>Situação</th>
-                {c.status === "ativo" && <th aria-label="Ações" />}
+                {c.status === "ativo" && !c.origem && <th aria-label="Ações" />}
               </tr>
             </thead>
             <tbody>
@@ -733,7 +764,7 @@ const ContractView: React.FC<{
                       {t.status === "paid" ? "Recebido" : t.status === "cancelled" ? "Cancelada" : t.dueDate < hoje() ? "Atrasada" : "A receber"}
                     </span>
                   </td>
-                  {c.status === "ativo" && (
+                  {c.status === "ativo" && !c.origem && (
                     <td className="ct-acts">
                       {t.status === "pending" && (
                         <>
@@ -763,7 +794,7 @@ const ContractView: React.FC<{
               )}
             </tbody>
           </table>
-          <span className="field-hint">As parcelas também aparecem no Financeiro.</span>
+          <span className="field-hint">{c.origem === "venda" ? "Este contrato veio de uma venda: receba ou desfaça em Caixa › Vendas." : c.origem === "plano" ? "Este contrato veio da venda de um plano ou pacote: receba ou cancele na ficha do paciente, aba Planos." : "As parcelas também aparecem no Financeiro."}</span>
           {pix && (
             <div className="ct-pix" role="dialog" aria-label="Pix da parcela">
               <img src={pix.qrDataUrl} alt="QR Code do Pix" />
@@ -872,6 +903,11 @@ const ContractView: React.FC<{
         <button type="button" className="btn btn-ghost" onClick={() => openContract(c, clinic)}>
           <Printer size={15} /> Imprimir contrato
         </button>
+        {isPatient && (c.status === "ativo" || c.status === "rascunho") && (
+          <button type="button" className="btn btn-secondary" onClick={() => setTexto(true)}>
+            <PenLine size={15} /> Editar texto
+          </button>
+        )}
         <span className="ct-spacer" />
         {c.status === "rascunho" && (
           <>
@@ -883,9 +919,9 @@ const ContractView: React.FC<{
             >
               <Trash2 size={15} /> Apagar
             </button>
-            <button type="button" className="btn btn-secondary" disabled={busy} onClick={onEdit}>
+            {!semEditar && <button type="button" className="btn btn-secondary" disabled={busy} onClick={onEdit}>
               Editar
-            </button>
+            </button>}
             <button
               type="button"
               className="btn btn-primary"
@@ -909,7 +945,7 @@ const ContractView: React.FC<{
                 Editar
               </button>
             )}
-            <button
+            {!c.origem && <button
               type="button"
               className="btn btn-ghost"
               disabled={busy}
@@ -922,7 +958,7 @@ const ContractView: React.FC<{
               }
             >
               Cancelar contrato
-            </button>
+            </button>}
             <button
               type="button"
               className="btn btn-secondary"
@@ -946,6 +982,7 @@ export const AdminContratos: React.FC<{ context: AdminContextResponse; soPacient
   const [open, setOpen] = useState<{ c: ContractDetail | null; clinic: ContractClinic | null; form: Form | null } | null>(null);
   const [month, setMonth] = useState(thisMonth);
   const [notice, setNotice] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
+  const [padrao, setPadrao] = useState<ContratoPadrao | null>(null);
 
   const flash = useCallback((tone: "ok" | "err", text: string) => {
     setNotice({ tone, text });
@@ -999,10 +1036,15 @@ export const AdminContratos: React.FC<{ context: AdminContextResponse; soPacient
           <p className="page-sub">
             {soPaciente
               ? "Feche pacotes e planos com o paciente, cobre as parcelas no Pix e marque o que recebeu."
-              : "Acordos financeiros com pacientes, convênios e empresas. Pacotes de sessões ficam em Planos e pacotes; textos para assinar, em Modelos."}
+              : "Acordos financeiros com pacientes, convênios e empresas. As vendas de planos, pacotes e serviços criam o contrato sozinhas; textos para assinar, em Modelos."}
           </p>
         </div>
         <div className="page-actions">
+          {!soPaciente && (
+            <button type="button" className="btn btn-ghost" onClick={() => void api.gestao.contratoPadrao().then(setPadrao, (e) => flash("err", e instanceof ApiError ? e.message : "Não foi possível abrir o texto."))}>
+              <PenLine size={15} /> Texto padrão
+            </button>
+          )}
           {!soPaciente && (
             <button type="button" className="btn btn-secondary" onClick={() => setOpen({ c: null, clinic: null, form: emptyForm("convenio") })}>
               <Building2 size={15} /> Novo convênio
@@ -1092,6 +1134,24 @@ export const AdminContratos: React.FC<{ context: AdminContextResponse; soPacient
         <Paginacao pagina={pagCt.pagina} paginas={pagCt.paginas} total={pagCt.total} porPagina={pagCt.porPagina} onPagina={pagCt.setPagina} onPorPagina={pagCt.setPorPagina} rotulo="contratos" />
       </div>
 
+      {padrao && (
+        <Janela larga titulo="Texto padrão dos contratos" sub="Vale para os próximos contratos de paciente" onClose={() => setPadrao(null)}>
+          <div className="at-modal-body">
+            <EditorClausulas
+              padrao
+              inicial={padrao.clausulas}
+              aviso="O que está entre {{ }} é preenchido sozinho em cada contrato. Os contratos que já existem não mudam."
+              restaurar={async () => padrao.sistema}
+              onSalvar={async (l) => {
+                await api.gestao.salvarContratoPadrao(JSON.stringify(l) === JSON.stringify(padrao.sistema) ? null : l);
+                setPadrao(null);
+                flash("ok", "Texto padrão salvo. Os próximos contratos já saem com ele.");
+              }}
+              onFechar={() => setPadrao(null)}
+            />
+          </div>
+        </Janela>
+      )}
       {open && (
         <div className="at-modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setOpen(null)}>
           <div className="at-modal is-wide ct-modal" role="dialog" aria-modal="true" aria-label={title}>

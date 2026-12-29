@@ -27,6 +27,7 @@ import {
   Sun,
   Ticket,
   Layers,
+  Package,
   ClipboardList,
   BellRing,
   Wallet,
@@ -183,10 +184,17 @@ const ALL_NAV_ITEMS: NavDef[] = [
   },
   {
     id: "planos",
-    label: "Planos e pacotes",
-    shortDesc: "Venda de pacotes com controle de sessões",
+    label: "Planos",
+    shortDesc: "Planos de tratamento com controle de sessões",
     group: "faturamento",
     icon: Layers,
+  },
+  {
+    id: "pacotes",
+    label: "Pacotes",
+    shortDesc: "Pacotes montados com os serviços cadastrados",
+    group: "faturamento",
+    icon: Package,
   },
   {
     id: "vouchers",

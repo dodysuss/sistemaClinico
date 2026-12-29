@@ -62,15 +62,15 @@ export const NOVIDADES: Novidade[] = [
     para: CLINICOS,
     kicker: "Mapa de injetáveis",
     titulo: "Marque no 3D onde aplicar",
-    texto: "Gire o rosto ou o corpo, clique no ponto e registre produto, dose, lote e validade. O total sai somado.",
+    texto: "Gire o rosto ou o corpo, clique no ponto e registre produto e dose. Depois mande o mapa em PDF pelo WhatsApp.",
   },
   {
     id: "planos",
     arte: "planos",
     para: ["gestao", "recepcao"],
     kicker: "Planos e vouchers",
-    titulo: "Venda pacotes e controle as sessões",
-    texto: "Cada atendimento desconta uma sessão do plano. Crie cupons de desconto, de procedimento e vales-presente com validade.",
+    titulo: "Venda planos e pacotes e controle as sessões",
+    texto: "Cada atendimento desconta uma sessão, e a venda já cria o contrato na ficha. Crie cupons de desconto, de procedimento e vales-presente com validade.",
     acao: { label: "Ver planos", href: "/admin/planos" },
   },
   {

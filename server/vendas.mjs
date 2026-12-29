@@ -9,7 +9,9 @@
 import { hasAccess } from "./auth.mjs";
 import { MAX_PARCELAS } from "./contas.mjs";
 import { ensureColumn, makeId, safeJsonParse } from "./db.mjs";
+import { cancelarContratoDaVenda, contratoDaVenda } from "./contrato-venda.mjs";
 import { baixarFefo, desfazerMovimentos, disponivelDe, nomeProduto } from "./estoque.mjs";
+import { cancelarPlanosDaVenda, criarPlanoDaVenda } from "./planos.mjs";
 import { travaRepasse } from "./repasses.mjs";
 import { agoraIso, autorDe, centavos, ehData, falha, limpo, pacienteDe, transacao } from "./rotas-util.mjs";
 import { addDaysToDateStr, getSaoPauloTodayDateStr, toSaoPauloIso } from "./routes-public.mjs";
@@ -353,6 +355,7 @@ export function vender(db, req, sessao, b = {}) {
     const texto = limpo(`Venda: ${itens.map((i) => `${i.qty > 1 ? `${i.qty}x ` : ""}${i.name}`).join(", ")}`, 200);
     const categoria = itens.every((i) => i.kind === "produto" || i.kind === "kit") ? "produto" : "venda";
     lancar(db, req, sessao, { id, patientId: paciente?.id || null, partes, pagos, vence, texto, categoria, ts });
+    if (paciente && itens.some((i) => i.kind === "servico")) contratoDaVenda(db, req, { saleId: id });
     return { id, totalCents: total, faltaCents: total - recebido };
   });
 }
@@ -365,7 +368,7 @@ export function orcamentoParaVender(db, req, id) {
   if (o.status === "declined") throw falha(409, "O paciente recusou este orçamento. Mude a situação antes de vender.", "PROPOSAL_DECLINED");
   pacienteDe(db, req, o.patient_id);
   const jaPago = db.prepare("SELECT COALESCE(SUM(amount_cents), 0) AS v FROM transactions WHERE proposal_id = ? AND type = 'income' AND status = 'paid'").get(o.id).v;
-  const itens = safeJsonParse(o.items_json, []).map((i) => ({ name: limpo(i.name, 160), qty: Math.max(1, Math.round(Number(i.qty) || 1)), preco: Math.max(0, Math.round(Number(i.unit_cents ?? i.unitCents) || 0)) })).filter((i) => i.name);
+  const itens = safeJsonParse(o.items_json, []).map((i) => ({ name: limpo(i.name, 160), qty: Math.max(1, Math.round(Number(i.qty) || 1)), preco: Math.max(0, Math.round(Number(i.unit_cents ?? i.unitCents) || 0)), serviceId: i.serviceId || null, planId: i.planId || null })).filter((i) => i.name);
   if (!itens.some((i) => i.preco)) itens.splice(0, itens.length, { name: o.title, qty: 1, preco: o.total_cents });
   return { id: o.id, title: o.title, patientId: o.patient_id, paciente: o.paciente, brutoCents: o.total_cents, descontoCents: o.total_cents - o.final_cents, totalCents: o.final_cents, jaPagoCents: Math.min(jaPago, o.final_cents), profId: o.professional_id, itens };
 }
@@ -395,9 +398,10 @@ export function venderOrcamento(db, req, sessao, proposalId, b = {}) {
     const sobra = o.totalCents - nets.reduce((n, v) => n + v, 0);
     if (sobra) nets[o.itens.findIndex((i) => i.preco)] += sobra;
     const partes = o.itens.map((i, n) => {
-      const s = db.prepare("SELECT id FROM services WHERE clinic_id = ? AND lower(name) = lower(?)").get(clinicId, i.name);
+      const s = i.planId ? null : db.prepare("SELECT id FROM services WHERE clinic_id = ? AND (id = ? OR lower(name) = lower(?)) ORDER BY id = ? DESC").get(clinicId, i.serviceId, i.name, i.serviceId);
       const itemId = makeId("vei");
       db.prepare("INSERT INTO sale_items (id, sale_id, kind, ref_id, name, qty, unit_cents, net_cents, list_cents, professional_id, adjust_cents) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)").run(itemId, id, s ? "servico" : "orcamento", s?.id || i.name, i.name, i.qty, i.preco, nets[n], i.preco, o.profId);
+      if (i.planId) criarPlanoDaVenda(db, req, { planId: i.planId, patientId: o.patientId, qty: i.qty, priceCents: i.preco * i.qty, finalCents: nets[n], professionalId: o.profId, saleId: id, saleItemId: itemId });
       return { item: itemId, prof: o.profId, apt: null, resta: nets[n] };
     });
     if (o.jaPagoCents) repartir(o.jaPagoCents, partes.map((x) => x.resta)).forEach((v, n) => { partes[n].resta -= v; });
@@ -405,6 +409,7 @@ export function venderOrcamento(db, req, sessao, proposalId, b = {}) {
     db.prepare("UPDATE transactions SET sale_id = ?, status = CASE status WHEN 'pending' THEN 'cancelled' ELSE status END WHERE proposal_id = ? AND type = 'income' AND status IN ('paid', 'pending')").run(id, o.id);
     lancar(db, req, sessao, { id, patientId: o.patientId, partes, pagos, vence, texto: limpo(`Venda: ${o.title}`, 200), categoria: "venda", ts });
     db.prepare("UPDATE proposals SET sale_id = ?, status = 'accepted', accepted_at = COALESCE(accepted_at, ?), updated_at = ? WHERE id = ?").run(id, ts, ts, o.id);
+    contratoDaVenda(db, req, { saleId: id, proposalId: o.id });
     return { id, totalCents: o.totalCents, faltaCents: falta - recebido };
   });
 }
@@ -466,6 +471,8 @@ export function desfazerRecebimento(db, req, recibo) {
 /** Volta a venda inteira: pagamentos, valor em aberto, produtos e preço do atendimento. Chamar dentro de uma transação. */
 export function desfazerVenda(db, req, saleId) {
   const ts = agoraIso();
+  cancelarPlanosDaVenda(db, saleId);
+  cancelarContratoDaVenda(db, req.clinic.id, { saleId });
   // Venda que veio de orçamento: o sinal e a cobrança voltam a ser do orçamento.
   db.prepare("UPDATE transactions SET sale_id = NULL, status = CASE status WHEN 'cancelled' THEN 'pending' ELSE status END WHERE sale_id = ? AND clinic_id = ? AND proposal_id IS NOT NULL").run(saleId, req.clinic.id);
   db.prepare("UPDATE proposals SET sale_id = NULL, updated_at = ? WHERE sale_id = ? AND clinic_id = ?").run(ts, saleId, req.clinic.id);

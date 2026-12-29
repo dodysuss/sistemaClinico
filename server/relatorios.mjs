@@ -17,7 +17,7 @@ import { AUTOMACOES } from "./automacoes.mjs";
 import { safeJsonParse } from "./db.mjs";
 import { SQL_LOTES, nomeProduto, situacaoValidade } from "./estoque.mjs";
 import { DIA_PAGO, nomeadorDeCategorias } from "./lancamentos.mjs";
-import { resumoPlano } from "./planos.mjs";
+import { pagoPelaVenda, resumoPlano } from "./planos.mjs";
 import { comissoes, custoDeEstoque } from "./repasses.mjs";
 import { comErro, ehData, falha, limpo, pacienteDe } from "./rotas-util.mjs";
 import { addDaysToDateStr, getSaoPauloTodayDateStr } from "./routes-public.mjs";
@@ -121,7 +121,7 @@ export function todasAsVendas(db, cid) {
   }
   /* Planos */
   const doPlano = por("patient_plan_id");
-  for (const p of db.prepare(`SELECT p.*, ${DIA_CRIADO("p.created_at")} AS dia FROM patient_plans p WHERE p.clinic_id = ? AND p.cancelled_at IS NULL`).all(cid))
+  for (const p of db.prepare(`SELECT p.*, ${DIA_CRIADO("p.created_at")} AS dia FROM patient_plans p WHERE p.clinic_id = ? AND p.cancelled_at IS NULL AND p.sale_id IS NULL`).all(cid))
     juntar({ id: p.id, tipo: "plano", dia: p.dia, patientId: p.patient_id, bruto: p.price_cents, desconto: p.discount_cents, total: p.final_cents, ...dinheiro(doPlano.get(p.id) || []), itens: [{ ref: p.plan_id || p.name, grupo: "plano", name: p.name, qty: 1, bruto: p.price_cents, net: p.final_cents, prof: profs.get(p.professional_id) || "", profId: p.professional_id }] });
 
   /* Fora do caixa: atendimento recebido na agenda, orçamento pago, vale e cobrança avulsa */
@@ -439,7 +439,7 @@ export function createRelatoriosRouter(db) {
     const todos = db.prepare("SELECT v.*, p.name AS paciente FROM patient_plans v JOIN patients p ON p.id = v.patient_id WHERE v.clinic_id = ? ORDER BY v.created_at DESC").all(cid).map((v) => {
       const r = resumoPlano(db, v);
       const sit = r.status === "ativo" && v.expires_on && v.expires_on <= breve ? "vencendo" : r.status;
-      const recebido = pago.get(v.id) || 0;
+      const recebido = v.sale_id ? pagoPelaVenda(db, v) : pago.get(v.id) || 0;
       return { ...v, sit, usadas: soma(r.items, (i) => i.usadas), sessoes: soma(r.items, (i) => i.sessions), recebido, falta: r.status === "cancelado" ? 0 : Math.max(0, v.final_cents - recebido), nomes: r.items.map((i) => `${i.name} ${i.usadas}/${i.sessions}`).join(", ") };
     });
     const vs = todos.filter((v) => (!q.situacao || (q.situacao === "ativo" ? ["ativo", "vencendo"].includes(v.sit) : v.sit === q.situacao)) && (!b || simples(`${v.paciente} ${v.name}`).includes(b)));

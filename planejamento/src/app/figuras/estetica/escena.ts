@@ -5,6 +5,7 @@ import { ZONAS_IDS, type ZonaId } from './zonas-ids';
 import { campo } from './fronteras';
 import type { FotoPlan } from './informe';
 import { PRODUCTO, type Herramienta, type MarcaPlan } from './plan';
+import { Cercano, leerEn } from './busto/cercano';
 import { hacerSuperficie, zonaEn, type P3, type Superficie } from './busto/superficie';
 import type { Busto } from './busto/tipos';
 import { tenir } from './busto/tinte';
@@ -49,6 +50,14 @@ export interface EscenaCara {
   ojosCerrados(si: boolean): boolean;
   /** la altura de las cuatro líneas de los tercios en la cara que se ve (nacimiento del pelo, glabela, subnasale y mentón) */
   tercios(): number[];
+  /** gira la cámara alrededor de la cabeza: 0 = de frente, los grados positivos hacia el lado izquierdo del paciente */
+  rodear(grados: number): void;
+  /** acerca (menos de 1) o aleja (más de 1) */
+  acercar(k: number): void;
+  /** dónde cae en el lienzo (en píxeles) un punto de la cabeza, y si mira hacia la cámara */
+  proyectar(pos: P3, nor: P3): { x: number; y: number; delante: boolean };
+  /** el sitio de la piel más cercano a un punto (en el marco de la cabeza) */
+  pegar(p: P3): Golpe;
   liberar(): void;
 }
 
@@ -98,6 +107,10 @@ export async function montarCara(
     /** con la herramienta «borrar»: la marca más cercana al toque */
     alBorrar(id: string): void;
     alListo(): void;
+    /** después de pintar cada cuadro */
+    alCuadro?(): void;
+    /** la dirección del modelo, si no vale la relativa a la página */
+    modelo?: string;
   },
 ): Promise<EscenaCara> {
   let renderer: THREE.WebGLRenderer;
@@ -124,7 +137,7 @@ export async function montarCara(
       import('three/examples/jsm/environments/RoomEnvironment.js'),
     ]);
     Entorno = ent.RoomEnvironment;
-    const gltf = await new GLTFLoader().loadAsync(MODELO);
+    const gltf = await new GLTFLoader().loadAsync(op.modelo ?? MODELO);
     let malla: THREE.Mesh | undefined;
     gltf.scene.traverse((o) => {
       if (!malla && (o as THREE.Mesh).isMesh) malla = o as THREE.Mesh;
@@ -157,8 +170,9 @@ export async function montarCara(
   const porcelana = hacerSuperficie(T, geo, indices, posArr, norArr);
   // la piel que se ve y se toca: la porcelana o el busto del paciente (superficie.ts: las zonas y las marcas valen para las dos)
   let S: Superficie = porcelana;
+  let busca: Cercano | null = null;
   const linea = (dentro: (e: number) => boolean): Float32Array => S.linea(dentro);
-  const verP = (x: number, y: number, z: number): P3 => S.verP([x, y, z]);
+  const verP = (...p: P3): P3 => S.verP(p);
   const verN = (p: P3, n: P3): P3 => S.verN(p, n);
 
   // lo que tiñe la GPU: dentro/fuera de la zona elegida, de la que está bajo el ratón y del grupo de la búsqueda (con su peso)
@@ -522,6 +536,9 @@ export async function montarCara(
       .add(m1)
       .add(corre);
     m1.add(corre);
+    volar(m1, d1);
+  };
+  const volar = (m1: THREE.Vector3, d1: THREE.Vector3): void => {
     if (op.quieto) {
       orbita.target.copy(m1);
       camara.position.copy(d1);
@@ -776,6 +793,7 @@ export async function montarCara(
     llevarLuz();
     renderer.render(escena, camara);
     moverEtiqueta();
+    op.alCuadro?.();
     if (!listo) {
       listo = true;
       op.alListo();
@@ -1073,6 +1091,31 @@ export async function montarCara(
       return true;
     },
     tercios: () => alturasAhora(),
+    rodear(grados) {
+      const a = (grados * Math.PI) / 180;
+      const [x, y, z] = FRENTE.desde;
+      volar(new T.Vector3(...FRENTE.mira), new T.Vector3(x + z * Math.sin(a), y, z * Math.cos(a)));
+    },
+    acercar(k) {
+      const d = camara.position.clone().sub(orbita.target);
+      d.setLength(Math.min(orbita.maxDistance, Math.max(orbita.minDistance, d.length() * k)));
+      volar(orbita.target.clone(), orbita.target.clone().add(d));
+    },
+    proyectar(pos, nor) {
+      const v = new T.Vector3(...verP(...pos));
+      const delante = new T.Vector3(...verN(pos, nor)).dot(camara.position.clone().sub(v)) > 0;
+      v.project(camara);
+      return { x: ((v.x + 1) / 2) * w, y: ((1 - v.y) / 2) * h, delante };
+    },
+    pegar(p) {
+      const q = (busca ??= new Cercano(posArr, indices)).buscar(...p);
+      const pos = q ? (leerEn(q, indices, posArr) as P3) : p;
+      const m = q ? leerEn(q, indices, norArr) : [0, 0, 1];
+      const l = Math.hypot(...m) || 1;
+      const nor = m.map((x) => x / l) as P3;
+      const z = zonaEn(...pos, ...nor);
+      return { pos, nor, zona: z >= 0 ? ZONAS_IDS[z] : null };
+    },
     liberar() {
       cancelAnimationFrame(raf);
       suelta = true;

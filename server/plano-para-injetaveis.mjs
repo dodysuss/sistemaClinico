@@ -1,56 +1,7 @@
 /**
- * Leva as marcações do planejamento 3D para o mapa de injetáveis. As duas telas usam cabeças diferentes, com os mesmos eixos
- * (+X é o lado esquerdo do paciente, +Y é para cima, +Z é para a frente): o ponto é ajustado pelos marcos do rosto e encaixado na superfície.
+ * Leva as marcações do planejamento 3D para o mapa de injetáveis. As duas telas usam a mesma cabeça:
+ * +X é o lado esquerdo do paciente, +Y é para cima e +Z é para a frente.
  */
-import fs from "node:fs";
-
-const SUPERFICIE = JSON.parse(fs.readFileSync(new URL("./dados/superficie-rosto.json", import.meta.url), "utf8"));
-
-// [cabeça do planejamento, modelo dos injetáveis]; os que têm lado valem espelhados para o outro.
-const MARCOS = [
-  [[0, 1, -0.063], [0, 0.9, -0.045]], // alto da cabeça
-  [[0, 0.772, 0.417], [0, 0.853, 0.063]], // raiz do cabelo
-  [[0, 0.448, 0.477], [0, 0.803, 0.082]], // glabela
-  [[0, 0.351, 0.464], [0, 0.788, 0.083]], // raiz do nariz
-  [[0.223, 0.434, 0.421], [0.035, 0.8, 0.073]], // sobrancelha
-  [[0.179, 0.332, 0.35], [0.0315, 0.7755, 0.064]], // olho
-  [[0.26, 0.347, 0.336], [0.047, 0.778, 0.054]], // canto do olho
-  [[0, 0.177, 0.579], [0, 0.747, 0.108]], // ponta do nariz
-  [[0, 0.091, 0.497], [0, 0.732, 0.086]], // base do nariz
-  [[0, -0.012, 0.483], [0, 0.711, 0.088]], // entre os lábios
-  [[0.118, -0.021, 0.416], [0.031, 0.71, 0.067]], // canto da boca
-  [[0, -0.22, 0.431], [0, 0.68, 0.077]], // queixo
-  [[0, -0.25, 0.356], [0, 0.674, 0.062]], // embaixo do queixo
-  [[0.312, -0.033, 0.05], [0.058, 0.7, 0.008]], // ângulo da mandíbula
-  [[0.265, 0.16, 0.351], [0.05, 0.75, 0.06]], // maçã do rosto
-  [[0.379, 0.332, 0.093], [0.075, 0.785, 0.025]], // têmpora baixa
-  [[0.393, 0.182, -0.085], [0.074, 0.76, -0.008]], // na frente da orelha
-  [[0.442, 0.286, -0.278], [0.088, 0.78, -0.036]], // orelha
-  [[0, -0.247, 0.143], [0, 0.672, 0.03]], // onde começa o pescoço
-  [[0, -0.75, 0.05], [0, 0.59, 0.02]], // base do pescoço
-].flatMap(([a, b]) => (a[0] ? [[a, b], [[-a[0], a[1], a[2]], [-b[0], b[1], b[2]]]] : [[a, b]]));
-
-// Escala geral; o que sobra em cada marco corrige os pontos em volta dele.
-const geral = ([x, y, z]) => [x * 0.187, 0.7145 + y * 0.18, 0.0 + z * 0.18];
-const SOBRAS = MARCOS.map(([a, b]) => [a, geral(a).map((n, i) => b[i] - n)]);
-
-export function paraModelo(p) {
-  let soma = 0;
-  const d = [0, 0, 0];
-  for (const [a, sobra] of SOBRAS) {
-    const w = 1 / ((a[0] - p[0]) ** 2 + (a[1] - p[1]) ** 2 + (a[2] - p[2]) ** 2 + 1e-4) ** 1.5;
-    soma += w;
-    for (let i = 0; i < 3; i++) d[i] += w * sobra[i];
-  }
-  const q = geral(p).map((n, i) => n + d[i] / soma);
-  let melhor = 0;
-  let menor = Infinity;
-  for (let i = 0; i < SUPERFICIE.length; i += 3) {
-    const dist = (SUPERFICIE[i] - q[0]) ** 2 + (SUPERFICIE[i + 1] - q[1]) ** 2 + (SUPERFICIE[i + 2] - q[2]) ** 2;
-    if (dist < menor) [menor, melhor] = [dist, i];
-  }
-  return SUPERFICIE.slice(melhor, melhor + 3);
-}
 
 /** Nome e centro de cada região do planejamento (centros em planejamento/src/app/figuras/estetica/zonas-malla.ts, do lado +X). */
 export const ZONAS = {
@@ -118,7 +69,7 @@ export function pontosDoPlano(plano) {
     }
     const [previsto, tipo, unidade] = pr;
     const por = (p, dose, nota) => {
-      const [x, y, z] = paraModelo(p);
+      const [x, y, z] = p;
       pontos.push({ x, y, z, region: String(m.zona || "rosto").replace(/-/g, "_"), label: `${zona?.[0] || "Rosto"}${lado(p[0])}`, tipo, produto: "", previsto, dose: dose > 0 ? mil(dose) : null, unidade, plano: "", lote: "", validade: "", nota });
     };
     if (m.tipo === "zona") {

@@ -107,6 +107,7 @@ export function createApp({
   app.use("/api/admin/anexos", express.json({ limit: "12mb" }));
   app.use("/api/admin/assinaturas", express.json({ limit: "12mb" }));
   app.use("/api/admin/fotos", express.json({ limit: "12mb" }));
+  app.use("/api/admin/injetaveis", express.json({ limit: "6mb" }));
   app.use("/api/admin/midia", express.json({ limit: "8mb" }));
   app.use("/api/admin/clientes/importar", express.json({ limit: "12mb" }));
 
@@ -150,7 +151,7 @@ export function createApp({
   app.use("/api/admin/clientes", createClientesRouter(db));
   app.use("/api/admin/estoque", createEstoqueRouter(db));
   app.use("/api/admin/recursos", createRecursosRouter(db));
-  app.use("/api/admin/injetaveis", createInjetaveisRouter(db));
+  app.use("/api/admin/injetaveis", createInjetaveisRouter(db, { wa }));
   app.use("/api/admin/planejamento3d", planejamento3d.router);
   app.use("/api/admin/configuracoes", createConfiguracoesRouter(db));
   app.use("/api/admin/automacoes", automacoes.router);

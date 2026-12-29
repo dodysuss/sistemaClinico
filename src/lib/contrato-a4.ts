@@ -3,7 +3,7 @@
  * tema Jurídico Clássico (papel marfim, serifada), com faixa de título, quadro das partes,
  * cláusulas numeradas e assinatura dupla. Aqui com as cláusulas de clínica.
  */
-import type { ContractDetail } from "./api";
+import type { Clausula, ContractDetail } from "./api";
 import { escapeHtml, openHtmlPrintWindow } from "./a4-print";
 
 type ClinicInfo = { name: string; address?: string; city?: string; state?: string; phone?: string; email?: string } | null;
@@ -42,18 +42,24 @@ function itemsTable(c: ContractDetail): string {
         <td>${e(i.name)}</td>
         ${isPatient ? `<td class="r">${i.qty}</td>` : ""}
         <td class="r">${money(i.unitCents)}</td>
-        ${isPatient ? `<td class="r">${money(i.unitCents * i.qty)}</td>` : ""}
+        ${isPatient ? `<td class="r">${money(i.totalCents ?? i.unitCents * i.qty)}</td>` : ""}
       </tr>`,
     )
     .join("");
   return `<table class="items">
-    <thead><tr><th>Serviço</th>${isPatient ? '<th class="r">Sessões</th>' : ""}<th class="r">${isPatient ? "Valor unitário" : "Valor por atendimento"}</th>${isPatient ? '<th class="r">Subtotal</th>' : ""}</tr></thead>
+    <thead><tr><th>Serviço</th>${isPatient ? `<th class="r">${c.origem === "venda" ? "Qtd." : "Sessões"}</th>` : ""}<th class="r">${isPatient ? "Valor unitário" : "Valor por atendimento"}</th>${isPatient ? '<th class="r">Subtotal</th>' : ""}</tr></thead>
     <tbody>${rows || `<tr><td colspan="4" class="mini">Sem itens.</td></tr>`}</tbody>
   </table>`;
 }
 
 function scheduleTable(c: ContractDetail): string {
   if (!c.schedule?.length) return "";
+  // Contrato de uma venda: cada linha diz como foi pago ou quando vence.
+  if (c.origem)
+    return `<table class="items">
+    <thead><tr><th>Pagamento</th><th class="r">Data</th><th class="r">Valor</th></tr></thead>
+    <tbody>${c.schedule.map((t) => `<tr><td>${e(t.status === "paid" ? `Pago: ${t.description}` : t.description)}</td><td class="r">${dateBr(t.dueDate)}</td><td class="r">${money(t.amountCents)}</td></tr>`).join("")}</tbody>
+  </table>`;
   return `<table class="items">
     <thead><tr><th>Parcela</th><th class="r">Vencimento</th><th class="r">Valor</th></tr></thead>
     <tbody>${c.schedule
@@ -62,48 +68,43 @@ function scheduleTable(c: ContractDetail): string {
   </table>`;
 }
 
-function patientClauses(c: ContractDetail, clinic: string): string {
+/** Troca o que está entre {{ }} pelos dados do contrato. Os quadros continuam marcados: viram tabela só no papel. */
+export function preencher(texto: string, c: ContractDetail, clinic: string): string {
   const n = c.installments;
   const parcela = n > 1 ? `em ${n} parcelas mensais, a primeira com vencimento em ${dateBr(c.firstDueDate)}` : `em parcela única com vencimento em ${dateBr(c.firstDueDate)}`;
-  const sessoes = c.items.reduce((s, i) => s + i.qty, 0);
-  return `
-    <h3>Cláusula 1ª — Do Objeto</h3>
-    <p>O presente instrumento tem por objeto a prestação, pela CONTRATADA ao CONTRATANTE, dos serviços de saúde abaixo descritos, referentes a <strong>${e(c.title)}</strong>${sessoes ? `, totalizando <strong>${sessoes} sessão(ões)</strong>` : ""}:</p>
-    ${itemsTable(c)}
-    <h3>Cláusula 2ª — Do Valor e da Forma de Pagamento</h3>
-    <p>Pelos serviços contratados, o CONTRATANTE pagará à CONTRATADA o valor total de <strong>${money(c.totalCents)}</strong>, por ${e(METHOD_LABEL[c.method] || c.method)}, ${parcela}.</p>
-    ${scheduleTable(c)}
-    <p>O atraso no pagamento de qualquer parcela autoriza a CONTRATADA a suspender o agendamento de novas sessões até a regularização.</p>
-    <h3>Cláusula 3ª — Do Agendamento, Faltas e Remarcações</h3>
-    <p>As sessões serão agendadas conforme a disponibilidade da agenda da CONTRATADA. Remarcações devem ser solicitadas com antecedência mínima de 12 (doze) horas. A falta sem aviso prévio será considerada sessão realizada, para fins de contagem do pacote.</p>
-    <h3>Cláusula 4ª — Da Vigência</h3>
-    <p>Este contrato vigora de <strong>${dateBr(c.startsOn)}</strong> ${c.endsOn ? `até <strong>${dateBr(c.endsOn)}</strong>` : "até a realização de todas as sessões contratadas"}. Sessões não realizadas dentro da vigência por motivo do CONTRATANTE não geram direito a reembolso, salvo acordo por escrito entre as partes.</p>
-    <h3>Cláusula 5ª — Da Responsabilidade Técnica</h3>
-    <p>A CONTRATADA compromete-se a prestar os serviços com zelo e técnica, por profissionais habilitados nos respectivos conselhos. O CONTRATANTE declara ter recebido as orientações sobre o tratamento e compromete-se a informar alterações no seu estado de saúde, alergias e medicamentos em uso.</p>
-    <h3>Cláusula 6ª — Da Confidencialidade e Proteção de Dados</h3>
-    <p>Os dados pessoais e de saúde do CONTRATANTE serão tratados exclusivamente para a prestação dos serviços, guarda do prontuário e obrigações legais, com sigilo profissional e em observância à Lei Geral de Proteção de Dados (Lei nº 13.709/2018).</p>
-    <h3>Cláusula 7ª — Da Rescisão e do Foro</h3>
-    <p>Qualquer das partes pode rescindir este contrato mediante aviso por escrito. Em caso de rescisão pelo CONTRATANTE, serão devidas as sessões já realizadas, calculadas pelo valor unitário. Fica eleito o foro da comarca da sede da ${e(clinic)} para dirimir eventuais controvérsias.</p>`;
+  const sessoes = c.kind === "convenio" || c.origem === "venda" ? 0 : c.items.reduce((s, i) => s + i.qty, 0);
+  const valores: Record<string, string> = {
+    contrato: c.title,
+    paciente: c.patient?.name || c.patientName || c.clientName,
+    clinica: clinic,
+    total: money(c.totalCents),
+    sessoes: sessoes ? `, totalizando ${sessoes} sessão(ões)` : "",
+    pagamento: c.origem ? (c.schedule?.length ? ", conforme o quadro abaixo" : "") : `, por ${METHOD_LABEL[c.method] || c.method}, ${parcela}`,
+    vigencia: `de ${dateBr(c.startsOn)} ${c.endsOn ? `até ${dateBr(c.endsOn)}` : c.kind === "convenio" ? "por prazo indeterminado" : "até a realização de todas as sessões contratadas"}`,
+    teto: c.monthlyCapCents ? `, limitado ao teto mensal de ${money(c.monthlyCapCents)}` : "",
+    tipo: (CLIENT_LABEL[c.clientType] || "Contratante").toLowerCase(),
+    dia: String(c.billingDay),
+  };
+  return texto.replace(/\{\{\s*(\w+)\s*\}\}/g, (m, k: string) => valores[k.toLowerCase()] ?? m);
 }
 
-function convenioClauses(c: ContractDetail, clinic: string): string {
-  const tipo = CLIENT_LABEL[c.clientType] || "Contratante";
-  return `
-    <h3>Cláusula 1ª — Do Objeto</h3>
-    <p>O presente instrumento tem por objeto a prestação, pela CONTRATADA, de serviços de saúde aos beneficiários indicados pelo CONTRATANTE (${e(tipo.toLowerCase())}), referentes a <strong>${e(c.title)}</strong>, conforme a tabela de preços abaixo:</p>
-    ${itemsTable(c)}
-    <h3>Cláusula 2ª — Do Encaminhamento e do Atendimento</h3>
-    <p>Os beneficiários serão atendidos mediante agendamento, conforme a disponibilidade da agenda da CONTRATADA. Cada atendimento será registrado em nome do CONTRATANTE e comporá a produção do mês.</p>
-    <h3>Cláusula 3ª — Do Faturamento e do Pagamento</h3>
-    <p>A CONTRATADA apresentará, ao fim de cada mês, a relação dos atendimentos realizados e o valor correspondente pela tabela acima${c.monthlyCapCents ? `, limitado ao teto mensal de <strong>${money(c.monthlyCapCents)}</strong>` : ""}. O CONTRATANTE efetuará o pagamento até o dia <strong>${c.billingDay}</strong> do mês seguinte, por transferência bancária ou Pix.</p>
-    <h3>Cláusula 4ª — Da Vigência e do Reajuste</h3>
-    <p>Este contrato vigora de <strong>${dateBr(c.startsOn)}</strong> ${c.endsOn ? `até <strong>${dateBr(c.endsOn)}</strong>` : "por prazo indeterminado"}, podendo ser prorrogado por termo aditivo. Os valores da tabela poderão ser reajustados anualmente, mediante comum acordo.</p>
-    <h3>Cláusula 5ª — Da Responsabilidade Técnica</h3>
-    <p>A CONTRATADA responde pela qualidade técnica dos serviços, prestados por profissionais habilitados, e manterá o prontuário de cada beneficiário pelo prazo legal.</p>
-    <h3>Cláusula 6ª — Da Confidencialidade e Proteção de Dados</h3>
-    <p>As partes tratarão os dados pessoais e de saúde dos beneficiários apenas para a execução deste contrato, com sigilo profissional e em observância à Lei Geral de Proteção de Dados (Lei nº 13.709/2018). Relatórios de faturamento conterão apenas os dados necessários à conferência.</p>
-    <h3>Cláusula 7ª — Da Rescisão e do Foro</h3>
-    <p>Qualquer das partes pode rescindir este contrato mediante aviso prévio escrito de 30 (trinta) dias, sendo devidos os atendimentos já realizados. Fica eleito o foro da comarca da sede da ${e(clinic)} para dirimir eventuais controvérsias.</p>`;
+/** As cláusulas com as condições extras (o campo de observações do contrato) no fim, prontas para ler ou editar. */
+export function clausulasProntas(c: ContractDetail, clinic: string): Clausula[] {
+  const l = c.clausulas.map((x) => ({ titulo: preencher(x.titulo, c, clinic), texto: preencher(x.texto, c, clinic) }));
+  return c.terms.trim() ? [...l, { titulo: "Disposições Adicionais", texto: c.terms.trim() }] : l;
+}
+
+function clausulasHtml(c: ContractDetail, clinic: string): string {
+  const paragrafo = (t: string) => (t.trim() ? `<p>${t.trim().split("\n").map(e).join("<br/>")}</p>` : "");
+  return clausulasProntas(c, clinic)
+    .map((x, n) => {
+      const corpo = x.texto
+        .split(/(\{\{\s*(?:servicos|pagamentos)\s*\}\})/i)
+        .map((t) => (/^\{\{\s*servicos/i.test(t) ? itemsTable(c) : /^\{\{\s*pagamentos/i.test(t) ? scheduleTable(c) : t.split(/\n\s*\n/).map(paragrafo).join("")))
+        .join("");
+      return `<h3>Cláusula ${n + 1}ª — ${e(x.titulo)}</h3>${corpo}`;
+    })
+    .join("");
 }
 
 export function buildContractHtml(c: ContractDetail, clinic: ClinicInfo): string {
@@ -117,14 +118,6 @@ export function buildContractHtml(c: ContractDetail, clinic: ClinicInfo): string
   const contratanteTxt = isPatient
     ? `<strong>CONTRATANTE:</strong> ${e(contratante)}${c.patient?.cpf ? `, inscrito(a) no CPF sob o nº ${e(c.patient.cpf)}` : ""}${c.patient?.phone ? `, telefone ${e(c.patient.phone)}` : ""}${c.patient?.email ? `, e-mail ${e(c.patient.email)}` : ""}.`
     : `<strong>CONTRATANTE:</strong> ${e(contratante)} (${e(CLIENT_LABEL[c.clientType] || "")})${c.clientDoc ? `, inscrito(a) no CNPJ/CPF sob o nº ${e(c.clientDoc)}` : ""}${c.clientContact ? `, neste ato representado(a) por ${e(c.clientContact)}` : ""}${c.clientEmail ? `, e-mail ${e(c.clientEmail)}` : ""}${c.clientPhone ? `, telefone ${e(c.clientPhone)}` : ""}.`;
-
-  const extra = c.terms.trim()
-    ? `<h3>Cláusula 8ª — Disposições Adicionais</h3>${c.terms
-        .trim()
-        .split(/\n\s*\n/)
-        .map((b) => `<p>${b.split("\n").map(e).join("<br/>")}</p>`)
-        .join("")}`
-    : "";
 
   return `<!doctype html>
 <html lang="pt-BR">
@@ -191,8 +184,7 @@ export function buildContractHtml(c: ContractDetail, clinic: ClinicInfo): string
       <p>${contratanteTxt}</p>
     </div>
     <p>As partes acima qualificadas têm, entre si, justo e contratado o presente instrumento, que se regerá pelas cláusulas a seguir.</p>
-    ${isPatient ? patientClauses(c, clinicName) : convenioClauses(c, clinicName)}
-    ${extra}
+    ${clausulasHtml(c, clinicName)}
     <p class="place">${e(clinic?.city || "")}${clinic?.city ? ", " : ""}____ de ________________ de ______.</p>
     <div class="sign">
       <div><strong>${e(clinicName)}</strong><span>CONTRATADA</span></div>
@@ -206,4 +198,19 @@ export function buildContractHtml(c: ContractDetail, clinic: ClinicInfo): string
 
 export function openContract(c: ContractDetail, clinic: ClinicInfo): boolean {
   return openHtmlPrintWindow(buildContractHtml(c, clinic));
+}
+
+/** O mesmo contrato em texto corrido, para o paciente ler e assinar pelo celular. */
+export function textoDoContrato(c: ContractDetail, clinic: ClinicInfo): string {
+  const doc = new DOMParser().parseFromString(buildContractHtml(c, clinic), "text/html");
+  // A assinatura e a data do papel dão lugar à assinatura pelo celular.
+  doc.querySelectorAll(".head, .foot, .sign, .place, .a4-meta-grid").forEach((el) => el.remove());
+  const limpo = (el: Element) => (el.textContent || "").replace(/\s+/g, " ").trim();
+  const blocos: string[] = [];
+  doc.querySelectorAll(".a4-banner-title, h3, p, table").forEach((el) => {
+    if (el.tagName !== "TABLE") return void blocos.push(el.tagName === "H3" ? limpo(el).toUpperCase() : limpo(el));
+    const titulos = [...el.querySelectorAll("th")].map(limpo);
+    blocos.push([...el.querySelectorAll("tbody tr")].map((tr) => `- ${[...tr.children].map((td, n) => (n && titulos[n] ? `${titulos[n]}: ${limpo(td)}` : limpo(td))).join(" · ")}`).join("\n"));
+  });
+  return blocos.filter(Boolean).join("\n\n");
 }

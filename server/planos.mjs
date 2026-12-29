@@ -8,7 +8,8 @@
 import crypto from "node:crypto";
 import express from "express";
 import { createActiveClinicMiddleware, createRequireAuth, hasAccess } from "./auth.mjs";
-import { makeId, safeJsonParse } from "./db.mjs";
+import { cancelarContratoDaVenda, contratoDaVenda } from "./contrato-venda.mjs";
+import { ensureColumn, makeId, safeJsonParse } from "./db.mjs";
 import { generatePixQr, makePixTxid } from "./pix.mjs";
 import { agoraIso, atendimentoDe, autorDe, centavos, comErro, ehData, falha, limpo, pacienteDe, transacao } from "./rotas-util.mjs";
 import { addDaysToDateStr, getSaoPauloTodayDateStr } from "./routes-public.mjs";
@@ -106,6 +107,15 @@ export function ensurePlanosSchema(db) {
   if (!db.prepare("PRAGMA table_info(transactions)").all().some((x) => x.name === "patient_plan_id")) {
     db.exec("ALTER TABLE transactions ADD COLUMN patient_plan_id TEXT DEFAULT NULL");
   }
+  // Plano e pacote têm cadastros separados. O que já existia com "pacote" no nome vai para Pacotes.
+  for (const tabela of ["treatment_plans", "patient_plans"]) {
+    if (db.prepare(`PRAGMA table_info(${tabela})`).all().some((c) => c.name === "kind")) continue;
+    db.exec(`ALTER TABLE ${tabela} ADD COLUMN kind TEXT NOT NULL DEFAULT 'plano'`);
+    db.exec(`UPDATE ${tabela} SET kind = 'pacote' WHERE lower(name) LIKE '%pacote%'`);
+  }
+  // Plano vendido dentro de um orçamento: o dinheiro é o da venda do caixa.
+  ensureColumn(db, "patient_plans", "sale_id", "TEXT DEFAULT NULL");
+  ensureColumn(db, "patient_plans", "sale_item_id", "TEXT DEFAULT NULL");
 }
 
 // ---------------------------------------------------------------- sessões do plano
@@ -126,6 +136,32 @@ export function resumoPlano(db, v) {
   const hoje = getSaoPauloTodayDateStr();
   const status = v.cancelled_at ? "cancelado" : items.every((i) => i.restantes === 0) ? "concluido" : v.expires_on && v.expires_on < hoje ? "vencido" : "ativo";
   return { usos, items, status };
+}
+
+/** Quanto já entrou de um plano que foi pago em uma venda do caixa, na proporção do que a venda recebeu. */
+export function pagoPelaVenda(db, v) {
+  const s = db.prepare("SELECT s.total_cents AS total, COALESCE((SELECT SUM(t.amount_cents) FROM transactions t WHERE t.sale_id = s.id AND t.type = 'income' AND t.status = 'pending'), 0) AS falta FROM sales s WHERE s.id = ?").get(v.sale_id);
+  return s?.total ? Math.round((v.final_cents * (s.total - s.falta)) / s.total) : 0;
+}
+
+/** Entrega as sessões de um plano vendido em um orçamento. Chamar dentro da transação da venda. */
+export function criarPlanoDaVenda(db, req, { planId, patientId, qty, priceCents, finalCents, professionalId, saleId, saleItemId }) {
+  const plano = db.prepare("SELECT * FROM treatment_plans WHERE id = ? AND clinic_id = ?").get(String(planId), req.clinic.id);
+  if (!plano) return;
+  const hoje = getSaoPauloTodayDateStr();
+  const itens = safeJsonParse(plano.items_json, []).map((i) => ({ ...i, sessions: i.sessions * qty }));
+  db.prepare(`
+    INSERT INTO patient_plans (id, clinic_id, patient_id, plan_id, name, items_json, price_cents, discount_cents, final_cents, professional_id, starts_on, expires_on, sold_by, created_at, kind, sale_id, sale_item_id)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(makeId("ppl"), req.clinic.id, patientId, plano.id, plano.name, JSON.stringify(itens), priceCents, Math.max(0, priceCents - finalCents), finalCents, professionalId || null, hoje, plano.validity_days > 0 ? addDaysToDateStr(hoje, plano.validity_days) : null, autorDe(req), agoraIso(), plano.kind, saleId, saleItemId);
+}
+
+/** A venda vai ser desfeita: os planos dela caem juntos, se nenhuma sessão foi usada. */
+export function cancelarPlanosDaVenda(db, saleId) {
+  for (const v of db.prepare("SELECT * FROM patient_plans WHERE sale_id = ? AND cancelled_at IS NULL").all(saleId)) {
+    if (resumoPlano(db, v).usos.some((u) => u.vale)) throw falha(409, `O paciente já usou sessões de "${v.name}". Devolva as sessões na ficha, aba Planos, antes de desfazer a venda.`, "PLAN_IN_USE");
+    db.prepare("UPDATE patient_plans SET cancelled_at = ?, cancel_reason = 'Venda desfeita' WHERE id = ?").run(agoraIso(), v.id);
+  }
 }
 
 /** Pacientes com plano valendo e sessão por fazer. */
@@ -249,6 +285,7 @@ export function createPlanosRouter(db) {
   // ------------------------------------------------------------------ catálogo
   const formatarPlano = (p) => ({
     id: p.id,
+    kind: p.kind,
     name: p.name,
     description: p.description,
     items: safeJsonParse(p.items_json, []),
@@ -276,6 +313,7 @@ export function createPlanosRouter(db) {
     const price = centavos(b.priceCents);
     if (!price) throw falha(400, "Informe o valor do plano.", "INVALID_PRICE");
     return {
+      kind: b.kind === undefined ? null : b.kind === "pacote" ? "pacote" : "plano",
       name,
       description: limpo(b.description, 1000),
       items,
@@ -296,8 +334,8 @@ export function createPlanosRouter(db) {
     const p = lerPlano(req);
     const id = makeId("pln");
     const agora = agoraIso();
-    db.prepare("INSERT INTO treatment_plans (id, clinic_id, name, description, items_json, price_cents, validity_days, max_installments, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-      .run(id, req.clinic.id, p.name, p.description, JSON.stringify(p.items), p.price, p.validity, p.parcelas, agora, agora);
+    db.prepare("INSERT INTO treatment_plans (id, clinic_id, name, description, items_json, price_cents, validity_days, max_installments, created_at, updated_at, kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(id, req.clinic.id, p.name, p.description, JSON.stringify(p.items), p.price, p.validity, p.parcelas, agora, agora, p.kind || "plano");
     audit(db, req, "plan.created", { meta: { planoId: id } });
     res.status(201).json({ plano: formatarPlano(db.prepare("SELECT * FROM treatment_plans WHERE id = ?").get(id)) });
   }));
@@ -308,8 +346,8 @@ export function createPlanosRouter(db) {
     const atual = db.prepare("SELECT id FROM treatment_plans WHERE id = ? AND clinic_id = ?").get(req.params.id, req.clinic.id);
     if (!atual) throw falha(404, "Plano não encontrado.", "NOT_FOUND");
     const p = lerPlano(req);
-    db.prepare("UPDATE treatment_plans SET name = ?, description = ?, items_json = ?, price_cents = ?, validity_days = ?, max_installments = ?, active = ?, updated_at = ? WHERE id = ?")
-      .run(p.name, p.description, JSON.stringify(p.items), p.price, p.validity, p.parcelas, req.body?.active === false ? 0 : 1, agoraIso(), atual.id);
+    db.prepare("UPDATE treatment_plans SET name = ?, description = ?, items_json = ?, price_cents = ?, validity_days = ?, max_installments = ?, active = ?, kind = COALESCE(?, kind), updated_at = ? WHERE id = ?")
+      .run(p.name, p.description, JSON.stringify(p.items), p.price, p.validity, p.parcelas, req.body?.active === false ? 0 : 1, p.kind, agoraIso(), atual.id);
     audit(db, req, "plan.updated", { meta: { planoId: atual.id } });
     res.json({ plano: formatarPlano(db.prepare("SELECT * FROM treatment_plans WHERE id = ?").get(atual.id)) });
   }));
@@ -331,6 +369,8 @@ export function createPlanosRouter(db) {
       patientId: v.patient_id,
       patientName: v.patient_name || "",
       planId: v.plan_id,
+      kind: v.kind,
+      naVenda: Boolean(v.sale_id),
       name: v.name,
       items,
       status,
@@ -343,7 +383,7 @@ export function createPlanosRouter(db) {
       priceCents: dinheiro ? v.price_cents : null,
       discountCents: dinheiro ? v.discount_cents : null,
       finalCents: dinheiro ? v.final_cents : null,
-      paidCents: dinheiro ? parcelas.filter((t) => t.status === "paid").reduce((s, t) => s + t.amount_cents, 0) : null,
+      paidCents: dinheiro ? v.sale_id ? pagoPelaVenda(db, v) : parcelas.filter((t) => t.status === "paid").reduce((s, t) => s + t.amount_cents, 0) : null,
       installments: parcelas.map((t) => ({ id: t.id, description: t.description, amountCents: t.amount_cents, method: t.method, status: t.status, dueDate: t.due_date, paidAt: t.paid_at })),
       sessions: usos.map((u) => ({ id: u.id, itemId: u.item_id, appointmentId: u.appointment_id, usedOn: u.used_on, usedBy: u.used_by, note: u.note, valid: Boolean(u.vale) })),
     };
@@ -385,9 +425,9 @@ export function createPlanosRouter(db) {
       const final = comDesconto - (vch?.amountCents || 0);
       if (final > 0 && final < parcelas) throw falha(400, "Valor pequeno demais para parcelar.", "INVALID_INSTALLMENTS");
       db.prepare(`
-        INSERT INTO patient_plans (id, clinic_id, patient_id, plan_id, name, items_json, price_cents, discount_cents, final_cents, professional_id, starts_on, expires_on, sold_by, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(id, req.clinic.id, p.id, plano.id, plano.name, plano.items_json, plano.price_cents, plano.price_cents - final, final, prof?.id || null, hoje, plano.validity_days > 0 ? addDaysToDateStr(hoje, plano.validity_days) : null, autorDe(req), agora);
+        INSERT INTO patient_plans (id, clinic_id, patient_id, plan_id, name, items_json, price_cents, discount_cents, final_cents, professional_id, starts_on, expires_on, sold_by, created_at, kind)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(id, req.clinic.id, p.id, plano.id, plano.name, plano.items_json, plano.price_cents, plano.price_cents - final, final, prof?.id || null, hoje, plano.validity_days > 0 ? addDaysToDateStr(hoje, plano.validity_days) : null, autorDe(req), agora, plano.kind);
       if (vch) {
         db.prepare("INSERT INTO voucher_uses (id, clinic_id, voucher_id, patient_id, patient_plan_id, amount_cents, used_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
           .run(makeId("vcu"), req.clinic.id, vch.voucher.id, p.id, id, vch.amountCents, autorDe(req), agora);
@@ -401,6 +441,7 @@ export function createPlanosRouter(db) {
           VALUES (?, ?, ?, ?, ?, 'income', 'plano', ?, ?, ?, ?, ?, ?, ?)
         `).run(makeId("tx"), req.clinic.id, p.id, prof?.id || null, id, `${plano.name}${parcelas > 1 ? ` · parcela ${i + 1}/${parcelas}` : ""} (${p.name})`, cents, metodo, pago ? "paid" : "pending", pago ? hoje : somarMeses(primeira, i), pago ? agora : null, agora);
       }
+      contratoDaVenda(db, req, { patientPlanId: id });
       return id;
     });
     audit(db, req, "plan.sold", { meta: { vendaId: venda, patientId: p.id, planoId: plano.id, descontoCents: desconto } });
@@ -467,6 +508,7 @@ export function createPlanosRouter(db) {
       const usou = resumoPlano(db, v).usos.some((u) => u.vale);
       db.prepare("UPDATE patient_plans SET cancelled_at = ?, cancel_reason = ? WHERE id = ?").run(agora, motivo, v.id);
       db.prepare("UPDATE transactions SET status = 'cancelled' WHERE clinic_id = ? AND patient_plan_id = ? AND status = 'pending'").run(req.clinic.id, v.id);
+      cancelarContratoDaVenda(db, req.clinic.id, { patientPlanId: v.id });
       // Nada foi usado: o voucher volta a valer.
       if (!usou) db.prepare("UPDATE voucher_uses SET undone_at = ?, undone_by = ? WHERE patient_plan_id = ? AND undone_at IS NULL").run(agora, autorDe(req), v.id);
     });

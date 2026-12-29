@@ -73,6 +73,8 @@ Quer só dar uma olhada antes? Rode `npm run demo` no lugar de `npm start`, abra
 
 ## Atualizações
 
+- **29/12/2026 · Contratos, planos e pacotes.** Vender um plano, pacote, serviço ou orçamento **cria o contrato na ficha do paciente**, com os pagamentos da própria venda; dá para imprimir ou mandar assinar pelo WhatsApp. O texto do contrato é **editado cláusula por cláusula**, e a clínica pode ter o próprio texto padrão. **Planos e Pacotes têm cadastros separados**, o pacote é montado marcando os serviços cadastrados, e o orçamento puxa serviços, planos e pacotes com o preço.
+- **29/12/2026 · Mapa de injetáveis.** O mapa facial usa a **mesma cabeça do Planejamento 3D** (ou o rosto do paciente) e pode ser enviado em **PDF pelo WhatsApp**, com as fotos dos pontos.
 - **29/12/2026 · Materiais e custo no cadastro do serviço.** Escolha o material do estoque ou cadastre na hora, com quantidade e **preço de custo** por unidade (já vem o da última compra). O sistema soma os materiais aos outros custos e mostra quanto sobra. Injetável entra no custo, e a baixa continua pelo mapa do paciente.
 - **29/12/2026 · Todos os serviços no planejamento 3D.** Cada serviço ativo da clínica aparece como opção de marcação, com busca. O campo **No planejamento 3D**, no cadastro do serviço, diz se ele é injetável e em qual unidade; vazio, o sistema descobre pelo nome. **Lote e validade** passaram a ser opcionais também nos injetáveis; sem validade, não há aviso de vencimento.
 - **29/12/2026 · Do planejamento 3D para Injetáveis.** O botão **Registrar aplicação** leva os pontos e as quantidades para o mapa de injetáveis. Lá, produto e lote são escolhidos uma vez para cada item, e registrar como aplicado dá baixa no estoque.

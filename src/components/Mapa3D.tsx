@@ -31,6 +31,7 @@ interface Peca {
   radius: number;
 }
 
+export type ImagemMapa = { titulo: string; jpeg: Blob };
 export type NovoPonto = Pick<PontoInjetavel, "x" | "y" | "z" | "region" | "label">;
 
 const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9_]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 80);
@@ -48,6 +49,7 @@ export default function Mapa3D({
   selecionado = null,
   foco = null,
   readOnly = false,
+  captura,
   onAdd,
   onSelect,
   onFail,
@@ -58,6 +60,8 @@ export default function Mapa3D({
   /** Região para onde a câmera vai (o número muda a cada pedido, para poder repetir). */
   foco?: { regiao: string; n: number } | null;
   readOnly?: boolean;
+  /** Enquanto o 3D está aberto, tira as fotos com os pontos numerados. */
+  captura?: React.MutableRefObject<(() => Promise<ImagemMapa[]>) | null>;
   onAdd?: (p: NovoPonto) => void;
   onSelect?: (i: number) => void;
   onFail?: () => void;
@@ -198,6 +202,7 @@ export default function Mapa3D({
         camera.position.copy(casa.pos);
         controls.target.copy(casa.target);
         controls.update();
+        if (captura) captura.current = () => fotografar(casa);
         cena.current = { pecas, camera, controls, groups, casa, frente, tween, kick };
         kick();
         setReady(true);
@@ -209,6 +214,59 @@ export default function Mapa3D({
         if (!disposed) onFail?.();
       },
     );
+
+    /** Fotos quadradas, com os números desenhados por cima; depois a tela volta como estava. */
+    const fotografar = async (casa: { pos: THREE.Vector3; target: THREE.Vector3 }): Promise<ImagemMapa[]> => {
+      const L = 900;
+      const antes = camera.position.clone();
+      renderer.setPixelRatio(1);
+      renderer.setSize(L, L, false);
+      camera.aspect = 1;
+      camera.updateProjectionMatrix();
+      const vistas: Array<[string, number]> = area === "facial" ? [["Frente", 0], ["Lado direito", -65], ["Lado esquerdo", 65]] : [["Frente", 0], ["Costas", 180]];
+      const telas = vistas.map(([titulo, graus]) => {
+        const olho = casa.pos.clone().sub(casa.target).applyAxisAngle(new THREE.Vector3(0, 1, 0), THREE.MathUtils.degToRad(graus));
+        camera.position.copy(casa.target).add(olho);
+        camera.lookAt(casa.target);
+        camera.updateMatrixWorld();
+        renderer.render(scene, camera);
+        const tela = document.createElement("canvas");
+        tela.width = tela.height = L;
+        const g = tela.getContext("2d")!;
+        g.fillStyle = "#f4f2ee";
+        g.fillRect(0, 0, L, L);
+        g.drawImage(renderer.domElement, 0, 0, L, L);
+        g.font = "700 20px sans-serif";
+        g.textAlign = "center";
+        g.textBaseline = "middle";
+        vivo.current.pontos.forEach((p, i) => {
+          if (!p.x && !p.y && !p.z) return;
+          const q = new THREE.Vector3(p.x, p.y, p.z);
+          if (q.clone().sub(new THREE.Vector3(0, p.y, 0)).dot(camera.position.clone().sub(q)) < 0) return;
+          q.project(camera);
+          const [x, y] = [((q.x + 1) / 2) * L, ((1 - q.y) / 2) * L];
+          g.beginPath();
+          g.arc(x, y, 17, 0, Math.PI * 2);
+          g.fillStyle = pontoTipo(p.tipo).cor;
+          g.fill();
+          g.lineWidth = 2;
+          g.strokeStyle = "#ffffff";
+          g.stroke();
+          g.fillStyle = "#ffffff";
+          g.fillText(String(i + 1), x, y + 1);
+        });
+        return { titulo, tela };
+      });
+      camera.position.copy(antes);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      size();
+      controls.update();
+      return Promise.all(telas.map(async ({ titulo, tela }) => {
+        const jpeg = await new Promise<Blob | null>((ok) => tela.toBlob(ok, "image/jpeg", 0.9));
+        if (!jpeg) throw new Error("Não foi possível fazer a foto do mapa.");
+        return { titulo, jpeg };
+      }));
+    };
 
     // ---------- Clique (sem arrastar) marca o ponto exato ----------
     const ray = new THREE.Raycaster();
@@ -337,6 +395,7 @@ export default function Mapa3D({
       renderer.dispose();
       el.remove();
       cena.current = null;
+      if (captura) captura.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [area]);

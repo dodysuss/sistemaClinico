@@ -43,11 +43,12 @@ import { ExamesPanel } from "./ExamesPanel";
 import { AnexosPanel } from "./AnexosPanel";
 import { FolhaDeRosto } from "./FolhaDeRosto";
 import { AssinaturasPanel } from "./AssinaturasPanel";
-import { paraCentavos } from "../lib/estetica";
+import { ContratosPaciente } from "./ContratosPaciente";
+import { deCentavos, paraCentavos } from "../lib/estetica";
 import { ConsentimentosPanel } from "./ConsentimentosPanel";
 import { DocumentoClinico, type DocPrescriptionItem } from "./DocumentoClinico";
 import { ClinicalProvenancePanel } from "./ClinicalProvenancePanel";
-import type { ContractPayer, StructuredAllergy, StructuredMedication } from "../lib/api";
+import type { ContractPayer, Plano, StructuredAllergy, StructuredMedication } from "../lib/api";
 import { checkPrescriptionCds, type PrescriptionType, type RxDraftItem } from "../lib/cds-farmaco";
 import { FichasPanel } from "./ficha/FichasPanel";
 import { FotosPanel } from "./ficha/FotosPanel";
@@ -216,6 +217,10 @@ const STATUS_ORCAMENTO: Record<string, string> = { draft: "Rascunho", sent: "Env
 
 type DesfechoTipo = "liberar" | "retorno" | "encaminhar";
 
+/** Item do orçamento. `origem`: servico:<id>, plano:<id> (planos e pacotes) ou outro, escrito à mão. */
+type PropItem = { origem: string; title: string; qty: number; unitReais: string };
+const PROP_VAZIO: PropItem = { origem: "", title: "", qty: 1, unitReais: "" };
+
 const CONDICOES = [
   { id: "parcelas", antes: "Até", depois: "vezes sem juros", numero: "Número de parcelas", min: 2, max: 24 },
   { id: "avista", antes: "Desconto de", depois: "% à vista no Pix", numero: "Desconto à vista em porcentagem", min: 1, max: 90 },
@@ -366,9 +371,12 @@ export const PatientDrawer360: React.FC<{
   // Nova Proposta
   const [propTitle, setPropTitle] = useState("");
   const [propNotes, setPropNotes] = useState("");
-  const [propItems, setPropItems] = useState<Array<{ title: string; qty: number; unitReais: string }>>([
-    { title: "", qty: 1, unitReais: "" },
-  ]);
+  const [propItems, setPropItems] = useState<PropItem[]>([PROP_VAZIO]);
+  const [assinou, setAssinou] = useState(0);
+  const [planosAVenda, setPlanosAVenda] = useState<Plano[]>([]);
+  useEffect(() => {
+    if (tab === "propostas") api.planos.listar().then((r) => setPlanosAVenda(r.planos), () => undefined);
+  }, [tab]);
   /** Condições que aparecem para o paciente: só as marcadas. */
   const [condicoes, setCondicoes] = useState(CONDICOES_VAZIAS);
   const [pagamento, setPagamento] = useState<PagamentoDaFicha | null>(null);
@@ -674,7 +682,7 @@ export const PatientDrawer360: React.FC<{
     // Linha em branco não conta; linha pela metade avisa, em vez de sumir do total.
     const validItems = propItems
       .filter((it) => it.title.trim() || it.unitReais.trim())
-      .map((it) => ({ name: it.title.trim(), qty: Math.max(1, Math.round(Number(it.qty)) || 1), unitCents: paraCentavos(it.unitReais) }));
+      .map((it) => ({ name: it.title.trim(), qty: Math.max(1, Math.round(Number(it.qty)) || 1), unitCents: paraCentavos(it.unitReais), ...(it.origem.startsWith("servico:") ? { serviceId: it.origem.slice(8) } : it.origem.startsWith("plano:") ? { planId: it.origem.slice(6) } : {}) }));
     const semNome = validItems.some((it) => !it.name);
     const semValor = validItems.find((it) => !(it.unitCents > 0));
     const falta =
@@ -698,7 +706,7 @@ export const PatientDrawer360: React.FC<{
       setCondicoes(CONDICOES_VAZIAS);
       setPropTitle("");
       setPropNotes("");
-      setPropItems([{ title: "", qty: 1, unitReais: "" }]);
+      setPropItems([PROP_VAZIO]);
       setFeedback({ kind: "ok", msg: "Orçamento criado. Copie o link para mandar ao paciente." });
       await loadPatient();
       onChanged();
@@ -750,7 +758,7 @@ export const PatientDrawer360: React.FC<{
       clinical && { id: "fotos", label: "Antes e depois", Icon: Camera },
       clinical && { id: "planejamento", label: "Planejamento 3D", Icon: ScanFace },
       clinical && { id: "injetaveis", label: "Injetáveis", Icon: Syringe },
-      { id: "planos", label: "Planos", Icon: Layers },
+      { id: "planos", label: "Planos e pacotes", Icon: Layers },
       canPlans && { id: "propostas", label: `Orçamentos${n(data?.proposals)}`, Icon: FileText },
       canMoney && { id: "financeiro", label: "Financeiro", Icon: Wallet },
       { id: "assinaturas", label: "Contratos e termos", Icon: FileSignature },
@@ -1010,7 +1018,7 @@ export const PatientDrawer360: React.FC<{
                 {tab === "anamnese" && patient && clinical && <FichasPanel patientId={patient.id} appointmentId={atendimento?.appointmentId} onEnviar={() => { setEnviarFicha(true); setTab("assinaturas"); }} />}
                 {tab === "fotos" && patient && clinical && <FotosPanel patientId={patient.id} appointmentId={atendimento?.appointmentId} />}
                 {tab === "planejamento" && patient && clinical && <Planejamento3dPanel patientId={patient.id} patientName={patient.name} appointmentId={atendimento?.appointmentId} onInjetaveis={(m) => { setMapaInicial(m); setTab("injetaveis"); }} />}
-                {tab === "injetaveis" && patient && clinical && <InjetaveisPanel patientId={patient.id} appointmentId={atendimento?.appointmentId} inicial={mapaInicial} onInicial={() => setMapaInicial(null)} />}
+                {tab === "injetaveis" && patient && clinical && <InjetaveisPanel patientId={patient.id} phone={patient.phone} appointmentId={atendimento?.appointmentId} inicial={mapaInicial} onInicial={() => setMapaInicial(null)} />}
                 {tab === "planos" && patient && (
                   <PlanosPanel
                     patientId={patient.id}
@@ -1345,7 +1353,8 @@ export const PatientDrawer360: React.FC<{
                   </form>
                 )}
 
-                {tab === "assinaturas" && patient?.id && <AssinaturasPanel patientId={patient.id} clinical={clinical} aberto={enviarFicha} />}
+                {tab === "assinaturas" && patient?.id && canMoney && <ContratosPaciente patientId={patient.id} onEnviado={() => setAssinou((n) => n + 1)} />}
+                {tab === "assinaturas" && patient?.id && <AssinaturasPanel key={assinou} patientId={patient.id} clinical={clinical} aberto={enviarFicha} />}
 
                 {tab === "resumo" && patient && canMoney && (
                   <label className="es-caixa es-check">
@@ -1981,16 +1990,41 @@ export const PatientDrawer360: React.FC<{
                       </div>
                       {propItems.map((it, idx) => (
                         <div key={idx} className="p360-prop-item-row">
-                          <input
-                            className="input"
-                            placeholder="Procedimento / etapa"
-                            value={it.title}
-                            onChange={(e) => {
-                              const next = [...propItems];
-                              next[idx] = { ...it, title: e.target.value };
-                              setPropItems(next);
-                            }}
-                          />
+                          <div className="p360-prop-escolha">
+                            <select
+                              className="select"
+                              aria-label={`Procedimento ${idx + 1}`}
+                              value={it.origem}
+                              onChange={(e) => {
+                                const origem = e.target.value;
+                                const s = context?.services.find((x) => `servico:${x.id}` === origem);
+                                const p = planosAVenda.find((x) => `plano:${x.id}` === origem);
+                                const nome = s?.name || p?.name || "";
+                                const preco = s?.priceCents ?? p?.priceCents ?? 0;
+                                setPropItems(propItems.map((x, i) => (i === idx ? { ...x, origem, title: nome, unitReais: nome && preco ? deCentavos(preco) : "" } : x)));
+                                if (nome && !propTitle.trim()) setPropTitle(nome);
+                              }}
+                            >
+                              <option value="">Escolha o procedimento…</option>
+                              {Boolean(context?.services.length) && <optgroup label="Serviços">{context?.services.map((s) => <option key={s.id} value={`servico:${s.id}`}>{s.name}</option>)}</optgroup>}
+                              {(["plano", "pacote"] as const).map((k) => {
+                                const l = planosAVenda.filter((p) => p.kind === k);
+                                return l.length > 0 && <optgroup key={k} label={k === "plano" ? "Planos" : "Pacotes"}>{l.map((p) => <option key={p.id} value={`plano:${p.id}`}>{p.name}</option>)}</optgroup>;
+                              })}
+                              <option value="outro">Outro (escrever)</option>
+                            </select>
+                            {it.origem === "outro" && (
+                              <input
+                                className="input"
+                                aria-label={`Nome do item ${idx + 1}`}
+                                placeholder="Nome do procedimento"
+                                maxLength={160}
+                                value={it.title}
+                                onChange={(e) => setPropItems(propItems.map((x, i) => (i === idx ? { ...x, title: e.target.value } : x)))}
+                              />
+                            )}
+                            {it.origem.startsWith("plano:") && <span className="field-hint">{planosAVenda.find((p) => `plano:${p.id}` === it.origem)?.items.map((i) => `${i.sessions}× ${i.name}`).join(" + ")}</span>}
+                          </div>
                           <input
                             type="number"
                             min={1}
@@ -2028,7 +2062,7 @@ export const PatientDrawer360: React.FC<{
                         className="btn btn-secondary btn-sm"
                         style={{ alignSelf: "flex-start" }}
                         onClick={() =>
-                          setPropItems([...propItems, { title: "", qty: 1, unitReais: "" }])
+                          setPropItems([...propItems, PROP_VAZIO])
                         }
                       >
                         <Plus size={13} /> Adicionar item

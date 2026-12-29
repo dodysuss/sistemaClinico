@@ -549,7 +549,7 @@ export const App: React.FC = () => {
             <AdminPacientes key={route.id || "lista"} context={adminCtx} onRefreshContext={refreshActive} initialOpenId={route.id || null} />
           )}
           {route.section === "modelos" && <AdminModelos />}
-          {route.section === "planos" && <AdminPlanos context={adminCtx} accesses={accesses} />}
+          {(route.section === "planos" || route.section === "pacotes") && <AdminPlanos key={route.section} kind={route.section === "pacotes" ? "pacote" : "plano"} context={adminCtx} accesses={accesses} />}
           {route.section === "vouchers" && <AdminVouchers context={adminCtx} accesses={accesses} />}
           {route.section === "estoque" && <AdminEstoque key={adminCtx.clinic?.id} accesses={accesses} />}
           {route.section === "caixa" && <AdminCaixa clinicId={adminCtx.clinic?.id} cobrir={adminCtx.clinic?.preferencias?.esconderCaixa} abrir={route.id} />}

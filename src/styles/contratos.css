@@ -50,3 +50,11 @@
   .ct-facts { grid-template-columns: 1fr; }
   .ct-item { grid-template-columns: minmax(0, 1fr) 64px 100px auto; }
 }
+
+.cla { display: grid; gap: 14px; }
+.cla-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
+.cla-item { display: grid; gap: 8px; padding: 14px; border: 1px solid var(--linha); border-radius: 12px; background: var(--superficie); }
+.cla-topo { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.cla-topo > span { display: inline-flex; gap: 4px; }
+.cla-campos { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; color: var(--tinta-2); }
+.cla-mais { justify-self: start; }
