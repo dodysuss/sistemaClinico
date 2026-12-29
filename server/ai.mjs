@@ -553,7 +553,7 @@ ${agent.instructions ? `\nINSTRUÇÕES DESTE AGENTE:\n${agent.instructions}` : "
     const settings = getSettings(clinicId);
     const services = db
       .prepare(
-        "SELECT name, category, duration_min, price_cents, deposit_cents FROM services WHERE clinic_id = ? AND active = 1 ORDER BY sort_order, name",
+        "SELECT name, category, duration_min, price_cents, deposit_cents, hide_price FROM services WHERE clinic_id = ? AND active = 1 ORDER BY sort_order, name",
       )
       .all(clinicId);
     const professionals = db
@@ -591,7 +591,7 @@ ${agent.instructions ? `\nINSTRUÇÕES DESTE AGENTE:\n${agent.instructions}` : "
 
     const perm = settings.permissoes.whatsapp;
     if (!perm.proximaConsulta && contact.patient_id) patientLine = "Paciente cadastrado (dados de consulta não liberados para a IA).";
-    const bookingUrl = perm.linkAgendamento && settings.publicBaseUrl && clinic?.slug ? `${settings.publicBaseUrl}/c/${clinic.slug}` : "";
+    const bookingUrl = perm.linkAgendamento && settings.publicBaseUrl && clinic?.slug && clinic.online_ativo !== 0 ? `${settings.publicBaseUrl}/c/${clinic.slug}` : "";
     const servicesText = !perm.precos
       ? services.map((s) => `- ${s.name}${s.category ? ` (${s.category})` : ""}, ${s.duration_min} min`).join("\n") +
         "\n(Preços: não informe valores; diga que a equipe passa o orçamento e termine com " + HANDOFF_MARKER + " se a pessoa insistir.)"
@@ -599,7 +599,7 @@ ${agent.instructions ? `\nINSTRUÇÕES DESTE AGENTE:\n${agent.instructions}` : "
       ? services
           .map(
             (s) =>
-              `- ${s.name}${s.category ? ` (${s.category})` : ""}: ${brl(s.price_cents)}, ${s.duration_min} min${
+              `- ${s.name}${s.category ? ` (${s.category})` : ""}: ${s.hide_price || !s.price_cents ? "valor sob consulta, a equipe informa" : brl(s.price_cents)}, ${s.duration_min} min${
                 s.deposit_cents ? `, sinal de ${brl(s.deposit_cents)} no Pix` : ""
               }`,
           )
@@ -867,7 +867,7 @@ ${settings.instructions ? `\nINSTRUÇÕES DA CLÍNICA:\n${settings.instructions}
 
   /**
    * Assistente do médico: conversa de apoio à decisão durante o atendimento.
-   * Vai para a IA só o que o médico autorizou: idade, queixa, escuta, alergias,
+   * Vai para a IA só o que o médico autorizou: idade, queixa, alergias,
    * remédios em uso e o rascunho do SOAP. Nunca nome, CPF, telefone ou endereço.
    */
   async function assistenteMedico(clinicId, { contexto = "", messages = [], who = "" }) {

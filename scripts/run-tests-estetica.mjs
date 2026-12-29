@@ -1,0 +1,1870 @@
+#!/usr/bin/env node
+/** Testes da estética: modelos e anamneses, fotos, mapa de injetáveis, planos, vouchers e mensagens automáticas. Só dados fictícios. */
+import { createModelosRouter } from "../server/modelos.mjs";
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pulso-est-"));
+Object.assign(process.env, { PULSO_SECRET_KEY_FILE: path.join(dir, ".secret.key"), PULSO_DEMO: "1", PULSO_QUIET_SEED: "1", PULSO_PUBLIC_RATE_MAX: "100000" });
+const { createApp } = await import("../server/index.mjs");
+const { getSetupToken } = await import("../server/security.mjs");
+const { seedDatabase } = await import("../server/seed.mjs");
+const { addDaysToDateStr, getSaoPauloTodayDateStr, toSaoPauloIso } = await import("../server/routes-public.mjs");
+
+const { app, db, automacoes } = createApp({ dbPath: path.join(dir, "t.sqlite"), silent: true, whatsappDir: dir, examesDir: path.join(dir, "exames"), midiaDir: path.join(dir, "midia"), automacoesPausaMs: 0 });
+seedDatabase(db);
+const server = app.listen(0, "127.0.0.1");
+await new Promise((r) => server.once("listening", r));
+const BASE = `http://127.0.0.1:${server.address().port}`;
+
+let ok = 0;
+const falhas = [];
+async function test(nome, fn) {
+  try {
+    await fn();
+    ok += 1;
+    console.log(`  [OK] ${nome}`);
+  } catch (e) {
+    falhas.push(nome);
+    console.error(`  [FALHOU] ${nome}\n`, e);
+  }
+}
+async function entrar(as) {
+  const r = await fetch(`${BASE}/api/auth/demo-login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(as ? { as } : {}) });
+  assert.equal(r.status, 200);
+  const cookie = r.headers.get("set-cookie").split(";")[0];
+  return async (method, url, body) => {
+    const x = await fetch(`${BASE}/api/admin${url}`, { method, headers: { "Content-Type": "application/json", Cookie: cookie, "X-Clinic-Id": "cli_helena" }, body: body ? JSON.stringify(body) : undefined });
+    const buf = Buffer.from(await x.arrayBuffer());
+    let json = null;
+    try { json = JSON.parse(buf.toString()); } catch {}
+    return { status: x.status, json, buf, code: json?.code };
+  };
+}
+
+const C = "cli_helena";
+const hoje = getSaoPauloTodayDateStr();
+const agora = () => new Date().toISOString();
+const dono = await entrar();
+const rec = await entrar("recepcao");
+const med = await entrar("medico");
+const prof = db.prepare("SELECT id FROM professionals WHERE clinic_id = ? LIMIT 1").get(C).id;
+const servico = db.prepare("SELECT * FROM services WHERE id = 'srv_limpeza_pele'").get();
+let n = 0;
+async function paciente(name, extra = {}) {
+  n += 1;
+  const r = await dono("POST", "/patients", { name, phone: `1190000${String(1000 + n)}`, ...extra });
+  assert.equal(r.status, 201, JSON.stringify(r.json));
+  return r.json.patient.id;
+}
+function atendimento(patientId, { serviceId = servico.id, status = "waiting", quando = new Date(), preco = 20000, criado = agora(), fim = null } = {}) {
+  const id = `apt_t_${crypto.randomUUID().slice(0, 8)}`;
+  const ini = toSaoPauloIso(quando);
+  db.prepare(`INSERT INTO appointments (id, clinic_id, patient_id, professional_id, service_id, kind, title, starts_at, ends_at, duration_min, status, price_cents, confirm_token, triage_token, finished_at, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, 'consulta', 'Teste', ?, ?, 30, ?, ?, ?, ?, ?, ?, ?)`).run(id, C, patientId, prof, serviceId, ini, toSaoPauloIso(new Date(quando.getTime() + 1800e3)), status, preco, `cnf_${id}`, `trg_${id}`, fim, criado, criado);
+  return id;
+}
+const preco = (id) => db.prepare("SELECT price_cents FROM appointments WHERE id = ?").get(id).price_cents;
+
+try {
+  await test("Modelos: a clínica já começa com contrato, termos e as 4 anamneses; só a gestão muda", async () => {
+    const { modelos } = (await rec("GET", "/modelos")).json;
+    assert.deepEqual(modelos.filter((m) => m.kind === "anamnese").map((m) => m.area).sort(), ["capilar", "clinica", "corporal", "facial"]);
+    assert.ok(modelos.some((m) => m.kind === "contrato") && modelos.filter((m) => m.kind === "tcle").length >= 4);
+    const novo = { kind: "tcle", name: "Termo de teste", body: "Eu, {{paciente.nome}}, CPF {{paciente.cpf}}, aceito {{campo.obs}}. {{nao.existe}}", fields: [{ label: "Obs", id: "obs", type: "texto", required: true }] };
+    assert.equal((await rec("POST", "/modelos", novo)).status, 403);
+    assert.equal((await med("POST", "/modelos", novo)).status, 403);
+    assert.equal((await dono("POST", "/modelos", { ...novo, fields: [{ label: "x", type: "escolha", options: ["só uma"] }] })).code, "INVALID_FIELD");
+    const m = (await dono("POST", "/modelos", novo)).json.modelo;
+    const pid = await paciente("Joana Modelo", { cpf: "74971312064" });
+    assert.equal((await rec("POST", `/modelos/${m.id}/preparar`, { patientId: pid, valores: {} })).code, "REQUIRED_FIELD");
+    const t = (await rec("POST", `/modelos/${m.id}/preparar`, { patientId: pid, valores: { obs: "a $& avaliação" } })).json.text;
+    assert.equal(t, "Eu, Joana Modelo, CPF 749.713.120-64, aceito a $& avaliação. ____________________");
+    assert.equal((await dono("DELETE", `/modelos/${m.id}`)).status, 200);
+    // Apagar todos não faz os iniciais voltarem.
+    for (const x of modelos.filter((x) => x.kind === "contrato")) await dono("DELETE", `/modelos/${x.id}`);
+    assert.equal((await dono("GET", "/modelos?kind=contrato")).json.modelos.length, 0);
+  });
+
+  await test("Anamnese: campos personalizados, alertas, cópia imutável; recepção não vê", async () => {
+    const pid = await paciente("Ana Mnese");
+    const m = (await dono("POST", "/modelos", { kind: "anamnese", area: "capilar", name: "Capilar da casa", fields: [{ id: "a", label: "Alergia?", type: "sim_nao", alerta: true }, { id: "b", label: "Peso", type: "numero" }, { id: "c", label: "Sinais", type: "multipla", options: ["X", "Y"], alerta: true }] })).json.modelo;
+    const base = { patientId: pid, templateId: m.id };
+    assert.equal((await med("POST", "/anamneses", { ...base, answers: { b: "abc" } })).code, "INVALID_ANSWER");
+    assert.equal((await med("POST", "/anamneses", { ...base, answers: { zzz: "1" } })).code, "EMPTY_ANSWERS");
+    const r = await med("POST", "/anamneses", { ...base, answers: { a: "sim", b: "61,5", c: ["Y", "invasor"] } });
+    assert.equal(r.status, 201, JSON.stringify(r.json));
+    assert.deepEqual(r.json.anamnese.answers, { a: "sim", b: "61.5", c: ["Y"] });
+    assert.deepEqual(r.json.anamnese.alerts, ["Alergia", "Sinais: Y"]);
+    await dono("PUT", `/modelos/${m.id}`, { name: "Mudou", fields: [{ id: "z", label: "Outro", type: "texto" }] });
+    assert.equal((await med("GET", `/anamneses?patientId=${pid}`)).json.anamneses[0].fields.length, 3);
+    assert.equal((await rec("GET", `/anamneses?patientId=${pid}`)).status, 403);
+    assert.equal((await rec("POST", "/anamneses", base)).status, 403);
+  });
+
+  await test("Fotos: criptografadas, só equipe clínica, tipo conferido, remoção com motivo", async () => {
+    const pid = await paciente("Foto Teste");
+    const outro = await paciente("Outro Teste");
+    const ap = atendimento(outro);
+    const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from("MARCA-SECRETA"), crypto.randomBytes(300)]);
+    const f = { patientId: pid, momento: "antes", area: "facial", angulo: "Frente", dataBase64: jpg.toString("base64") };
+    assert.equal((await rec("POST", "/fotos", f)).status, 403);
+    assert.equal((await med("POST", "/fotos", { ...f, dataBase64: Buffer.from("<svg/>").toString("base64") })).code, "INVALID_FILE");
+    assert.equal((await med("POST", "/fotos", { ...f, takenOn: addDaysToDateStr(hoje, 1) })).code, "INVALID_DATE");
+    assert.equal((await med("POST", "/fotos", { ...f, appointmentId: ap })).code, "INVALID_APPOINTMENT");
+    const id = (await med("POST", "/fotos", f)).json.foto.id;
+    const disco = fs.readFileSync(path.join(dir, "exames", "fotos", C, `${id}.foto`));
+    assert.ok(!disco.includes("MARCA-SECRETA"));
+    assert.ok((await med("GET", `/fotos/${id}/arquivo`)).buf.equals(jpg));
+    assert.equal((await rec("GET", `/fotos/${id}/arquivo`)).status, 403);
+    assert.equal((await fetch(`${BASE}/api/admin/fotos/${id}/arquivo`)).status, 401);
+    assert.ok(db.prepare("SELECT 1 FROM audit_log WHERE action = 'photo.viewed'").get());
+    assert.equal((await med("POST", `/fotos/${id}/remover`, {})).code, "REASON_REQUIRED");
+    assert.equal((await med("POST", `/fotos/${id}/remover`, { motivo: "paciente errado" })).status, 200);
+    assert.equal((await med("GET", `/fotos/${id}/arquivo`)).status, 404);
+    // Paciente com foto não some: é arquivado, com o arquivo guardado.
+    assert.ok(fs.existsSync(path.join(dir, "exames", "fotos", C, `${id}.foto`)));
+  });
+
+  await test("Injetáveis: planeja, exige produto e dose, aplica e não muda mais; totais por produto", async () => {
+    const pid = await paciente("Mapa Teste");
+    const p = (x) => ({ x: 0.1, y: 1.6, z: 0.08, region: "frontal", label: "Testa", tipo: "toxina", unidade: "U", ...x });
+    const b = { patientId: pid, area: "facial", title: "Terço superior", pontos: [p({ produto: "Toxina A", dose: "2,5" }), p({ produto: "Toxina A", dose: 4 }), p({})] };
+    assert.equal((await rec("POST", "/injetaveis", b)).status, 403);
+    assert.equal((await med("POST", "/injetaveis", { ...b, pontos: [{ x: "1", y: 1, z: 1, label: "a" }] })).code, "INVALID_POINT");
+    assert.equal((await med("POST", "/injetaveis", { ...b, pontos: [p({ dose: -1 })] })).code, "INVALID_DOSE");
+    const m = (await med("POST", "/injetaveis", b)).json.mapa;
+    assert.equal((await med("POST", `/injetaveis/${m.id}/aplicar`)).code, "INCOMPLETE_POINT");
+    await med("PUT", `/injetaveis/${m.id}`, { ...b, pontos: b.pontos.slice(0, 2) });
+    const a = (await med("POST", `/injetaveis/${m.id}/aplicar`)).json.mapa;
+    assert.equal(a.status, "aplicado");
+    assert.ok(a.appliedBy);
+    assert.deepEqual(a.totais.map((t) => [t.produto, t.total, t.pontos]), [["Toxina A", 6.5, 2]]);
+    assert.equal((await med("PUT", `/injetaveis/${m.id}`, b)).code, "MAP_APPLIED");
+    assert.equal((await dono("DELETE", `/injetaveis/${m.id}`)).code, "MAP_APPLIED");
+  });
+
+  await test("Estoque: cadastro, entrada com despesa, saldo por lote, saída, contagem e desfazer", async () => {
+    const f = (await dono("POST", "/estoque/fornecedores", { name: "Fornecedor Teste", phone: "11 90000-0000" })).json;
+    const cad = { name: "Toxina Estoque", brand: "Marca T", tipo: "toxina", unit: "U", packName: "frasco", packSize: 100, minimo: 100 };
+    assert.equal((await rec("POST", "/estoque/produtos", cad)).status, 403);
+    assert.equal((await med("POST", "/estoque/entradas", {})).status, 403);
+    const produtoId = (await dono("POST", "/estoque/produtos", cad)).json.id;
+    assert.equal((await dono("POST", "/estoque/produtos", { ...cad, name: "TOXINA ESTOQUE" })).code, "PRODUCT_EXISTS");
+    const ent = { produtoId, embalagens: 2, lote: "L1", validade: `${Number(hoje.slice(0, 4)) + 2}-05`, fornecedorId: f.id };
+    assert.equal((await dono("POST", "/estoque/entradas", { ...ent, lote: "" })).code, "LOT_REQUIRED");
+    assert.equal((await dono("POST", "/estoque/entradas", { ...ent, embalagens: 0 })).code, "INVALID_QTY");
+    assert.equal((await rec("POST", "/estoque/entradas", { ...ent, totalCents: 100 })).status, 403);
+    const e1 = await dono("POST", "/estoque/entradas", { ...ent, totalCents: 150000, pagamento: { pago: false, vence: addDaysToDateStr(hoje, 10), method: "pix" } });
+    assert.equal(e1.status, 201, JSON.stringify(e1.json));
+    const ver = async (quem = dono) => (await quem("GET", "/estoque")).json.produtos.find((p) => p.id === produtoId);
+    let p = await ver();
+    assert.deepEqual([p.saldo, p.baixo, p.valorCents, p.lotes[0].lote], [200, false, 150000, "L1"]);
+    const tx = db.prepare("SELECT * FROM transactions WHERE category = 'estoque' ORDER BY rowid DESC").get();
+    assert.deepEqual([tx.type, tx.status, tx.amount_cents], ["expense", "pending", 150000]);
+    // Quem não é da gestão vê o saldo, sem custo nem contato do fornecedor.
+    for (const quem of [rec, med]) {
+      const r = await quem("GET", "/estoque");
+      assert.equal(r.json.produtos.find((x) => x.id === produtoId).saldo, 200);
+      assert.ok(!/Cents|phone/.test(r.buf.toString()));
+    }
+    const loteId = p.lotes[0].id;
+    assert.equal((await med("POST", "/estoque/saidas", { loteId, kind: "perda", qty: 10 })).code, "NOTE_REQUIRED");
+    assert.equal((await med("POST", "/estoque/saidas", { loteId, kind: "uso", qty: 201 })).code, "INSUFFICIENT_STOCK");
+    assert.equal((await med("POST", "/estoque/saidas", { loteId, kind: "perda", qty: "100,5", note: "Frasco quebrou" })).status, 201);
+    p = await ver();
+    assert.deepEqual([p.saldo, p.baixo, p.valorCents], [99.5, true, 74625]);
+    assert.equal((await rec("POST", "/estoque/contagens", { loteId, contado: 90, note: "x" })).status, 403);
+    assert.equal((await dono("POST", "/estoque/contagens", { loteId, contado: 90 })).code, "NOTE_REQUIRED");
+    assert.equal((await dono("POST", "/estoque/contagens", { loteId, contado: 90, note: "Conferência" })).status, 201);
+    assert.equal((await ver()).saldo, 90);
+    const movs = async () => (await dono("GET", `/estoque/movimentos?loteId=${loteId}`)).json.movimentos;
+    const desfaz = (id) => dono("POST", `/estoque/movimentos/${id}/desfazer`);
+    let m = await movs();
+    assert.deepEqual(m.map((x) => x.kind), ["contagem", "perda", "entrada"]);
+    assert.equal((await desfaz(m[2].id)).code, "LOT_IN_USE");
+    await desfaz(m[0].id);
+    await desfaz(m[1].id);
+    assert.equal((await ver()).saldo, 200);
+    assert.equal((await desfaz(m[2].id)).status, 200);
+    assert.equal((await ver()).saldo, 0);
+    assert.equal(db.prepare("SELECT status FROM transactions WHERE id = ?").get(tx.id).status, "cancelled");
+    assert.equal((await dono("PUT", `/estoque/produtos/${produtoId}`, { ...cad, unit: "mL" })).code, "UNIT_IN_USE");
+  });
+
+  await test("Injetáveis dão baixa no lote; vencido ou sem saldo pede confirmação; lote de outra clínica não entra", async () => {
+    const pid = await paciente("Baixa Teste");
+    const produtoId = (await dono("POST", "/estoque/produtos", { name: "Toxina Baixa", tipo: "toxina", unit: "U", packSize: 50 })).json.id;
+    const entra = async (lote, validade) => (await dono("POST", "/estoque/entradas", { produtoId, embalagens: 1, lote, validade })).json.produtos.find((p) => p.id === produtoId).lotes.find((l) => l.lote === lote).id;
+    const bom = await entra("BOM", `${Number(hoje.slice(0, 4)) + 1}-12`);
+    const velho = await entra("VELHO", "2020-01");
+    const ponto = (loteId, dose) => ({ x: 0.1, y: 1.6, z: 0.08, region: "frontal", label: "Testa", tipo: "fios", unidade: "mL", produto: "digitado", lote: "digitado", dose, loteId });
+    const criar = (pontos) => med("POST", "/injetaveis", { patientId: pid, area: "facial", pontos });
+    const saldo = async () => Object.fromEntries((await dono("GET", "/estoque")).json.produtos.find((p) => p.id === produtoId).lotes.map((l) => [l.lote, l.saldo]));
+    const m = (await criar([ponto(bom, "2,5"), ponto(bom, 4)])).json.mapa;
+    assert.deepEqual([m.pontos[0].produto, m.pontos[0].lote, m.pontos[0].unidade, m.pontos[0].tipo], ["Toxina Baixa", "BOM", "U", "toxina"], "vale o cadastro, não o digitado");
+    assert.equal((await saldo()).BOM, 50, "planejar não dá baixa");
+    assert.equal((await med("POST", `/injetaveis/${m.id}/aplicar`)).status, 200);
+    assert.equal((await saldo()).BOM, 43.5);
+    assert.equal((await med("POST", `/injetaveis/${m.id}/aplicar`)).code, "MAP_APPLIED");
+    assert.equal((await saldo()).BOM, 43.5, "não baixa duas vezes");
+
+    const n = (await criar([ponto(bom, 44), ponto(velho, 1)])).json.mapa;
+    const r = await med("POST", `/injetaveis/${n.id}/aplicar`);
+    assert.equal(r.code, "STOCK_CONFIRM");
+    assert.match(r.json.error, /43,5 U[\s\S]*validade já passou/);
+    assert.equal(db.prepare("SELECT status FROM injectable_maps WHERE id = ?").get(n.id).status, "planejado", "sem confirmar, nada muda");
+    assert.equal((await med("POST", `/injetaveis/${n.id}/aplicar`, { confirmarEstoque: true })).status, 200);
+    assert.deepEqual(await saldo(), { VELHO: 49, BOM: -0.5 });
+
+    const mv = (await dono("GET", `/estoque/movimentos?loteId=${bom}`)).json.movimentos;
+    assert.equal(mv[0].paciente, "Baixa Teste");
+    assert.equal((await dono("POST", `/estoque/movimentos/${mv[0].id}/desfazer`)).code, "MAP_APPLIED");
+    assert.ok(!(await rec("GET", `/estoque/movimentos?loteId=${bom}`)).buf.toString().includes("Baixa Teste"));
+    const outra = db.prepare("SELECT id FROM clinics WHERE id != ? LIMIT 1").get(C).id;
+    db.prepare("UPDATE stock_lots SET clinic_id = ? WHERE id = ?").run(outra, velho);
+    assert.equal((await criar([ponto(velho, 1)])).code, "INVALID_LOT");
+    db.prepare("UPDATE stock_lots SET clinic_id = ? WHERE id = ?").run(C, velho);
+  });
+
+  await test("Pacientes: importar planilha confere antes, pula repetidos, não perde dado estranho e é só da gestão", async () => {
+    await paciente("Ivo Existente", { phone: "11955554444", cpf: "52998224725" });
+    const linhas = [
+      { nome: "Nara Importada", telefone: "(11) 97777-1234", nascimento: "05/03/1990", email: "NARA@EXEMPLO.COM", etiquetas: "VIP; noiva", bairro: "Centro", uf: "sp", desde: "10/01/2020" },
+      { nome: "Outro Nome", telefone: "11 5555-4444" },
+      { nome: "Ivo CPF", cpf: "529.982.247-25", telefone: "11 96666-0001" },
+      { nome: "Nara Importada", telefone: "11977771234" },
+      { nome: "", telefone: "11 96666-0002" },
+      { nome: "Sem DDD", telefone: "96666-0003", nascimento: "33000" },
+      { nome: "Dado Estranho", telefone: "123", cpf: "111.111.111-11", nascimento: "31/02/1990" },
+      { nome: "Zero Comido", cpf: "1234567890", telefone: "11 96666-0004" },
+    ];
+    assert.equal((await rec("POST", "/clientes/importar", { linhas })).status, 403);
+    assert.equal((await med("POST", "/clientes/importar", { linhas })).status, 403);
+    assert.equal((await dono("POST", "/clientes/importar", { linhas: [] })).code, "EMPTY");
+    const total = () => db.prepare("SELECT COUNT(*) AS n FROM patients WHERE clinic_id = ?").get(C).n;
+    const antes = total();
+    const ver = (await dono("POST", "/clientes/importar", { linhas, ddd: "11" })).json;
+    assert.deepEqual([ver.simulado, ver.novos, ver.repetidos, ver.erros, ver.avisos, total()], [true, 4, 3, 1, 1, antes]);
+    assert.equal((await dono("POST", "/clientes/importar", { linhas, ddd: "11", simular: false })).json.novos, 4);
+    assert.equal(total(), antes + 4);
+    const p = (nome) => db.prepare("SELECT * FROM patients WHERE clinic_id = ? AND name = ?").get(C, nome);
+    const nara = p("Nara Importada");
+    assert.deepEqual([nara.phone, nara.birth_date, nara.email, nara.tags_json, nara.created_at.slice(0, 10), JSON.parse(nara.address_json).state], ["5511977771234", "1990-03-05", "nara@exemplo.com", '["VIP","noiva"]', "2020-01-10", "SP"]);
+    assert.deepEqual([p("Sem DDD").phone, p("Sem DDD").birth_date, p("Zero Comido").cpf], ["5511966660003", "1990-05-07", "01234567890"]);
+    const estranho = p("Dado Estranho");
+    assert.deepEqual([estranho.phone, estranho.cpf, estranho.birth_date], ["", "", ""]);
+    for (const x of ["123", "111.111.111-11", "31/02/1990"]) assert.ok(estranho.notes.includes(x), x);
+    assert.equal((await dono("PATCH", `/patients/${estranho.id}`, { email: "a@exemplo.com" })).status, 200, "sem telefone ainda dá para editar");
+    assert.equal((await dono("POST", "/clientes/importar", { linhas, ddd: "11", simular: false })).json.novos, 0, "importar de novo não duplica");
+  });
+
+  await test("Pacientes: unir passa tudo para um cadastro, soma alergias, respeita pedidos e recusa CPFs diferentes", async () => {
+    const a = await paciente("Rita Repetida", { allergies: "Nenhuma conhecida", tags: ["VIP"], notes: "Prefere manhã" });
+    const b = await paciente("RITA  Repetida", { allergies: "Dipirona", tags: ["vip", "Noiva"], cpf: "11144477735", email: "rita@exemplo.com" });
+    const foneB = db.prepare("SELECT phone FROM patients WHERE id = ?").get(b).phone;
+    const apt = atendimento(b, { status: "completed" });
+    db.prepare("INSERT INTO transactions (id, clinic_id, patient_id, type, category, description, amount_cents, status, due_date, created_at) VALUES ('tx_unir', ?, ?, 'income', 'consulta', 'Teste', 5000, 'pending', ?, ?)").run(C, b, hoje, agora());
+    assert.equal((await rec("PUT", `/clientes/${b}/link`, { pode: false })).json.pode, false);
+    assert.equal((await rec("PUT", `/automacoes/paciente/${b}`, { recebe: false })).status, 200);
+    const lista = async (id) => (await dono("GET", "/patients")).json.patients.find((x) => x.id === id);
+    assert.deepEqual([(await lista(b)).openCents, (await lista(b)).hasSigned, (await lista(b)).hasActivePlan], [5000, false, false]);
+    assert.equal((await med("GET", "/patients")).json.patients.every((x) => x.openCents === 0), true);
+
+    assert.equal((await rec("GET", "/clientes/repetidos")).status, 403);
+    assert.equal((await rec("POST", "/clientes/unir", { manterId: a, outroId: b })).status, 403);
+    const pares = (await dono("GET", "/clientes/repetidos")).json.pares;
+    assert.ok(pares.some((x) => x.motivo === "nome" && x.a.id === a && x.b.id === b && x.b.atendimentos === 1));
+    assert.equal((await dono("POST", "/clientes/unir", { manterId: a, outroId: a })).code, "SAME_PATIENT");
+    const ivo = db.prepare("SELECT id FROM patients WHERE name = 'Ivo Existente'").get().id;
+    assert.equal((await dono("POST", "/clientes/unir", { manterId: ivo, outroId: b })).code, "CPF_CONFLICT");
+    const fora = db.prepare("SELECT id FROM patients WHERE clinic_id != ? LIMIT 1").get(C).id;
+    assert.equal((await dono("POST", "/clientes/unir", { manterId: a, outroId: fora })).status, 404);
+
+    assert.equal((await dono("POST", "/clientes/unir", { manterId: a, outroId: b })).status, 200);
+    const p = db.prepare("SELECT * FROM patients WHERE id = ?").get(a);
+    assert.equal(db.prepare("SELECT 1 FROM patients WHERE id = ?").get(b), undefined);
+    assert.deepEqual([p.allergies, p.cpf, p.email, JSON.parse(p.tags_json).length], ["Dipirona", "11144477735", "rita@exemplo.com", 2]);
+    assert.ok(p.notes.includes("Prefere manhã") && p.notes.includes(foneB), "o segundo telefone fica anotado");
+    assert.ok(p.online_off_at && p.auto_msgs_off_at, "bloqueio do link e pedido de não receber continuam");
+    assert.equal(db.prepare("SELECT patient_id AS v FROM appointments WHERE id = ?").get(apt).v, a);
+    assert.equal((await lista(a)).openCents, 5000);
+    const log = db.prepare("SELECT meta_json AS m FROM audit_log WHERE action = 'patient.merge' ORDER BY seq DESC LIMIT 1").get().m;
+    assert.ok(log.includes(a) && log.includes(b) && !log.includes("Rita"));
+    assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
+  });
+
+  await test("Pacientes: quem está bloqueado não agenda pelo link, com ou sem o nono dígito; a equipe agenda", async () => {
+    const id = await paciente("Link Bloqueado", { phone: "11988887777" });
+    const { slug } = db.prepare("SELECT slug FROM clinics WHERE id = ?").get(C);
+    const { json: h } = { json: await (await fetch(`${BASE}/api/public/clinic/${slug}/slots?serviceId=${servico.id}&days=14`)).json() };
+    const vago = JSON.stringify(h).match(/"startsAt":"([^"]+)"/)[1];
+    const agendar = async (phone) => {
+      const r = await fetch(`${BASE}/api/public/clinic/${slug}/book`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ patient: { name: "Link Bloqueado", phone }, serviceId: servico.id, startsAt: vago }) });
+      return { status: r.status, json: await r.json() };
+    };
+    assert.equal((await med("PUT", `/clientes/${id}/link`, { pode: false })).status, 403);
+    assert.equal((await rec("PUT", `/clientes/${id}/link`, { pode: false })).status, 200);
+    assert.equal((await rec("GET", `/patients/${id}`)).json.patient.onlineBooking, false);
+    for (const f of ["(11) 98888-7777", "11 8888-7777"]) {
+      const r = await agendar(f);
+      assert.deepEqual([r.status, r.json.code], [403, "ONLINE_BOOKING_OFF"]);
+      assert.ok(!/bloque/i.test(r.json.error));
+    }
+    assert.equal((await rec("PUT", `/clientes/${id}/link`, { pode: true })).status, 200);
+    assert.equal((await agendar("11988887777")).status, 201);
+  });
+
+  let plano;
+  await test("Planos: venda parcelada, sessões contadas, atendimento coberto não é cobrado de novo, desfazer devolve", async () => {
+    const corpo = { name: "Pele em dia", items: [{ serviceId: servico.id, sessions: 2 }], priceCents: 100000, validityDays: 180, maxInstallments: 3 };
+    assert.equal((await rec("POST", "/planos", corpo)).status, 403);
+    plano = (await dono("POST", "/planos", corpo)).json.plano;
+    const pid = await paciente("Paula Plano");
+    assert.equal((await rec("POST", "/planos/vendas", { patientId: pid, planId: plano.id, installments: 4 })).code, "INVALID_INSTALLMENTS");
+    const v = (await rec("POST", "/planos/vendas", { patientId: pid, planId: plano.id, installments: 3, firstPaid: true, method: "cartao_credito", firstDue: "2027-01-31" })).json.venda;
+    assert.deepEqual(v.installments.map((t) => t.amountCents).sort(), [33333, 33333, 33334]);
+    assert.equal(v.paidCents, 33334);
+    assert.deepEqual(v.installments.filter((t) => t.status === "pending").map((t) => t.dueDate), ["2027-02-28", "2027-03-31"]);
+    assert.equal(v.expiresOn, addDaysToDateStr(hoje, 180));
+
+    const a1 = atendimento(pid);
+    const naLista = async () => (await rec("GET", "/dia")).json.items.find((i) => i.id === a1);
+    assert.equal((await naLista()).planoDisponivel.restantes, 2);
+    const usar = (id) => rec("POST", `/planos/vendas/${v.id}/usar`, { itemId: v.items[0].id, appointmentId: id });
+    const u = (await usar(a1)).json.venda;
+    assert.equal(u.items[0].restantes, 1);
+    assert.equal(preco(a1), 0);
+    assert.equal((await naLista()).planoUsado.planName, "Pele em dia");
+    assert.equal((await usar(a1)).code, "ALREADY_USED");
+    await rec("POST", `/planos/vendas/${v.id}/sessoes/${u.sessions[0].id}/desfazer`);
+    assert.equal(preco(a1), 20000);
+    // Atendimento cancelado devolve a sessão.
+    await usar(a1);
+    db.prepare("UPDATE appointments SET status = 'cancelled' WHERE id = ?").run(a1);
+    assert.equal((await rec("GET", `/planos/vendas?patientId=${pid}`)).json.vendas[0].items[0].restantes, 2);
+    assert.equal((await usar(atendimento(pid))).status, 201);
+    assert.equal((await usar(atendimento(pid))).status, 201);
+    assert.equal((await usar(atendimento(pid))).code, "NO_SESSIONS");
+    // Quem atende vê as sessões, não o dinheiro.
+    const doMedico = (await med("GET", `/planos/vendas?patientId=${pid}`)).json.vendas[0];
+    assert.equal(doMedico.finalCents, null);
+    assert.equal(doMedico.installments.length, 0);
+    assert.equal((await med("POST", "/planos/vendas", { patientId: pid, planId: plano.id })).status, 403);
+    const t = v.installments.find((x) => x.status === "pending");
+    assert.equal((await rec("POST", `/planos/vendas/${v.id}/parcelas/${t.id}/recebido`, { method: "pix" })).json.venda.paidCents, 66667);
+    assert.equal((await rec("POST", `/planos/vendas/${v.id}/cancelar`, { motivo: "teste" })).status, 403);
+    const c = (await dono("POST", `/planos/vendas/${v.id}/cancelar`, { motivo: "desistiu" })).json.venda;
+    assert.equal(c.status, "cancelado");
+    assert.equal(c.paidCents, 66667);
+    assert.ok(!c.installments.some((x) => x.status === "pending"));
+  });
+
+  await test("Vouchers: desconto, procedimento e presente com saldo; validade, quantidade, limite por paciente e desfazer", async () => {
+    const pid = await paciente("Vera Voucher");
+    const pid2 = await paciente("Vitor Voucher");
+    const pid3 = await paciente("Vania Voucher");
+    const ate = addDaysToDateStr(hoje, 30);
+    const criar = (b) => dono("POST", "/vouchers", { title: "Campanha", validUntil: ate, quantity: 1, ...b });
+    assert.equal((await rec("POST", "/vouchers", {})).status, 403);
+    assert.equal((await criar({ kind: "desconto_pct", percent: 120 })).code, "INVALID_PERCENT");
+    assert.equal((await criar({ kind: "desconto_pct", percent: 10, validUntil: addDaysToDateStr(hoje, -1) })).code, "INVALID_DATE");
+    assert.equal((await criar({ kind: "desconto_pct", percent: 10, code: "verao10", quantity: 2 })).status, 201);
+    assert.equal((await criar({ kind: "desconto_pct", percent: 10, code: "VERAO10" })).code, "DUPLICATE_CODE");
+    const usar = (code, patientId, appointmentId) => rec("POST", "/vouchers/usar", { code, patientId, appointmentId });
+    const a = atendimento(pid);
+    assert.equal((await rec("POST", "/vouchers/conferir", { code: "VERAO10", patientId: pid, appointmentId: a })).json.discountCents, 2000);
+    assert.equal(preco(a), 20000);
+    const u = await usar(" verao10 ", pid, a);
+    assert.equal(u.json.priceCents, 18000);
+    assert.equal((await usar("VERAO10", pid, atendimento(pid))).code, "VOUCHER_PATIENT_LIMIT");
+    await usar("VERAO10", pid2, atendimento(pid2));
+    assert.equal((await usar("VERAO10", pid3, atendimento(pid3))).code, "VOUCHER_UNAVAILABLE");
+    await rec("POST", `/vouchers/usos/${u.json.usoId}/desfazer`);
+    assert.equal(preco(a), 20000);
+    assert.equal((await usar("VERAO10", pid3, atendimento(pid3))).status, 201);
+
+    const proc = (await criar({ kind: "procedimento", serviceId: servico.id })).json.vouchers[0];
+    assert.equal((await usar(proc.code, pid, atendimento(pid, { serviceId: "srv_toxina" }))).code, "VOUCHER_WRONG_SERVICE");
+    assert.equal((await usar(proc.code, pid, a)).json.priceCents, 0);
+
+    // Vale-presente: vários códigos, saldo que sobra, dinheiro entra na venda.
+    const vales = (await criar({ kind: "presente", amountCents: 30000, quantity: 3, saleMethod: "pix", giftTo: "Amiga" })).json.vouchers;
+    assert.equal(new Set(vales.map((v) => v.code)).size, 3);
+    assert.equal(db.prepare("SELECT amount_cents AS v FROM transactions WHERE category = 'vale_presente'").get().v, 90000);
+    assert.equal((await usar(vales[0].code, pid2, atendimento(pid2))).json.discountCents, 20000);
+    assert.equal((await usar(vales[0].code, pid2, atendimento(pid2))).json.discountCents, 10000);
+    assert.equal((await usar(vales[0].code, pid2, atendimento(pid2))).code, "VOUCHER_UNAVAILABLE");
+    // Na venda de plano, junto com a venda (e volta se cancelar sem uso).
+    const venda = (await rec("POST", "/planos/vendas", { patientId: pid3, planId: plano.id, voucherCode: vales[1].code })).json.venda;
+    assert.equal(venda.finalCents, 70000);
+    await dono("POST", `/planos/vendas/${venda.id}/cancelar`, { motivo: "desistiu" });
+    assert.equal((await rec("GET", `/vouchers/${vales[1].id}`)).json.voucher.balanceCents, 30000);
+    await dono("POST", `/vouchers/${vales[2].id}/ativo`, { active: false });
+    assert.equal((await usar(vales[2].code, pid2, atendimento(pid2))).code, "VOUCHER_UNAVAILABLE");
+    assert.equal((await med("GET", "/vouchers")).status, 403);
+  });
+
+  await test("Mensagens automáticas: nascem desligadas, mandam uma vez só, no horário, e respeitam SAIR e queda do WhatsApp", async () => {
+    const recebidas = [];
+    let quebrado = false;
+    const gw = http.createServer((q, r) => {
+      let b = "";
+      q.on("data", (c) => (b += c));
+      q.on("end", () => {
+        if (!quebrado) recebidas.push(JSON.parse(b));
+        r.writeHead(quebrado ? 500 : 201, { "Content-Type": "application/json" });
+        r.end("{}");
+      });
+    });
+    gw.listen(0, "127.0.0.1");
+    await new Promise((r) => gw.once("listening", r));
+    // Isola: só os pacientes criados aqui recebem.
+    db.prepare("UPDATE patients SET auto_msgs_off_at = ? WHERE clinic_id = ?").run(agora(), C);
+    const meioDia = new Date(`${hoje}T12:00:00-03:00`);
+    const noite = new Date(`${hoje}T23:00:00-03:00`);
+    const em = (ms) => new Date(meioDia.getTime() + ms);
+    const DIA = 86400e3;
+    const criadoAntes = new Date(meioDia.getTime() - 5 * DIA).toISOString();
+    const textos = () => recebidas.splice(0).map((m) => m.text);
+    const liga = async (kind, extra = {}) => assert.equal((await dono("PUT", `/automacoes/${kind}`, { enabled: true, ...extra })).status, 200);
+    const desliga = (kind) => dono("PUT", `/automacoes/${kind}`, { enabled: false });
+    const retro = (kind) => db.prepare("UPDATE message_automations SET enabled_at = ? WHERE kind = ?").run(new Date(meioDia.getTime() - 30 * DIA).toISOString(), kind);
+    try {
+      assert.equal((await rec("GET", "/automacoes")).status, 403);
+      assert.ok((await dono("GET", "/automacoes")).json.automacoes.every((a) => !a.enabled));
+      const pid = await paciente("Maria Auto", { birthDate: `1990-${hoje.slice(5)}` });
+
+      const futuro = atendimento(pid, { status: "scheduled", quando: em(20 * 3600e3), criado: criadoAntes });
+      assert.equal(await automacoes.rodar(meioDia), 0);
+      await liga("confirmacao");
+      assert.equal(await automacoes.rodar(meioDia), 0, "WhatsApp desligado: espera");
+      await dono("PUT", "/whatsapp/config", { provider: "waha", fields: { url: `http://127.0.0.1:${gw.address().port}`, apiKey: "k" } });
+      await dono("POST", "/whatsapp/provider", { provider: "waha" });
+      assert.equal(await automacoes.rodar(noite), 0, "fora do horário");
+      assert.equal(await automacoes.rodar(meioDia), 1);
+      const [t] = textos();
+      assert.ok(t.includes("Olá, Maria!") && t.includes(`/confirmar/cnf_${futuro}`) && !t.includes("{{"), t);
+      assert.equal(await automacoes.rodar(meioDia), 0, "não repete");
+      // Remarcou: confirma o horário novo.
+      db.prepare("UPDATE appointments SET starts_at = ? WHERE id = ?").run(toSaoPauloIso(em(22 * 3600e3)), futuro);
+      assert.equal(await automacoes.rodar(meioDia), 1);
+      // Visita com dois serviços: uma mensagem só, com os dois nomes. Repetição: um aviso de agendamento, não um por data.
+      const daVisita = [atendimento(pid, { status: "scheduled", quando: em(10 * 3600e3), criado: criadoAntes }), atendimento(pid, { status: "scheduled", quando: em(11 * 3600e3), criado: criadoAntes })];
+      for (const id of daVisita) db.prepare("UPDATE appointments SET visit_id = 'vis_t' WHERE id = ?").run(id);
+      textos();
+      assert.equal(await automacoes.rodar(meioDia), 1);
+      const [doPar] = textos();
+      assert.ok(doPar.includes(`cnf_${daVisita[0]}`), doPar);
+      await desliga("confirmacao");
+      db.prepare("UPDATE appointments SET status = 'cancelled' WHERE visit_id = 'vis_t'").run();
+      await liga("agendamento");
+      retro("agendamento");
+      const daSerie = [2, 9, 16].map((n) => atendimento(pid, { status: "scheduled", quando: em(n * DIA), criado: em(-3600e3).toISOString() }));
+      for (const id of daSerie) db.prepare("UPDATE appointments SET series_id = 'ser_t' WHERE id = ?").run(id);
+      assert.equal(await automacoes.rodar(meioDia), 1);
+      assert.ok(textos()[0].includes(`cnf_${daSerie[0]}`));
+      assert.equal(await automacoes.rodar(meioDia), 0);
+      db.prepare("DELETE FROM appointments WHERE series_id = 'ser_t' OR visit_id = 'vis_t'").run();
+      await desliga("agendamento");
+
+      // Agendamento: só o que foi marcado depois de ligar.
+      textos();
+      await liga("agendamento");
+      assert.equal(await automacoes.rodar(meioDia), 0);
+      db.prepare("UPDATE message_automations SET enabled_at = ? WHERE kind = 'agendamento'").run(new Date(meioDia.getTime() - 3600e3).toISOString());
+      atendimento(pid, { status: "scheduled", quando: em(5 * DIA), criado: meioDia.toISOString() });
+      assert.equal(await automacoes.rodar(meioDia), 1);
+      await desliga("agendamento");
+
+      // Aniversário: só para quem já foi atendido.
+      await liga("aniversario");
+      assert.equal(await automacoes.rodar(meioDia), 0);
+      const feito = atendimento(pid, { status: "completed", quando: em(-1 * DIA), criado: criadoAntes, fim: em(-1 * DIA).toISOString() });
+      textos();
+      assert.equal(await automacoes.rodar(meioDia), 1);
+      assert.ok(textos()[0].includes("Feliz aniversário, Maria"));
+      await desliga("aniversario");
+
+      await liga("pos", { prazo: 1 });
+      assert.equal(await automacoes.rodar(meioDia), 0, "atendimento de antes de ligar não conta");
+      retro("pos");
+      // Falha do WhatsApp: tenta de novo depois, no máximo 3 vezes.
+      quebrado = true;
+      assert.equal(await automacoes.rodar(meioDia), 0);
+      quebrado = false;
+      const envio = () => db.prepare("SELECT status, attempts FROM automation_sends WHERE kind = 'pos' AND ref = ?").get(feito);
+      assert.deepEqual({ ...envio() }, { status: "falhou", attempts: 1 });
+      db.prepare("UPDATE automation_sends SET created_at = '2020-01-01' WHERE kind = 'pos'").run();
+      assert.equal(await automacoes.rodar(meioDia), 1);
+      assert.equal(envio().attempts, 2);
+      await desliga("pos");
+
+      // Retorno: venceu o ciclo e não tem nada marcado.
+      const pr = await paciente("Rita Retorno");
+      atendimento(pr, { status: "completed", quando: em(-servico.return_cycle_days * DIA), criado: criadoAntes });
+      await liga("retorno");
+      retro("retorno");
+      textos();
+      assert.equal(await automacoes.rodar(meioDia), 1);
+      assert.ok(textos()[0].includes(servico.name));
+      await desliga("retorno");
+
+      // Cobrança com Pix; pago não recebe.
+      db.prepare("UPDATE clinics SET pix_key = 'teste@exemplo.com', pix_key_type = 'email' WHERE id = ?").run(C);
+      const venda = (await rec("POST", "/planos/vendas", { patientId: pr, planId: plano.id })).json.venda;
+      await liga("cobranca");
+      assert.equal(await automacoes.rodar(meioDia), 1);
+      const [cob] = textos();
+      assert.ok(cob.includes("R$") && cob.includes("000201") && !cob.includes("Rita Retorno"), cob);
+      assert.equal(await automacoes.rodar(em(4 * DIA)), 1, "atrasada: uma vez");
+      assert.equal(await automacoes.rodar(em(5 * DIA)), 0);
+      assert.equal(venda.finalCents, 100000);
+
+      // SAIR: para de receber; a recepção pode religar.
+      await rec("POST", "/planos/vendas", { patientId: pr, planId: plano.id });
+      const contato = db.prepare("SELECT id FROM wa_contacts WHERE patient_id = ?").get(pr).id;
+      db.prepare("INSERT INTO wa_messages (id, clinic_id, contact_id, direction, body, status, created_at) VALUES ('m_sair', ?, ?, 'in', 'Sair.', 'received', ?)").run(C, contato, agora());
+      assert.equal(await automacoes.rodar(meioDia), 0);
+      assert.equal((await rec("GET", `/patients/${pr}`)).status, 200);
+      assert.ok(db.prepare("SELECT auto_msgs_off_at AS v FROM patients WHERE id = ?").get(pr).v);
+      assert.equal((await rec("PUT", `/automacoes/paciente/${pr}`, { recebe: true })).json.recebe, true);
+      assert.equal((await med("PUT", `/automacoes/paciente/${pr}`, { recebe: true })).status, 403);
+    } finally {
+      gw.close();
+    }
+  });
+
+  await test("Caixa: abre, conta só dinheiro na gaveta, lança, desfaz e fecha com motivo se não bater", async () => {
+    assert.equal((await med("GET", "/caixa")).status, 403);
+    assert.equal((await rec("POST", "/caixa/movimentos", { kind: "entrada", amountCents: 100, description: "x" })).code, "CASH_CLOSED");
+    assert.equal((await rec("POST", "/caixa/abrir", { openingCents: "abc" })).status, 400);
+    const ab = await rec("POST", "/caixa/abrir", { openingCents: 10000 });
+    assert.equal(ab.status, 201, JSON.stringify(ab.json));
+    assert.equal(ab.json.caixa.gavetaCents, 10000);
+    assert.equal((await dono("POST", "/caixa/abrir", { openingCents: 0 })).code, "CASH_ALREADY_OPEN");
+
+    // Atendimento pago aparece sozinho; Pix não entra na gaveta.
+    const p = await paciente("Carla Caixa");
+    for (const [method, amountCents] of [["dinheiro", 20000], ["pix", 5000]]) {
+      const r = await rec("POST", `/dia/${atendimento(p)}/pagamento`, { method, amountCents });
+      assert.equal(r.status, 201, JSON.stringify(r.json));
+    }
+    const lanca = (kind, amountCents, extra = {}) => rec("POST", "/caixa/movimentos", { kind, amountCents, description: "Teste", ...extra });
+    assert.equal((await lanca("sangria", 9999999)).code, "INSUFFICIENT_CASH");
+    assert.equal((await lanca("sangria", 0)).code, "INVALID_AMOUNT");
+    assert.equal((await lanca("roubo", 100)).code, "INVALID_KIND");
+    await lanca("sangria", 5000);
+    await lanca("reforco", 1000);
+    await lanca("despesa", 3000);
+    await lanca("despesa", 700, { method: "pix" });
+    let cx = (await lanca("entrada", 2500)).json.caixa;
+    assert.equal(cx.gavetaCents, 10000 + 20000 - 5000 + 1000 - 3000 + 2500);
+    assert.equal(cx.entradasCents, 27500);
+    assert.equal(cx.despesaCents, 3700);
+
+    const avulsa = cx.itens.find((i) => i.kind === "entrada" && i.moveId);
+    cx = (await rec("POST", `/caixa/movimentos/${avulsa.moveId}/desfazer`)).json.caixa;
+    assert.equal(cx.gavetaCents, 23000);
+    assert.equal(db.prepare("SELECT status FROM transactions WHERE id = ?").get(avulsa.id).status, "cancelled");
+    assert.equal((await rec("POST", `/caixa/movimentos/${avulsa.moveId}/desfazer`)).status, 404);
+
+    // Despesa que a gestão lança no Financeiro não aparece para a recepção.
+    await dono("POST", "/finance/transactions", { type: "expense", description: "Despesa da gestão", amountCents: 4000, method: "dinheiro", status: "paid" });
+    const visto = await rec("GET", "/caixa");
+    assert.equal(visto.json.caixa.gavetaCents, 23000);
+    assert.ok(!visto.buf.toString().includes("Despesa da gestão"));
+
+    assert.equal((await rec("POST", "/caixa/fechar", { countedCents: 22000 })).code, "NOTE_REQUIRED");
+    const f = await rec("POST", "/caixa/fechar", { countedCents: 22000, note: "Troco errado" });
+    assert.equal(f.json.fechamento.diferencaCents, -1000);
+    assert.equal(f.json.caixa, null);
+    assert.equal(f.json.ultimoContadoCents, 22000);
+    assert.deepEqual(f.json.historico, [], "conferência antiga é da gestão");
+    assert.equal((await dono("GET", "/caixa")).json.historico[0].note, "Troco errado");
+    assert.equal((await rec("POST", "/caixa/abrir", { openingCents: 0 })).json.caixa.entradasCents, 0, "caixa novo começa do zero");
+  });
+
+  await test("Financeiro por período: bruto, despesas, líquido e serviços; só a gestão", async () => {
+    const url = `/finance/periodo?de=${hoje}&ate=${hoje}`;
+    const r = (await dono("GET", url)).json;
+    const total = (tipo) => db.prepare("SELECT amount_cents AS v, paid_at FROM transactions WHERE clinic_id = ? AND type = ? AND status = 'paid'").all(C, tipo).filter((t) => t.paid_at && toSaoPauloIso(t.paid_at).slice(0, 10) === hoje).reduce((s, t) => s + t.v, 0);
+    assert.equal(r.receitaCents, total("income"));
+    assert.equal(r.despesaCents, total("expense"));
+    assert.equal(r.resultadoCents, r.receitaCents - r.despesaCents - r.taxasCents);
+    assert.ok(r.servicos.find((s) => s.id === servico.id).cents >= 25000);
+    assert.equal((await rec("GET", url)).status, 403);
+    assert.equal((await dono("GET", `/finance/periodo?de=${hoje}&ate=2020-01-01`)).status, 400);
+  });
+
+  await test("Venda no caixa: produto e kit, desconto, pagamento dividido, lote que vence antes e desfazer tudo", async () => {
+    const ano = Number(hoje.slice(0, 4));
+    const cad = (name, extra = {}) => dono("POST", "/estoque/produtos", { name, unit: "un", packSize: 1, ...extra });
+    assert.equal((await cad("Ampola à venda", { tipo: "toxina", precoVenda: 100 })).code, "NOT_SELLABLE");
+    const creme = (await cad("Creme Venda", { precoVenda: 5000, codigo: "789000001" })).json.id;
+    const gel = (await cad("Gel Venda", { precoVenda: 3000 })).json.id;
+    assert.equal((await cad("Outro Creme", { codigo: "789000001" })).code, "BARCODE_EXISTS");
+    const entrada = (produtoId, embalagens, lote, validade) => dono("POST", "/estoque/entradas", { produtoId, embalagens, lote, validade });
+    await entrada(creme, 5, "NOVO", `${ano + 2}-01`);
+    await entrada(creme, 2, "VELHO", `${ano + 1}-01`);
+    await entrada(creme, 9, "VENCIDO", `${ano - 1}-01`);
+    await entrada(gel, 4, "", "");
+    const kitBase = { name: "Kit Venda", preco: 7000, itens: [{ produtoId: creme, qty: 1 }, { produtoId: gel, qty: 2 }] };
+    assert.equal((await rec("POST", "/estoque/kits", kitBase)).status, 403);
+    assert.equal((await dono("POST", "/estoque/kits", { ...kitBase, itens: [] })).code, "INVALID_ITEMS");
+    const kit = (await dono("POST", "/estoque/kits", kitBase)).json.id;
+
+    assert.equal((await med("GET", "/caixa/catalogo")).status, 403);
+    const cat = (await rec("GET", "/caixa/catalogo")).json;
+    assert.deepEqual([cat.produtos.find((p) => p.id === creme).tem, cat.kits.find((k) => k.id === kit).tem], [7, 2], "vencido não conta");
+    const saldo = async (id) => Object.fromEntries((await dono("GET", "/estoque")).json.produtos.find((p) => p.id === id).lotes.map((l) => [l.lote, l.saldo]));
+    const pid = await paciente("Compra Teste");
+    assert.deepEqual((await rec("GET", "/patients?q=compra%20tes&limit=6")).json.patients.map((p) => p.id), [pid], "a busca filtra pelo texto digitado");
+    // 3 cremes + 1 kit = 220,00; menos 20,00.
+    const itens = [{ kind: "produto", id: creme, qty: 3 }, { kind: "kit", id: kit, qty: 1 }];
+    const venda = { itens, discountCents: 2000, totalCents: 20000, patientId: pid, pagamentos: [{ method: "dinheiro", amountCents: 5000 }, { method: "pix", amountCents: 15000 }] };
+    const conta = () => ["sales", "transactions", "cash_moves", "stock_moves"].map((x) => db.prepare(`SELECT COUNT(*) AS n FROM ${x}`).get().n).join();
+    const antes = conta();
+    const caixaAntes = (await rec("GET", "/caixa")).json.caixa;
+    for (const [muda, code] of [
+      [{ totalCents: 19000 }, "PRICE_CHANGED"],
+      [{ pagamentos: [{ method: "pix", amountCents: 19999 }] }, "PAYMENT_MISMATCH"],
+      [{ pagamentos: [{ method: "fiado", amountCents: 20000 }] }, "INVALID_METHOD"],
+      [{ discountCents: 22000 }, "INVALID_DISCOUNT"],
+      [{ itens: [{ kind: "produto", id: creme, qty: 1.5 }] }, "INVALID_QTY"],
+      [{ itens: [{ kind: "produto", id: "nao_existe", qty: 1 }] }, "ITEM_UNAVAILABLE"],
+      [{ itens: [{ kind: "produto", id: creme, qty: 7 }, { kind: "kit", id: kit, qty: 1 }], discountCents: 0, totalCents: 42000, pagamentos: [{ method: "pix", amountCents: 42000 }] }, "INSUFFICIENT_STOCK"],
+    ]) assert.equal((await rec("POST", "/caixa/vendas", { ...venda, ...muda })).code, code);
+    assert.equal(conta(), antes, "venda recusada não grava nada");
+    assert.equal((await med("POST", "/caixa/vendas", venda)).status, 403);
+
+    const r = await rec("POST", "/caixa/vendas", venda);
+    assert.equal(r.status, 201, JSON.stringify(r.json));
+    assert.deepEqual(await saldo(creme), { NOVO: 3, VENCIDO: 9 }, "sai primeiro o que vence antes");
+    assert.deepEqual(await saldo(gel), { "": 2 });
+    assert.equal(r.json.caixa.gavetaCents - caixaAntes.gavetaCents, 5000);
+    assert.equal(r.json.caixa.entradasCents - caixaAntes.entradasCents, 20000);
+    const linha = r.json.caixa.itens.find((i) => i.vendaId === r.json.venda.id && i.method === "pix");
+    assert.deepEqual([linha.texto, linha.detalhe], ["Compra Teste", "3x Creme Venda, Kit Venda"]);
+    const doDia = async () => (await dono("GET", `/finance/periodo?de=${hoje}&ate=${hoje}`)).json.produtos.filter((p) => [creme, kit].includes(p.id));
+    assert.deepEqual((await doDia()).map((p) => [p.name, p.n, p.cents]), [["Creme Venda", 3, 13636], ["Kit Venda", 1, 6364]], "desconto dividido, sem perder centavo");
+
+    // Pelo Estoque não se desfaz só a metade.
+    const mov = (await dono("GET", `/estoque/movimentos?produtoId=${gel}`)).json.movimentos.find((m) => m.kind === "venda");
+    assert.equal(mov.podeDesfazer, false);
+    assert.equal((await dono("POST", `/estoque/movimentos/${mov.id}/desfazer`)).code, "SALE_MOVE");
+    const volta = await rec("POST", `/caixa/movimentos/${linha.moveId}/desfazer`);
+    assert.equal(volta.json.caixa.gavetaCents, caixaAntes.gavetaCents);
+    assert.equal(volta.json.caixa.entradasCents, caixaAntes.entradasCents);
+    assert.deepEqual(await saldo(creme), { NOVO: 5, VELHO: 2, VENCIDO: 9 });
+    assert.deepEqual(await saldo(gel), { "": 4 });
+    assert.deepEqual(await doDia(), []);
+
+    // Fora de uso sai da venda, sozinho e dentro do kit.
+    await dono("PUT", `/estoque/produtos/${gel}`, { name: "Gel Venda", unit: "un", packSize: 1, active: false });
+    const depois = (await rec("GET", "/caixa/catalogo")).json;
+    assert.ok(!depois.kits.some((k) => k.id === kit) && !depois.produtos.some((p) => p.id === gel));
+  });
+
+  await test("Materiais do serviço: concluir baixa uma vez, reabrir devolve, falta de saldo não segura o atendimento", async () => {
+    const produto = async (name, extra = {}) => (await dono("POST", "/estoque/produtos", { name, unit: "un", packSize: 1, ...extra })).json.id;
+    const gaze = await produto("Gaze Serviço");
+    const cera = await produto("Cera Serviço", { unit: "mg" });
+    const toxina = await produto("Toxina Serviço", { tipo: "toxina", unit: "U" });
+    await dono("POST", "/estoque/entradas", { produtoId: gaze, embalagens: 5 });
+    const base = { name: "Serviço com material", category: "Facial", durationMin: 30, priceCents: 10000 };
+    assert.equal((await dono("POST", "/studio/services", { ...base, materiais: [{ produtoId: toxina, qty: 1 }] })).code, "INJECTABLE_MATERIAL");
+    assert.ok(!db.prepare("SELECT 1 FROM services WHERE name = ?").get(base.name), "erro no material não cria o serviço");
+    const srv = (await dono("POST", "/studio/services", { ...base, materiais: [{ produtoId: gaze, qty: 2 }, { produtoId: cera, qty: "1,5" }] })).json.service;
+    assert.deepEqual(srv.materiais, [{ produtoId: gaze, qty: 2 }, { produtoId: cera, qty: 1.5 }]);
+    assert.ok(!(await rec("GET", "/studio/services")).buf.toString().includes("materiais"));
+    await dono("PATCH", `/studio/services/${srv.id}`, { featured: false });
+    const saldo = async (id) => (await dono("GET", "/estoque")).json.produtos.find((p) => p.id === id).saldo;
+    const pid = await paciente("Material Teste");
+    const marcar = () => {
+      const id = `apt_mat_${Math.random().toString(36).slice(2)}`;
+      db.prepare("INSERT INTO appointments (id, clinic_id, patient_id, professional_id, service_id, kind, title, starts_at, ends_at, duration_min, status, confirm_token, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'consultation', 'Serviço com material', ?, ?, 30, 'in_progress', ?, ?, ?)").run(id, C, pid, prof, srv.id, toSaoPauloIso(agora()), toSaoPauloIso(new Date(Date.now() + 30 * 60e3)), id, agora(), agora());
+      return id;
+    };
+    const a = marcar();
+    assert.equal((await med("POST", `/dia/${a}/finalizar`, { tipo: "liberar" })).status, 200);
+    assert.deepEqual([await saldo(gaze), await saldo(cera)], [3, -1.5], "sem saldo fica negativo para contar");
+    assert.equal((await rec("PATCH", `/appointments/${a}`, { notes: "Só uma observação" })).status, 200);
+    assert.equal((await rec("POST", `/appointments/${a}/status`, { status: "completed" })).status, 200);
+    assert.equal(await saldo(gaze), 3, "não baixa duas vezes");
+    await rec("POST", `/appointments/${a}/status`, { status: "in_progress" });
+    assert.deepEqual([await saldo(gaze), await saldo(cera)], [5, 0]);
+    await rec("PATCH", `/appointments/${a}`, { status: "completed" });
+    await rec("POST", `/appointments/${marcar()}/status`, { status: "completed" });
+    await rec("POST", `/appointments/${marcar()}/status`, { status: "completed" });
+    assert.deepEqual([await saldo(gaze), await saldo(cera)], [-1, -4.5]);
+    const m = (await dono("GET", `/estoque/movimentos?produtoId=${gaze}`)).json.movimentos[0];
+    assert.deepEqual([m.kind, m.paciente, m.note], ["servico", "Material Teste", "Serviço com material"]);
+  });
+
+  await test("Contas: forma de pagamento escolhe a conta, a taxa e o dia em que cai; transferência, acerto e extrato; só a gestão", async () => {
+    for (const [m, u] of [["GET", "/finance/contas"], ["POST", "/finance/contas"], ["PUT", "/finance/formas"], ["GET", "/finance/repasses"], ["POST", "/finance/repasses"]]) {
+      assert.equal((await rec(m, u, m === "GET" ? undefined : {})).status, 403);
+      assert.equal((await med(m, u, m === "GET" ? undefined : {})).status, 403);
+    }
+    const criar = (name, saldoCents, kind = "banco") => dono("POST", "/finance/contas", { name, kind, saldoCents });
+    assert.equal((await criar("", 0)).code, "MISSING_NAME");
+    assert.equal((await criar("Banco T", "")).code, "INVALID_AMOUNT");
+    await criar("Banco T", 100000);
+    assert.equal((await criar("banco t", 0)).code, "ACCOUNT_EXISTS");
+    const achar = (r, nome) => r.json.contas.find((c) => c.name === nome);
+    let r = await criar("Gaveta T", 0, "dinheiro");
+    const [banco, gaveta] = [achar(r, "Banco T").id, achar(r, "Gaveta T").id];
+    const outra = db.prepare("SELECT id FROM clinics WHERE id != ? LIMIT 1").get(C).id;
+    db.prepare("INSERT INTO finance_accounts (id, clinic_id, name, since, created_at) VALUES ('cta_outra', ?, 'De outra clínica', ?, ?)").run(outra, agora(), agora());
+    assert.equal((await dono("PUT", "/finance/formas", { formas: [{ method: "pix", accountId: "cta_outra" }] })).code, "INVALID_ACCOUNT");
+    assert.equal((await dono("PUT", "/finance/formas", { formas: [{ method: "pix", accountId: banco, feePct: 31 }] })).code, "INVALID_FEE");
+    assert.equal((await dono("GET", "/finance/contas/cta_outra/extrato?de=2026-01-01&ate=2026-01-02")).status, 404);
+    const formas = [{ method: "pix", accountId: banco }, { method: "dinheiro", accountId: gaveta }, { method: "cartao_credito", accountId: banco, feePct: 3.5, days: 30 }, { method: "cartao_debito", accountId: null, feePct: 0, days: 0 }];
+    assert.equal((await dono("PUT", "/finance/formas", { formas })).status, 200);
+    assert.equal((await dono("PUT", `/finance/contas/${banco}`, { active: false })).code, "ACCOUNT_IN_USE");
+
+    const p = await paciente("Conta Teste");
+    const pagar = async (method, amountCents) => (await rec("POST", `/dia/${atendimento(p)}/pagamento`, { method, amountCents })).json.transactionId;
+    const cartao = await pagar("cartao_credito", 10000);
+    await pagar("pix", 5000);
+    await pagar("dinheiro", 2000);
+    const despesa = await dono("POST", "/finance/transactions", { type: "expense", category: "aluguel", description: "Aluguel T", amountCents: 3000, method: "pix", status: "paid", accountId: gaveta });
+    assert.equal(despesa.status, 201);
+    const saldos = async () => { const e = await dono("GET", "/finance/contas"); return [achar(e, "Banco T"), achar(e, "Gaveta T")].flatMap((c) => [c.saldoCents, c.aCairCents]); };
+    assert.deepEqual(await saldos(), [105000, 9650, -1000, 0], "crédito desconta 3,5% e só cai em 30 dias; a despesa sai da conta escolhida");
+
+    assert.equal((await dono("POST", "/finance/contas/transferir", { deId: banco, paraId: banco, amountCents: 1 })).code, "INVALID_ACCOUNT");
+    await dono("POST", "/finance/contas/transferir", { deId: banco, paraId: gaveta, amountCents: 4000 });
+    assert.deepEqual(await saldos(), [101000, 9650, 3000, 0]);
+    assert.equal((await dono("POST", `/finance/contas/${gaveta}/acertar`, { saldoCents: 2500 })).json.diferencaCents, -500);
+    const ext = async (id, de = hoje, ate = hoje) => (await dono("GET", `/finance/contas/${id}/extrato?de=${de}&ate=${ate}`)).json;
+    let e = await ext(gaveta);
+    assert.deepEqual([e.inicioCents, e.fimCents, e.linhas.map((l) => l.valorCents)], [0, 2500, [-500, 4000, -3000, 2000]]);
+    assert.equal((await dono("POST", `/finance/contas/movimentos/${e.linhas[0].id}/desfazer`)).status, 200);
+    assert.equal((await saldos())[2], 3000);
+
+    // Mudar a regra não mexe no que já foi pago; o lançamento se corrige um a um.
+    await dono("PUT", "/finance/formas", { formas: [{ method: "cartao_credito", accountId: gaveta, feePct: 10, days: 0 }] });
+    assert.deepEqual(await saldos(), [101000, 9650, 3000, 0]);
+    assert.ok(!(await ext(banco)).linhas.some((l) => l.id === cartao), "ainda não caiu");
+    assert.equal((await dono("PUT", `/finance/contas/lancamentos/${cartao}`, { feeCents: 10001 })).code, "INVALID_FEE");
+    await dono("PUT", `/finance/contas/lancamentos/${cartao}`, { feeCents: 500, dia: hoje });
+    assert.deepEqual(await saldos(), [110500, 0, 3000, 0]);
+    assert.ok((await ext(banco)).linhas.some((l) => l.id === cartao && l.taxaCents === 500));
+
+    // Trocar a forma refaz conta e taxa; voltar para pendente limpa.
+    await dono("PATCH", `/finance/transactions/${cartao}`, { method: "cartao_debito" });
+    const tx = () => ({ ...db.prepare("SELECT account_id, fee_cents, settle_on FROM transactions WHERE id = ?").get(cartao) });
+    assert.deepEqual(tx(), { account_id: null, fee_cents: 0, settle_on: null });
+    assert.ok((await ext("sem")).linhas.some((l) => l.id === cartao));
+    await dono("PATCH", `/finance/transactions/${cartao}`, { method: "cartao_credito" });
+    assert.deepEqual(tx(), { account_id: gaveta, fee_cents: 1000, settle_on: null });
+    await dono("PATCH", `/finance/transactions/${cartao}`, { status: "pending" });
+    assert.deepEqual(tx(), { account_id: null, fee_cents: 0, settle_on: null });
+    await dono("DELETE", `/finance/transactions/${cartao}`);
+  });
+
+  await test("Repasse: desconta taxa e custo uma vez por atendimento, paga, trava o que foi pago e desfaz", async () => {
+    const quem = (await dono("POST", "/studio/professionals", { name: "Dra. Repasse Teste", role: "Esteticista", cboCode: "322130", commissionPct: 40 })).json.professional.id;
+    const srv = (await dono("POST", "/studio/services", { name: "Serviço Repasse", category: "Facial", durationMin: 30, priceCents: 30000, costCents: 6000 })).json.service.id;
+    const pid = await paciente("Paga Repasse");
+    const apt = (status) => { const id = atendimento(pid, { serviceId: srv, status, preco: 30000 }); db.prepare("UPDATE appointments SET professional_id = ? WHERE id = ?").run(quem, id); return id; };
+    await dono("PUT", "/finance/formas", { formas: [{ method: "cartao_credito", feePct: 5, days: 0 }, { method: "pix" }] });
+    const a = apt("completed");
+    const pagar = async (id, method, amountCents) => { const r = await rec("POST", `/dia/${id}/pagamento`, { method, amountCents }); assert.equal(r.status, 201, JSON.stringify(r.json)); return r.json.transactionId; };
+    const t1 = await pagar(a, "pix", 5000);
+    const t2 = await pagar(a, "cartao_credito", 20000);
+    const url = `/finance/repasses?de=${hoje}&ate=${hoje}`;
+    const meu = async () => (await dono("GET", url)).json.profissionais.find((x) => x.id === quem);
+    const nums = (x) => [x.bruto, x.taxa, x.custo, x.repasse];
+    const cfg = (descontaTaxa, custo) => dono("PUT", "/finance/repasses/config", { descontaTaxa, custo });
+    assert.deepEqual(nums(await meu()), [25000, 0, 0, 10000], "sem configurar, é o percentual sobre o recebido");
+    assert.equal((await cfg(true, "outro")).code, "INVALID_COST_MODE");
+    await cfg(true, "cadastro");
+    // Custo de 60,00: 50,00 no primeiro pagamento e 10,00 no segundo. Base: 250 - 10 - 60 = 180.
+    assert.deepEqual(nums(await meu()), [25000, 1000, 6000, 7200]);
+    const falta = await pagar(apt("no_show"), "pix", 1000);
+    assert.deepEqual(nums(await meu()), [26000, 1000, 6000, 7600], "falta não tem custo");
+
+    const pedido = { professionalId: quem, de: hoje, ate: hoje, method: "pix", totalCents: 7600 };
+    assert.equal((await dono("POST", "/finance/repasses", { ...pedido, totalCents: 7000 })).code, "AMOUNT_CHANGED");
+    assert.equal((await dono("POST", "/finance/repasses", { ...pedido, method: "fiado" })).code, "INVALID_METHOD");
+    assert.equal((await dono("POST", "/finance/transactions", { type: "expense", category: "repasse", description: "x", amountCents: 1, status: "paid" })).code, "INVALID_CATEGORY");
+    const mes = hoje.slice(0, 7);
+    const doMes = async () => (await dono("GET", `/reports/month?month=${mes}`)).json;
+    const m0 = await doMes();
+    const s0 = (await dono("GET", `/finance/summary?from=${hoje}&to=${hoje}`)).json.summary;
+    const pg = await dono("POST", "/finance/repasses", pedido);
+    assert.equal(pg.status, 201, JSON.stringify(pg.json));
+    const id = pg.json.repasseId;
+    const m1 = await doMes();
+    assert.deepEqual([m1.summary.resultCents, m1.summary.payoutCents], [m0.summary.resultCents, m0.summary.payoutCents], "pagar não desconta duas vezes do resultado");
+    const s1 = (await dono("GET", `/finance/summary?from=${hoje}&to=${hoje}`)).json.summary;
+    assert.deepEqual([s1.expensesCents - s0.expensesCents, s1.netAfterPayoutsCents], [7600, s0.netAfterPayoutsCents]);
+    const srvMes = m1.byService.find((x) => x.serviceId === srv);
+    assert.deepEqual([srvMes.producedCents, srvMes.costCents, srvMes.commissionCents], [30000, 6000, 9600]);
+
+    assert.deepEqual(nums(await meu()), [0, 0, 0, 0]);
+    assert.equal((await dono("POST", "/finance/repasses", { ...pedido, totalCents: 0 })).code, "NOTHING_TO_PAY");
+    const saida = db.prepare("SELECT transaction_id AS t FROM payouts WHERE id = ?").get(id).t;
+    for (const [m, u, b] of [["DELETE", t1], ["PATCH", t2, { amountCents: 1 }], ["DELETE", saida], ["PATCH", saida, { category: "aluguel" }]]) assert.equal((await dono(m, `/finance/transactions/${u}`, b)).code, "PAYOUT_LOCKED");
+    assert.equal((await dono("PUT", `/finance/contas/lancamentos/${t2}`, { feeCents: 1 })).code, "PAYOUT_LOCKED");
+    assert.equal((await dono("PATCH", `/finance/transactions/${t2}`, { description: "Só o texto" })).status, 200);
+
+    // Mudar percentual e desconto depois não altera o que foi pago; o custo já descontado não volta.
+    await dono("PATCH", `/studio/professionals/${quem}`, { commissionPct: 50 });
+    const t3 = await pagar(a, "pix", 5000);
+    assert.deepEqual(nums(await meu()), [5000, 0, 0, 2500]);
+    const comp = (await dono("GET", `/finance/repasses/${id}`)).json;
+    assert.deepEqual([comp.repasse, comp.itens.length, comp.itens.find((i) => i.id === t1).custo, comp.itens.find((i) => i.id === t2).custo], [7600, 3, 5000, 1000]);
+    assert.equal((await rec("GET", `/finance/repasses/${id}`)).status, 403);
+
+    assert.equal((await dono("POST", `/finance/repasses/${id}/desfazer`)).status, 200);
+    assert.equal(db.prepare("SELECT status FROM transactions WHERE id = ?").get(saida).status, "cancelled");
+    assert.deepEqual(nums(await meu()), [31000, 1000, 6000, 12000]);
+    // Acerto feito por fora: marca como pago sem lançar despesa.
+    const fora = await dono("POST", "/finance/repasses", { professionalId: quem, de: hoje, ate: hoje, totalCents: 12000, lancar: false });
+    assert.equal(fora.json.pagos[0].lancado, false);
+    assert.equal(db.prepare("SELECT transaction_id AS t FROM payouts WHERE id = ?").get(fora.json.repasseId).t, null);
+    assert.ok(t3 && falta);
+
+    // Custo pelo estoque: preço de compra do lote, só do que saiu.
+    const creme = (await dono("POST", "/estoque/produtos", { name: "Creme Repasse", unit: "un", packSize: 1 })).json.id;
+    await dono("POST", "/estoque/entradas", { produtoId: creme, embalagens: 10, totalCents: 5000 });
+    const usa = (await dono("POST", "/studio/services", { name: "Usa creme", category: "Facial", durationMin: 30, priceCents: 10000, costCents: 9999, materiais: [{ produtoId: creme, qty: 3 }] })).json.service.id;
+    await cfg(false, "estoque");
+    const b = atendimento(pid, { serviceId: usa, status: "in_progress" });
+    db.prepare("UPDATE appointments SET professional_id = ? WHERE id = ?").run(quem, b);
+    await rec("POST", `/appointments/${b}/status`, { status: "completed" });
+    await pagar(b, "pix", 10000);
+    assert.deepEqual(nums(await meu()), [10000, 0, 1500, 4250]);
+    await cfg(false, "nao");
+  });
+
+  await test("Venda completa: serviço, atendimento e produto juntos, comissão por item, parcelas com taxa própria e valor em aberto", async () => {
+    const q = (sql, ...a) => db.prepare(sql).get(...a);
+    const formas = (await dono("GET", "/finance/contas")).json.formas;
+    const credito = formas.find((f) => f.method === "cartao_credito");
+    const banco = (await dono("POST", "/finance/contas", { name: "Banco do parcelado", kind: "banco", saldoCents: 0 })).json.contas.find((c) => c.name === "Banco do parcelado").id;
+    const poe = (x) => dono("PUT", "/finance/formas", { formas: [{ ...credito, ...x }] });
+    assert.equal((await poe({ taxas: { 13: 5 } })).code, "INVALID_INSTALLMENTS");
+    assert.equal((await poe({ taxas: { 3: 31 } })).code, "INVALID_FEE");
+    assert.equal((await poe({ accountId: banco, feePct: 3, days: 30, taxas: { 3: 4.5 }, mensal: true })).status, 200);
+    const creme = (await dono("POST", "/estoque/produtos", { name: "Serum Completa", unit: "un", packSize: 1, precoVenda: 10000 })).json.id;
+    await dono("POST", "/estoque/entradas", { produtoId: creme, embalagens: 5 });
+    db.prepare("UPDATE services SET commission_pct = NULL, cost_cents = 2000 WHERE id = ?").run(servico.id);
+    db.prepare("UPDATE professionals SET commission_pct = 40 WHERE id = ?").run(prof);
+    await dono("PUT", "/finance/repasses/config", { descontaTaxa: true, custo: "cadastro", produtoPct: 10 });
+    const pid = await paciente("Venda Completa");
+    const apt = atendimento(pid, { preco: 30000 });
+
+    const cat = (await rec("GET", "/caixa/catalogo")).json;
+    const lista = cat.servicos.find((s) => s.id === servico.id).preco;
+    assert.deepEqual([cat.gestao, cat.taxas], [false, {}], "taxa é da gestão");
+    assert.equal((await dono("GET", "/caixa/catalogo")).json.taxas.cartao_credito[3], 4.5);
+    const doPac = async () => (await rec("GET", `/caixa/atendimentos?patientId=${pid}`)).json.atendimentos;
+    assert.deepEqual((await doPac()).map((a) => [a.id, a.preco]), [[apt, 30000]]);
+    assert.equal((await med("GET", `/caixa/atendimentos?patientId=${pid}`)).status, 403);
+
+    // Atendimento 300 (com 50 de desconto), serviço avulso com profissional e produto com profissional.
+    const itens = [
+      { kind: "atendimento", id: apt, qty: 1, descontoCents: 5000 },
+      { kind: "servico", id: servico.id, qty: 1, professionalId: prof },
+      { kind: "produto", id: creme, qty: 1, professionalId: prof },
+    ];
+    const total = 25000 + lista + 10000;
+    const base = { itens, discountCents: 0, totalCents: total, patientId: pid, pagamentos: [{ method: "cartao_credito", amountCents: 15000, parcelas: 3 }], emAberto: true, vence: addDaysToDateStr(hoje, 10) };
+    const conta = () => ["sales", "transactions", "cash_moves", "stock_moves"].map((x) => q(`SELECT COUNT(*) AS n FROM ${x}`).n).join();
+    const antes = conta();
+    for (const [muda, code] of [
+      [{ emAberto: false }, "PAYMENT_MISMATCH"],
+      [{ patientId: undefined, itens: itens.slice(1), totalCents: undefined }, "PATIENT_REQUIRED"],
+      [{ pagamentos: [{ method: "pix", amountCents: 15000, parcelas: 2 }] }, "INVALID_INSTALLMENTS"],
+      [{ pagamentos: [{ method: "pix", amountCents: 100, pagoEm: addDaysToDateStr(hoje, 1) }] }, "INVALID_DATE"],
+      [{ vence: addDaysToDateStr(hoje, -1) }, "INVALID_DATE"],
+      [{ itens: [{ ...itens[1], precoCents: 100 }], totalCents: 100 }, "PRICE_FORBIDDEN"],
+      [{ itens: [itens[0], itens[0]] }, "DUPLICATE_ITEM"],
+      [{ itens: [{ ...itens[1], professionalId: "outro" }] }, "INVALID_PROFESSIONAL"],
+      [{ itens: [{ kind: "atendimento", id: "apt_x", qty: 1 }] }, "ITEM_UNAVAILABLE"],
+    ]) assert.equal((await rec("POST", "/caixa/vendas", { ...base, ...muda })).code, code);
+    assert.equal(conta(), antes, "venda recusada não grava nada");
+
+    const r = await rec("POST", "/caixa/vendas", base);
+    assert.equal(r.status, 201, JSON.stringify(r.json));
+    const vid = r.json.venda.id;
+    assert.equal(r.json.venda.faltaCents, total - 15000);
+    assert.equal("taxasCents" in r.json.caixa, false, "taxa não aparece para a recepção");
+    assert.equal(r.json.caixa.itens.filter((i) => i.vendaId === vid).length, 1, "uma linha por forma, mesmo com três itens");
+    assert.equal(preco(apt), 25000, "o atendimento passa a valer o cobrado");
+    assert.deepEqual(await doPac(), [], "em aberto numa venda, não entra em outra");
+    const txs = db.prepare("SELECT * FROM transactions WHERE sale_id = ?").all(vid);
+    const soma = (f) => txs.filter(f).reduce((n, t) => n + t.amount_cents, 0);
+    assert.deepEqual([soma((t) => t.status === "paid"), soma((t) => t.status === "pending"), soma((t) => t.appointment_id === apt)], [15000, total - 15000, 25000]);
+    assert.ok(txs.filter((t) => t.status === "paid").every((t) => t.fee_cents === Math.round(t.amount_cents * 0.045) && t.settle_parts === 3 && t.settle_on === addDaysToDateStr(hoje, 30)));
+
+    // O dinheiro do cartão cai em três vezes, uma a cada 30 dias, e as partes somam o líquido.
+    const cta = txs.find((t) => t.status === "paid").account_id;
+    const cai = (await dono("GET", `/finance/contas/${cta}/extrato?de=${addDaysToDateStr(hoje, 1)}&ate=${addDaysToDateStr(hoje, 100)}`)).json.linhas.filter((l) => txs.some((t) => t.id === l.id));
+    assert.deepEqual([...new Set(cai.map((l) => l.dia))].sort(), [30, 60, 90].map((d) => addDaysToDateStr(hoje, d)));
+    assert.equal(cai.reduce((n, l) => n + l.valorCents, 0), txs.filter((t) => t.status === "paid").reduce((n, t) => n + t.amount_cents - t.fee_cents, 0));
+
+    // Só se recebe e se muda pela venda.
+    assert.equal((await rec("POST", `/dia/${apt}/pagamento`, { method: "pix", amountCents: 100 })).code, "SALE_OPEN");
+    const pend = txs.find((t) => t.status === "pending").id;
+    assert.equal((await dono("DELETE", `/finance/transactions/${pend}`)).code, "SALE_LOCKED");
+    assert.equal((await dono("PATCH", `/finance/transactions/${pend}`, { status: "cancelled" })).code, "SALE_LOCKED");
+
+    const falta = total - 15000;
+    assert.ok((await rec("GET", "/caixa/vendas?abertas=1")).json.vendas.some((v) => v.id === vid && v.faltaCents === falta && v.vence === base.vence));
+    const receber = (body) => rec("POST", `/caixa/vendas/${vid}/receber`, body);
+    assert.equal((await receber({ pagamentos: [{ method: "pix", amountCents: falta + 1 }] })).code, "PAYMENT_MISMATCH");
+    const parte = await receber({ pagamentos: [{ method: "dinheiro", amountCents: 7001 }] });
+    assert.equal(parte.json.venda.faltaCents, falta - 7001);
+    const linha = parte.json.caixa.itens.find((i) => i.recebimento && i.vendaId === vid);
+    assert.equal(linha.amountCents, 7001);
+    const volta = await rec("POST", `/caixa/movimentos/${linha.moveId}/desfazer`);
+    assert.equal(volta.status, 200);
+    let det = (await rec("GET", `/caixa/vendas/${vid}`)).json.venda;
+    assert.deepEqual([det.faltaCents, det.pagamentos.length, det.pagamentos[0].parcelas, det.podeDesfazer], [falta, 1, 3, true], "desfazer o recebimento só volta aquela parte");
+    assert.equal((await receber({ pagamentos: [{ method: "pix", amountCents: falta }] })).json.venda.faltaCents, 0);
+    assert.equal((await receber({ pagamentos: [{ method: "pix", amountCents: 1 }] })).code, "PAYMENT_MISMATCH");
+    det = (await rec("GET", `/caixa/vendas/${vid}`)).json.venda;
+    assert.deepEqual([det.descontoCents, det.itens.map((i) => i.netCents)], [5000, [25000, lista, 10000]]);
+
+    // Comissão: 40% do atendimento e do serviço, com taxa e custo; 10% do produto.
+    const rp = async () => (await dono("GET", `/finance/repasses?de=${hoje}&ate=${hoje}`)).json.profissionais.find((p) => p.id === prof).itens.filter((i) => txs.some((t) => t.id === i.id) || db.prepare("SELECT 1 FROM transactions WHERE id = ? AND sale_id = ?").get(i.id, vid));
+    const linhas = await rp();
+    const de = (t) => linhas.filter((i) => i.texto.includes(t));
+    assert.deepEqual([...new Set(de("Serum Completa").map((i) => i.pct))], [10]);
+    assert.equal(de("Serum Completa").reduce((n, i) => n + i.custo, 0), 0);
+    assert.equal(linhas.reduce((n, i) => n + i.custo, 0), 4000, "um custo do atendimento e um do serviço avulso");
+    assert.equal(linhas.reduce((n, i) => n + i.bruto, 0), total);
+
+    // Venda que entrou em repasse pago não se desfaz; sem o repasse, volta tudo.
+    db.prepare("INSERT INTO payouts (id, clinic_id, professional_name, date_from, date_to, gross_cents, fee_cents, cost_cents, amount_cents, created_at) VALUES ('rep_x', ?, 'T', ?, ?, 0, 0, 0, 0, ?)").run(C, hoje, hoje, agora());
+    db.prepare("INSERT INTO payout_items (transaction_id, payout_id, day, gross_cents, fee_cents, cost_cents, pct, amount_cents) VALUES (?, 'rep_x', ?, 0, 0, 0, 0, 0)").run(linhas[0].id, hoje);
+    assert.equal((await rec("POST", `/caixa/vendas/${vid}/desfazer`)).code, "PAYOUT_LOCKED");
+    assert.equal((await rec("GET", `/caixa/vendas/${vid}`)).json.venda.desfeita, false, "nada pela metade");
+    db.prepare("DELETE FROM payouts WHERE id = 'rep_x'").run();
+    assert.equal((await med("POST", `/caixa/vendas/${vid}/desfazer`)).status, 403);
+    assert.equal((await rec("POST", `/caixa/vendas/${vid}/desfazer`)).status, 200);
+    assert.equal((await rec("POST", `/caixa/vendas/${vid}/desfazer`)).code, "SALE_UNDONE");
+    assert.equal(preco(apt), 30000);
+    assert.equal(q("SELECT COUNT(*) AS n FROM transactions WHERE sale_id = ? AND status != 'cancelled'", vid).n, 0);
+    assert.deepEqual((await doPac()).map((a) => a.preco), [30000]);
+    assert.equal((await dono("GET", "/estoque")).json.produtos.find((p) => p.id === creme).lotes[0].saldo, 5);
+
+    // A gestão muda o preço; recebimento de outro dia não entra no caixa de hoje.
+    const cx = (await dono("GET", "/caixa")).json.caixa;
+    const ontem = addDaysToDateStr(hoje, -5);
+    const v2 = await dono("POST", "/caixa/vendas", { itens: [{ kind: "servico", id: servico.id, qty: 2, precoCents: 12345 }], totalCents: 24690, pagamentos: [{ method: "dinheiro", amountCents: 24690, pagoEm: ontem }] });
+    assert.equal(v2.status, 201, JSON.stringify(v2.json));
+    assert.equal(v2.json.caixa.gavetaCents, cx.gavetaCents);
+    assert.deepEqual((await dono("GET", `/caixa/vendas/${v2.json.venda.id}`)).json.venda.itens.map((i) => [i.preco, i.lista]), [[12345, lista]]);
+    await dono("POST", `/caixa/vendas/${v2.json.venda.id}/desfazer`);
+    await dono("PUT", "/finance/repasses/config", { descontaTaxa: false, custo: "nao", produtoPct: 0 });
+    await poe({});
+  });
+
+  await test("Campos da venda e limite de desconto: tipos, obrigatório, cópia na venda e só a gestão muda", async () => {
+    assert.equal((await rec("GET", "/caixa/ajustes")).status, 403);
+    assert.equal((await rec("PUT", "/caixa/ajustes", { limiteDesconto: 100, campos: [] })).status, 403);
+    const salvar = (campos, limiteDesconto = 10) => dono("PUT", "/caixa/ajustes", { limiteDesconto, campos });
+    assert.equal((await salvar([{ name: "X", type: "lista", options: [] }])).code, "INVALID_FIELD");
+    assert.equal((await salvar([{ name: "X", type: "texto" }, { name: "x", type: "texto" }])).code, "DUPLICATE_FIELD");
+    assert.equal((await salvar([], 101)).code, "INVALID_LIMIT");
+    const { campos } = (await salvar([{ name: "Comanda", type: "numero", required: true }, { name: "Turno", type: "lista", options: ["Manhã", "Tarde"] }, { name: "Retirada", type: "data" }])).json;
+    const [com, turno, ret] = campos.map((c) => c.id);
+    const vende = (extra) => rec("POST", "/caixa/vendas", { itens: [{ kind: "servico", id: servico.id, qty: 1 }], ...extra });
+    const valor = (await rec("GET", "/caixa/catalogo")).json.servicos.find((s) => s.id === servico.id).preco;
+    const pago = { pagamentos: [{ method: "pix", amountCents: valor }] };
+    assert.equal((await vende(pago)).code, "FIELD_REQUIRED");
+    for (const c of [{ [com]: "abc" }, { [com]: "1", [turno]: "Noite" }, { [com]: "1", [ret]: "31/12" }]) assert.equal((await vende({ ...pago, campos: c })).code, "INVALID_FIELD_VALUE");
+    const d = Math.floor(valor * 0.1) + 1;
+    const comDesc = (x) => ({ discountCents: x, pagamentos: [{ method: "pix", amountCents: valor - x }], campos: { [com]: "12,5", [turno]: "Tarde" } });
+    assert.equal((await vende(comDesc(d))).code, "DISCOUNT_LIMIT");
+    const r = await vende(comDesc(d - 1));
+    assert.equal(r.status, 201, JSON.stringify(r.json));
+    await salvar([{ ...campos[0], name: "Número da comanda", active: false }, campos[1], campos[2]], 100);
+    const v = (await rec("GET", `/caixa/vendas/${r.json.venda.id}`)).json.venda;
+    assert.deepEqual(v.campos.map((c) => [c.name, c.value]), [["Comanda", "12,5"], ["Turno", "Tarde"]], "a venda antiga não muda");
+    assert.equal((await vende(pago)).status, 201, "campo fora de uso não é pedido");
+  });
+
+  await test("Caixa: a gestão reabre só o último fechado e vê o resumo dos anteriores", async () => {
+    const cx = (await dono("GET", "/caixa")).json.caixa;
+    assert.ok(cx.nVendas > 0 && cx.ticketCents > 0);
+    assert.equal((await dono("POST", "/caixa/reabrir")).code, "CASH_ALREADY_OPEN");
+    assert.equal((await rec("POST", "/caixa/fechar", { countedCents: cx.gavetaCents })).status, 200);
+    assert.equal((await rec("POST", "/caixa/reabrir")).status, 403);
+    const h = (await dono("GET", "/caixa")).json.historico[0];
+    assert.equal((await rec("GET", `/caixa/anteriores/${h.id}`)).status, 403);
+    const res = (await dono("GET", `/caixa/anteriores/${h.id}`)).json.caixa;
+    assert.deepEqual([res.gavetaCents, res.itens.length], [cx.gavetaCents, cx.itens.length]);
+    const de = (await dono("POST", "/caixa/reabrir")).json.caixa;
+    assert.deepEqual([de.id, de.gavetaCents], [cx.id, cx.gavetaCents]);
+  });
+
+  await test("Como conheceu: lista da clínica, renomear muda quem já tem, tirar não apaga, e relatório só da gestão", async () => {
+    const l = (await rec("GET", "/origens")).json.opcoes;
+    const insta = l.find((o) => o.name === "Instagram");
+    assert.ok(insta && l.length >= 11);
+    assert.equal((await rec("POST", "/origens", { name: "Feira" })).status, 403);
+    assert.equal((await dono("POST", "/origens", { name: "instagram" })).code, "OPTION_EXISTS");
+    const nova = (await dono("POST", "/origens", { name: "Instagram", campanha: "Verão" })).json.opcoes.find((o) => o.campanha === "Verão");
+    const pid = await paciente("Origem Teste");
+    const poe = (body, quem = rec) => quem("PUT", `/origens/paciente/${pid}`, body);
+    assert.equal((await poe({ optionId: "outra" })).status, 404);
+    assert.equal((await poe({ optionId: nova.id }, med)).status, 403);
+    assert.deepEqual((await poe({ optionId: nova.id, por: "Pessoa Fictícia" })).json.resposta, { optionId: nova.id, rotulo: "Instagram · Verão", por: "Pessoa Fictícia" });
+    await dono("PUT", `/origens/${nova.id}`, { name: "Instagram", campanha: "Verão 2" });
+    const ver = async () => (await rec("GET", `/origens/paciente/${pid}`)).json;
+    assert.equal((await ver()).resposta.rotulo, "Instagram · Verão 2");
+    assert.equal((await dono("DELETE", `/origens/${nova.id}`)).status, 200);
+    const v = await ver();
+    assert.equal(v.resposta.rotulo, "Instagram · Verão 2");
+    assert.ok(!v.opcoes.some((o) => o.id === nova.id));
+    assert.equal((await poe({ optionId: nova.id, por: "" })).status, 200, "quem já tem pode ficar com ela");
+    assert.equal((await rec("GET", `/origens/relatorio?de=${hoje}&ate=${hoje}`)).status, 403);
+    const rel = (await dono("GET", `/origens/relatorio?de=${hoje}&ate=${hoje}`)).json.linhas;
+    assert.deepEqual(rel.find((x) => x.nome === "Instagram · Verão 2"), { nome: "Instagram · Verão 2", pacientes: 1, atendidos: 0, pagoCents: 0 });
+    assert.ok(rel.some((x) => x.nome === "Não informado"));
+  });
+
+  await test("Contas a pagar e a receber: repetição, parcelas, pagamento em partes, juros, desfazer e só gestão", async () => {
+    const L = "/finance/lancamentos";
+    assert.equal((await rec("GET", L)).status, 403);
+    assert.equal((await med("POST", L, {})).status, 403);
+    assert.equal((await rec("GET", "/finance/categorias")).status, 403);
+    // Categorias próprias, com subcategoria; as do sistema não saem de uso.
+    const novaCat = await dono("POST", "/finance/categorias", { type: "expense", name: "Anúncios", parentId: "marketing" });
+    assert.equal(novaCat.status, 201, JSON.stringify(novaCat.json));
+    assert.equal((await dono("POST", "/finance/categorias", { type: "expense", name: "anúncios", parentId: "marketing" })).code, "DUPLICATE_NAME");
+    assert.equal((await dono("POST", "/finance/categorias", { type: "expense", name: "X y", parentId: novaCat.json.id })).code, "INVALID_PARENT");
+    assert.equal((await dono("PATCH", "/finance/categorias/estoque", { active: false })).code, "FIXED_CATEGORY");
+    assert.equal((await dono("DELETE", "/finance/categorias/marketing")).code, "CATEGORY_IN_USE");
+
+    const base = { type: "expense", description: "Conta fictícia", amountCents: 10000, vence: "2031-01-31", categoria: novaCat.json.id };
+    assert.equal((await dono("POST", L, { ...base, categoria: "repasse" })).code, "INVALID_CATEGORY");
+    assert.equal((await dono("POST", L, { ...base, categoria: "consulta" })).code, "INVALID_CATEGORY");
+    assert.equal((await dono("POST", L, { ...base, amountCents: 0 })).code, "INVALID_AMOUNT");
+    assert.equal((await dono("POST", L, { ...base, modo: "repetir", freq: "mensal", vezes: 61 })).code, "INVALID_COUNT");
+    assert.equal((await dono("POST", L, { ...base, modo: "repetir", freq: "toString", vezes: 3 })).code, "INVALID_FREQUENCY");
+    // Dia 31 vira 28 em fevereiro e volta ao 31 em março.
+    assert.equal((await dono("POST", L, { ...base, modo: "repetir", freq: "mensal", vezes: 4 })).json.criadas, 4);
+    const ver = async (q = "") => (await dono("GET", `${L}?type=expense&q=ficticia${q}`)).json.lancamentos;
+    assert.deepEqual((await ver()).map((x) => x.vence), ["2031-01-31", "2031-02-28", "2031-03-31", "2031-04-30"]);
+    assert.equal((await ver("&categoria=marketing")).length, 4);
+    assert.equal((await ver("&categoria=aluguel")).length, 0);
+    assert.equal((await ver("&de=2031-02-01&ate=2031-03-31")).length, 2);
+    // Muda esta e as próximas; as anteriores ficam.
+    const [, seg] = await ver();
+    assert.equal((await dono("PATCH", `${L}/${seg.id}`, { amountCents: 12000, vence: "2031-02-10", abrangencia: "proximas" })).json.mudadas, 3);
+    assert.deepEqual((await ver()).map((x) => [x.vence, x.amountCents]), [["2031-01-31", 10000], ["2031-02-10", 12000], ["2031-03-10", 12000], ["2031-04-10", 12000]]);
+
+    // Parte do valor + juros: a conta fecha com o que saiu, e o resto continua em aberto.
+    assert.equal((await dono("POST", `${L}/${seg.id}/pagar`, { principalCents: 12001 })).code, "INVALID_AMOUNT");
+    assert.equal((await dono("POST", `${L}/${seg.id}/pagar`, { pagoEm: addDaysToDateStr(hoje, 1) })).code, "INVALID_DATE");
+    const pg = (await dono("POST", `${L}/${seg.id}/pagar`, { principalCents: 5000, jurosCents: 300, descontoCents: 100, method: "pix", pagoEm: addDaysToDateStr(hoje, -2), venceResto: "2031-05-05" })).json;
+    assert.deepEqual([pg.lancamento.amountCents, pg.lancamento.pagoEm, pg.resto.amountCents, pg.resto.vence], [5200, addDaysToDateStr(hoje, -2), 7000, "2031-05-05"]);
+    assert.equal((await dono("POST", `${L}/${seg.id}/pagar`, {})).code, "ALREADY_PAID");
+    assert.equal((await dono("DELETE", `${L}/${seg.id}`)).code, "ALREADY_PAID");
+    assert.equal((await dono("PATCH", `${L}/${seg.id}`, { note: "x" })).code, "ALREADY_PAID");
+    const volta = (await dono("POST", `${L}/${seg.id}/desfazer`)).json.lancamento;
+    assert.deepEqual([volta.status, volta.amountCents, volta.jurosCents], ["pending", 12000, 0]);
+    assert.equal((await ver()).length, 4);
+    assert.equal((await dono("DELETE", `${L}/${seg.id}?abrangencia=proximas`)).json.apagadas, 3);
+    assert.equal((await ver()).length, 1);
+
+    // Parcelas somam o total exato.
+    const pac = await paciente("Parcela Teste");
+    await dono("POST", L, { type: "income", description: "Parceria xyzw", amountCents: 10000, vence: hoje, modo: "parcelar", vezes: 3, categoria: "avulso", pacienteId: pac, pago: true, method: "dinheiro" });
+    const par = (await dono("GET", `${L}?type=income&q=xyzw`)).json;
+    assert.deepEqual(par.lancamentos.map((x) => [x.amountCents, x.status]), [[3334, "paid"], [3333, "pending"], [3333, "pending"]]);
+    assert.equal(par.totais.receita.abertas.cents, 6666);
+    assert.equal(par.lancamentos[0].paciente, "Parcela Teste");
+
+    // O que veio de outra tela não muda de valor aqui.
+    const tx = `tx_t_${crypto.randomUUID().slice(0, 8)}`;
+    db.prepare("INSERT INTO transactions (id, clinic_id, patient_id, patient_plan_id, type, category, description, amount_cents, status, due_date, created_at) VALUES (?, ?, ?, 'plano_x', 'income', 'plano', 'Plano teste', 5000, 'pending', ?, ?)").run(tx, C, pac, hoje, agora());
+    assert.equal((await dono("PATCH", `${L}/${tx}`, { amountCents: 1 })).code, "ORIGIN_LOCKED");
+    assert.equal((await dono("PATCH", `${L}/${tx}`, { vence: "2031-01-01" })).status, 200);
+    assert.equal((await dono("DELETE", `${L}/${tx}`)).code, "ORIGIN_LOCKED");
+    // Nomes das categorias chegam ao relatório do mês, inclusive os antigos.
+    await dono("PATCH", "/finance/categorias/aluguel", { name: "Aluguel da sala" });
+    await dono("POST", "/finance/transactions", { type: "expense", description: "Aluguel", amountCents: 100, method: "pix", status: "paid", category: "aluguel" });
+    const rel = (await dono("GET", `/reports/month?month=${hoje.slice(0, 7)}`)).json;
+    assert.ok(rel.byExpense.some((x) => x.name === "Aluguel da sala"), JSON.stringify(rel.byExpense));
+  });
+
+  await test("Listas da clínica: categorias com subcategoria, marcas e etiquetas; renomear muda em todos", async () => {
+    const L = "/cadastros";
+    assert.equal((await rec("GET", `${L}/etiqueta`)).status, 200);
+    assert.equal((await rec("POST", `${L}/etiqueta`, { name: "Teste" })).status, 403);
+    assert.equal((await rec("PATCH", `${L}/etiqueta/x`, {})).status, 403);
+    assert.equal((await dono("GET", `${L}/toString`)).status, 404);
+    // O que os serviços já usavam entra na lista sozinho.
+    const cats = (await dono("GET", `${L}/categoria`)).json.itens;
+    const facial = cats.find((c) => c.name === "Facial");
+    assert.ok(facial.usos > 0);
+    const r = await dono("POST", `${L}/categoria`, { name: "Peeling teste", parentId: facial.id });
+    assert.equal(r.status, 201, JSON.stringify(r.json));
+    const sub = r.json.itens.find((c) => c.name === "Peeling teste");
+    assert.equal(sub.mae, "Facial");
+    assert.equal((await dono("POST", `${L}/categoria`, { name: "peeling TESTE" })).code, "DUPLICATE_NAME");
+    assert.equal((await dono("POST", `${L}/categoria`, { name: "Neta", parentId: sub.id })).code, "INVALID_PARENT");
+    assert.equal((await dono("DELETE", `${L}/categoria/${facial.id}`)).code, "IN_USE");
+
+    const p = (await dono("POST", "/estoque/produtos", { name: "Creme fictício", brand: "Marca Um", categoria: "Peeling teste", unit: "un", packSize: 1, precoVenda: 5000 })).json;
+    const marca = (await dono("GET", `${L}/marca`)).json.itens.find((m) => m.name === "Marca Um");
+    assert.equal(marca.usos, 1);
+    await dono("PATCH", `${L}/marca/${marca.id}`, { name: "Marca Nova" });
+    await dono("PATCH", `${L}/categoria/${sub.id}`, { name: "Peeling novo", active: false });
+    assert.deepEqual({ ...db.prepare("SELECT brand, category FROM stock_products WHERE id = ?").get(p.id) }, { brand: "Marca Nova", category: "Peeling novo" });
+
+    const pid = await paciente("Etiqueta Teste", { tags: ["Noiva 2031"] });
+    const tag = (await rec("GET", `${L}/etiqueta`)).json.itens.find((t) => t.name === "Noiva 2031");
+    assert.equal((await dono("PATCH", `${L}/etiqueta/${tag.id}`, { name: "Noivas, sim" })).code, "INVALID_NAME");
+    const t2 = (await dono("PATCH", `${L}/etiqueta/${tag.id}`, { name: "Noivas", cor: "lilas" })).json.itens.find((t) => t.id === tag.id);
+    assert.deepEqual([t2.name, t2.cor, t2.usos], ["Noivas", "lilas", 1]);
+    assert.deepEqual(JSON.parse(db.prepare("SELECT tags_json FROM patients WHERE id = ?").get(pid).tags_json), ["Noivas"]);
+    assert.equal((await dono("DELETE", `${L}/etiqueta/${tag.id}`)).code, "IN_USE");
+  });
+
+  await test("Orçamento vira venda com o sinal já pago, e desfazer volta tudo ao orçamento", async () => {
+    if (!(await rec("GET", "/caixa")).json.caixa) assert.equal((await rec("POST", "/caixa/abrir", { openingCents: 0 })).status, 201);
+    const pid = await paciente("Orça Teste");
+    const novo = async () => (await dono("POST", `/patients/${pid}/proposals`, { title: "Cuidado fictício", items: [{ name: servico.name, qty: 2, unitCents: 20000 }, { name: "Item livre", qty: 1, unitCents: 10000 }], discountCents: 5000, depositCents: 9000 })).json.proposal;
+    const o = await novo();
+    await dono("PATCH", `/proposals/${o.id}`, { status: "accepted" });
+    const sinal = db.prepare("SELECT * FROM transactions WHERE proposal_id = ?").get(o.id);
+    assert.equal(sinal.amount_cents, 9000);
+    await dono("POST", `/finance/lancamentos/${sinal.id}/pagar`, { principalCents: 9000, method: "pix" });
+    const antes = (await rec("GET", `/caixa/orcamentos/${o.id}`)).json;
+    assert.deepEqual([antes.totalCents, antes.jaPagoCents, antes.itens.length], [45000, 9000, 2]);
+    assert.equal((await med("GET", `/caixa/orcamentos/${o.id}`)).status, 403);
+    assert.equal((await rec("POST", `/caixa/orcamentos/${o.id}/vender`, { pagamentos: [{ method: "pix", amountCents: 45000 }] })).code, "PAYMENT_MISMATCH");
+    const v = await rec("POST", `/caixa/orcamentos/${o.id}/vender`, { pagamentos: [{ method: "pix", amountCents: 16000 }], emAberto: true });
+    assert.equal(v.status, 201, JSON.stringify(v.json));
+    assert.equal(v.json.venda.faltaCents, 20000);
+    const d = (await rec("GET", `/caixa/vendas/${v.json.venda.id}`)).json;
+    const venda = d.venda || d;
+    assert.deepEqual([venda.totalCents, venda.recebidoCents, venda.itens.map((i) => i.netCents)], [45000, 25000, [36000, 9000]]);
+    assert.equal((await rec("POST", `/caixa/orcamentos/${o.id}/vender`, { pagamentos: [] })).code, "ALREADY_SOLD");
+    assert.equal((await dono("PATCH", `/proposals/${o.id}`, { status: "declined" })).code, "ALREADY_SOLD");
+    assert.equal((await rec("POST", `/caixa/vendas/${v.json.venda.id}/desfazer`, {})).status, 200);
+    const volta = db.prepare("SELECT status, sale_id FROM transactions WHERE id = ?").get(sinal.id);
+    assert.deepEqual({ ...volta }, { status: "paid", sale_id: null });
+    assert.equal(db.prepare("SELECT sale_id FROM proposals WHERE id = ?").get(o.id).sale_id, null);
+    // Sem sinal pago: a cobrança em aberto dá lugar à venda e volta quando se desfaz.
+    const o2 = await novo();
+    await dono("PATCH", `/proposals/${o2.id}`, { status: "accepted" });
+    const v2 = await rec("POST", `/caixa/orcamentos/${o2.id}/vender`, { pagamentos: [{ method: "dinheiro", amountCents: 45000 }] });
+    assert.equal(v2.json.venda.faltaCents, 0);
+    const cobranca = () => db.prepare("SELECT status FROM transactions WHERE proposal_id = ?").get(o2.id).status;
+    assert.equal(cobranca(), "cancelled");
+    await rec("POST", `/caixa/vendas/${v2.json.venda.id}/desfazer`, {});
+    assert.equal(cobranca(), "pending");
+  });
+
+  await test("Relatórios e painéis: números, listas que os formam, filtros e só gestão", async () => {
+    const R = "/relatorios";
+    const p = "de=2032-03-01&ate=2032-03-31";
+    for (const u of ["vendas", "clientes", "agenda", "demonstrativo", "comparar", "estoque", "pacotes", "retornos", "orcamentos", "relacionamento", "auditoria", "painel", "painel/lista", "opcoes"]) {
+      assert.equal((await rec("GET", `${R}/${u}?${p}`)).status, 403, u);
+      assert.equal((await med("GET", `${R}/${u}?${p}`)).status, 403, u);
+    }
+    assert.equal((await dono("GET", `${R}/vendas?de=2032-03-31&ate=2032-03-01`)).code, "INVALID_RANGE");
+    const pid = await paciente("Relata Teste");
+    // Um mês só de dados fictícios: venda com produto e serviço, desconto, parte em aberto e horários em cada situação.
+    const em = "2032-03-10T15:00:00.000Z";
+    db.prepare("INSERT INTO sales (id, clinic_id, patient_id, gross_cents, discount_cents, total_cents, created_by, created_at) VALUES ('ven_rel', ?, ?, 40000, 4000, 36000, 'Teste', ?)").run(C, pid, em);
+    db.prepare("INSERT INTO sale_items (id, sale_id, kind, ref_id, name, qty, unit_cents, net_cents, professional_id) VALUES ('vei_rel1', 'ven_rel', 'servico', ?, ?, 1, 30000, 27000, ?), ('vei_rel2', 'ven_rel', 'produto', 'prd_x', 'Creme', 2, 5000, 9000, NULL)").run(servico.id, servico.name, prof);
+    const tx = db.prepare("INSERT INTO transactions (id, clinic_id, patient_id, sale_id, type, category, description, amount_cents, method, status, due_date, paid_at, created_at) VALUES (?, ?, ?, ?, ?, ?, 'Teste', ?, 'pix', ?, ?, ?, ?)");
+    tx.run("tx_rel1", C, pid, "ven_rel", "income", "venda", 26000, "paid", "2032-03-10", em, em);
+    tx.run("tx_rel2", C, pid, "ven_rel", "income", "venda", 10000, "pending", "2032-03-30", null, em);
+    tx.run("tx_rel3", C, null, null, "expense", "marketing", 6000, "paid", "2032-02-28", "2032-03-05T12:00:00.000Z", em);
+    const quando = (d) => new Date(`2032-03-${d}T10:00:00-03:00`);
+    atendimento(pid, { status: "completed", quando: quando(11), preco: 20000 });
+    atendimento(pid, { status: "no_show", quando: quando(12), preco: 20000 });
+    atendimento(pid, { status: "cancelled", quando: quando(13), preco: 20000 });
+    atendimento(pid, { status: "scheduled", quando: quando(14), preco: 15000 });
+
+    const val = (r, id) => r.cartoes.find((c) => c.id === id).valor;
+    const v = (await dono("GET", `${R}/vendas?${p}`)).json;
+    assert.deepEqual(["bruto", "desconto", "total", "recebido", "aberto"].map((k) => val(v, k)), [40000, 4000, 36000, 26000, 10000]);
+    assert.equal((await dono("GET", `${R}/vendas?${p}&situacao=paga`)).json.tabelas[4].linhas.length, 0);
+    assert.equal((await dono("GET", `${R}/vendas?${p}&situacao=parcial&forma=pix&profissional=${prof}`)).json.tabelas[4].linhas.length, 1);
+    const cl = (await dono("GET", `${R}/clientes?${p}`)).json;
+    assert.deepEqual([val(cl, "clientes"), cl.tabelas[0].linhas[0].paciente], [1, pid]);
+
+    const a = (await dono("GET", `${R}/agenda?${p}`)).json;
+    assert.deepEqual(["marcados", "feitos", "faltas", "cancelados", "previsto"].map((k) => val(a, k)), [4, 1, 1, 1, 35000]);
+    assert.equal(a.tabelas[0].linhas.reduce((n, l) => n + l.c[2], 0), 100);
+
+    // Demonstrativo: a despesa vencida em fevereiro e paga em março muda de mês conforme a escolha.
+    const linha = async (por) => (await dono("GET", `${R}/demonstrativo?mes=2032-03&meses=3&por=${por}`)).json.tabelas[0].linhas.find((l) => l.c[0] === "Marketing").c.slice(1, 4);
+    assert.deepEqual(await linha("pagamento"), [0, 0, 6000]);
+    assert.deepEqual(await linha("vencimento"), [0, 6000, 0]);
+    assert.equal((await dono("GET", `${R}/demonstrativo?mes=2032-03&meses=5`)).code, "INVALID_RANGE");
+
+    const c = (await dono("GET", `${R}/comparar?${p}&de2=2031-03-01&ate2=2031-03-31`)).json;
+    assert.deepEqual(c.tabelas[0].linhas.find((l) => l.c[0] === "Vendido").c, ["Vendido", 36000, 0, null]);
+
+    const pn = (await dono("GET", `${R}/painel?${p}`)).json;
+    assert.deepEqual(pn.periodoAntes, { de: "2032-02-01", ate: "2032-02-29" });
+    assert.deepEqual(pn.periodoAno, { de: "2031-03-01", ate: "2031-03-31" });
+    assert.deepEqual([pn.atual.agendados, pn.atual.atendidos, pn.atual.vendido, pn.atual.recebido, pn.atual.despesas, pn.atual.resultado], [2, 1, 36000, 26000, 6000, 20000]);
+    assert.equal(pn.dias.length, 31);
+    assert.equal(pn.dias.find((d) => d.dia === "2032-03-10").vendido, 36000);
+    // Cada número abre a lista que o forma, com a mesma soma.
+    const total = async (q) => (await dono("GET", `${R}/painel/lista?${p}&qual=${encodeURIComponent(q)}`)).json.tabelas[0];
+    assert.equal((await total("agendados")).linhas.length, 2);
+    assert.equal((await total("vendas")).total[4], 36000);
+    assert.equal((await total("recebido")).total[4], 26000);
+    assert.equal((await total("categoria:marketing")).total[4], 6000);
+    assert.equal((await total("receber")).total[4], 10000);
+    assert.equal((await total("item:produto:prd_x")).linhas.length, 1);
+    assert.equal((await dono("GET", `${R}/painel/lista?${p}&qual=constructor`)).code, "INVALID_LIST");
+
+    // Na ficha, a recepção vê as compras, sem custo nem lucro; quem só atende não vê.
+    const h = await rec("GET", `${R}/paciente/${pid}`);
+    assert.deepEqual([h.json.compras, h.json.totalCents, h.json.abertoCents], [1, 36000, 10000]);
+    assert.ok(!/custo|lucro|comissao/.test(JSON.stringify(h.json)));
+    assert.equal((await med("GET", `${R}/paciente/${pid}`)).status, 403);
+    for (const u of ["estoque", "pacotes", "retornos?dias=90", `orcamentos?${p}`, `relacionamento?${p}&mes=03`]) assert.equal((await dono("GET", `${R}/${u}`)).status, 200, u);
+    assert.ok((await dono("GET", `${R}/estoque?marca=${encodeURIComponent("Marca Nova")}&situacao=sem`)).json.tabelas[0].linhas.some((l) => l.c[0] === "Creme fictício"));
+  });
+
+  await test("Auditoria: mostra quem mudou, o antes e o depois, sem guardar dado sensível", async () => {
+    const pid = await paciente("Audita Teste");
+    const ap = atendimento(pid, { status: "scheduled", quando: new Date("2033-05-10T10:00:00-03:00"), preco: 20000 });
+    { const r = await rec("PATCH", `/appointments/${ap}`, { date: "2033-05-11", time: "11:00" }); assert.equal(r.status, 200, JSON.stringify(r.json)); }
+    assert.equal((await rec("PATCH", `/patients/${pid}`, { name: "Audita Mudou", cpf: "123.456.789-09" })).status, 200);
+    const ver = async (q) => (await dono("GET", `/relatorios/auditoria?de=${hoje}&ate=${hoje}&q=audita${q}`)).json.tabelas[0].linhas.map((l) => l.c);
+    const ag = (await ver("&area=agenda")).find((l) => l[3] === "Mudou");
+    assert.match(ag[5], /Horário: 10\/05\/2033 10:00/);
+    assert.match(ag[6], /Horário: 11\/05\/2033 11:00/);
+    assert.notEqual(ag[1], "Sistema (automático)");
+    const fi = (await ver("&area=ficha")).find((l) => l[3] === "Mudou");
+    assert.match(fi[6], /Nome: Audita Mudou.*Também mudou:.*CPF/);
+    assert.ok(!JSON.stringify(db.prepare("SELECT diff_json FROM change_log WHERE patient_id = ?").all(pid)).includes("789"));
+    assert.equal((await ver("&area=agenda&excluidos=1")).length, 0);
+    assert.equal((await rec("POST", `/appointments/${ap}/status`, { status: "cancelled" })).status, 200);
+    assert.equal((await ver("&area=agenda&excluidos=1")).length, 1);
+    // Paciente apagado de verdade: o histórico perde o nome e o telefone.
+    const some = await paciente("Some Teste");
+    await dono("PATCH", `/patients/${some}`, { name: "Some Mudou" });
+    await dono("DELETE", `/patients/${some}`);
+    assert.ok(!/Some|1190000/.test(JSON.stringify(db.prepare("SELECT * FROM change_log WHERE patient_id = ?").all(some))));
+  });
+
+  await test("Compras: nota com vários itens, custo rateado, parcelas, repetida, preços e cancelamento", async () => {
+    const { normalizarCnpj } = await import("../server/documentos-br.mjs");
+    const { dividir } = await import("../server/compras.mjs");
+    assert.equal(normalizarCnpj("11.222.333/0001-81"), "11222333000181");
+    assert.equal(normalizarCnpj("12.ABC.345/01DE-35"), "12ABC34501DE35");
+    assert.equal(normalizarCnpj("11222333000182"), null);
+    assert.deepEqual(dividir(100, [1, 1, 1]), [34, 33, 33]);
+    assert.deepEqual(dividir(10, [0, 0]), [5, 5]);
+    assert.equal((await dono("POST", "/estoque/fornecedores", { name: "Doc ruim", doc: "123" })).code, "INVALID_DOC");
+    const fornecedorId = (await dono("POST", "/estoque/fornecedores", { name: "Fornecedor Compra", doc: "11.222.333/0001-81", razao: "Compra Ltda", endereco: { cep: "00000-000", rua: "Rua Teste", uf: "sp" } })).json.id;
+    assert.equal((await dono("POST", "/estoque/fornecedores", { name: "Outro", doc: "11222333000181" })).code, "SUPPLIER_EXISTS");
+    const creme = (await dono("POST", "/estoque/produtos", { name: "Creme Compra", unit: "un", packSize: 1, precoVenda: 5000, codigo: "7890000000017" })).json.id;
+    const toxina = (await dono("POST", "/estoque/produtos", { name: "Toxina Compra", tipo: "toxina", unit: "U", packName: "frasco", packSize: 100 })).json.id;
+    const compra = {
+      fornecedorId, nota: "555", serie: "1", chave: "3".repeat(44), freteCents: 1000, impostoCents: 500, descontoCents: 300,
+      itens: [{ produtoId: creme, embalagens: 10, valorCents: 20000, codigo: "C-1", fator: 10 }, { produtoId: toxina, embalagens: 2, valorCents: 100000, lote: "TX1", validade: "2099-01" }],
+      pagamento: { method: "pix", parcelas: [{ vence: addDaysToDateStr(hoje, 30), valorCents: 60600 }, { vence: addDaysToDateStr(hoje, 60), valorCents: 60600 }] },
+    };
+    assert.equal((await rec("POST", "/estoque/compras", compra)).status, 403);
+    assert.equal((await rec("GET", "/estoque/compras")).status, 403);
+    assert.equal((await dono("POST", "/estoque/compras", { ...compra, itens: [] })).code, "NO_ITEMS");
+    assert.equal((await dono("POST", "/estoque/compras", { ...compra, itens: [{ produtoId: toxina, embalagens: 1, valorCents: 1 }] })).code, "LOT_REQUIRED");
+    assert.equal((await dono("POST", "/estoque/compras", { ...compra, descontoCents: 0 })).code, "INSTALLMENTS_MISMATCH");
+    assert.equal((await dono("POST", "/estoque/compras", { ...compra, emitidaEm: addDaysToDateStr(hoje, 1) })).code, "INVALID_DATE");
+    const r = await dono("POST", "/estoque/compras", compra);
+    assert.equal(r.status, 201, JSON.stringify(r.json));
+    const c = r.json.compra;
+    assert.equal(c.totalCents, 121200);
+    assert.deepEqual(c.linhas.map((l) => l.custoCents), [20200, 101000]);
+    assert.equal(c.abertoCents, 121200);
+    assert.deepEqual(r.json.precos, [{ produtoId: creme, name: "Creme Compra", custoAntes: 0, custo: 2020, preco: 5000 }]);
+    const prod = async (id) => (await dono("GET", "/estoque")).json.produtos.find((p) => p.id === id);
+    assert.deepEqual([(await prod(creme)).saldo, (await prod(toxina)).saldo, (await prod(toxina)).custoUn], [10, 200, 505]);
+    assert.equal((await rec("GET", "/estoque")).json.produtos.find((p) => p.id === creme).custoUn, undefined);
+    assert.equal((await dono("POST", "/estoque/compras", compra)).code, "DUPLICATE_INVOICE");
+    // A próxima nota do mesmo fornecedor já vem reconhecida, pelo código dele ou pelo código de barras.
+    const conf = (await dono("POST", "/estoque/compras/conferir", { doc: "11222333000181", chave: "3".repeat(44), itens: [{ codigo: "C-1" }, { ean: "7890000000017" }, { codigo: "nunca visto" }] })).json;
+    assert.deepEqual([conf.fornecedorId, conf.repetida, conf.itens], [fornecedorId, c.n, [{ produtoId: creme, fator: 10 }, { produtoId: creme, fator: 1 }, null]]);
+    // Entrada de compra não se desfaz sozinha; a conta não muda de valor pelo Financeiro.
+    const mov = (await dono("GET", `/estoque/movimentos?produtoId=${creme}`)).json.movimentos[0];
+    assert.equal(mov.podeDesfazer, false);
+    assert.equal((await dono("POST", `/estoque/movimentos/${mov.id}/desfazer`)).code, "PURCHASE_MOVE");
+    const conta = c.parcelas[0].id;
+    assert.equal((await dono("PATCH", `/finance/lancamentos/${conta}`, { amountCents: 1 })).code, "ORIGIN_LOCKED");
+    assert.equal((await dono("POST", `/finance/lancamentos/${conta}/pagar`, { principalCents: 10000, method: "pix" })).status, 200);
+    const depois = (await dono("GET", `/estoque/compras/${c.id}`)).json.compra;
+    assert.equal(depois.parcelas.length, 3);
+    assert.equal(depois.abertoCents, 111200);
+    // Preços revistos.
+    assert.equal((await dono("PUT", "/estoque/precos", { acrescimo: 150, precos: [{ produtoId: toxina, precoCents: 10 }] })).code, "NOT_SELLABLE");
+    assert.equal((await dono("PUT", "/estoque/precos", { acrescimo: 150, precos: [{ produtoId: creme, precoCents: 5050 }] })).json.acrescimo, 150);
+    assert.equal((await prod(creme)).precoVenda, 5050);
+    // Cancelar.
+    const lote = (await prod(creme)).lotes[0].id;
+    const saida = await dono("POST", "/estoque/saidas", { loteId: lote, kind: "uso", qty: 1 });
+    assert.equal(saida.status, 201);
+    assert.equal((await dono("POST", `/estoque/compras/${c.id}/cancelar`)).code, "LOT_IN_USE");
+    await dono("POST", `/estoque/movimentos/${(await dono("GET", `/estoque/movimentos?loteId=${lote}`)).json.movimentos[0].id}/desfazer`);
+    assert.equal((await dono("POST", `/estoque/compras/${c.id}/cancelar`)).code, "HAS_PAYMENTS");
+    assert.equal((await dono("POST", `/estoque/compras/${c.id}/cancelar`, { cancelarPagas: true })).status, 200);
+    assert.equal((await dono("POST", `/estoque/compras/${c.id}/cancelar`)).code, "ALREADY_CANCELLED");
+    assert.deepEqual([(await prod(creme)).saldo, (await prod(creme)).custoUn], [0, 0]);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM transactions WHERE purchase_id = ? AND status != 'cancelled'").get(c.id).n, 0);
+    // Cancelada, a mesma nota pode ser lançada de novo, agora já paga.
+    const r2 = await dono("POST", "/estoque/compras", { ...compra, pagamento: { method: "pix", pago: true } });
+    assert.equal(r2.status, 201);
+    assert.equal(r2.json.compra.parcelas[0].pagaEm, hoje);
+    const lista = (await dono("GET", `/estoque/compras?fornecedor=${fornecedorId}`)).json;
+    assert.deepEqual([lista.compras.length, lista.totalCents, lista.abertoCents], [2, 121200, 0]);
+    const aud = (await dono("GET", `/relatorios/auditoria?de=${hoje}&ate=${hoje}&area=compra`)).json;
+    assert.ok(aud.tabelas[0].linhas.length >= 3);
+  });
+
+  await test("Configurações: empresa com endereço por campos, só a gestão, e o texto sai certo no site", async () => {
+    for (const quem of [rec, med]) assert.equal((await quem("GET", "/configuracoes")).status, 403);
+    const { empresa } = (await dono("GET", "/configuracoes")).json;
+    assert.ok(empresa.enderecoAntigo, "o endereço antigo aparece para separar");
+    const base = { ...empresa, razaoSocial: "Clínica Teste Ltda", cnpj: "11.222.333/0001-81", responsavelNome: "Responsável Fictícia", responsavelRegistro: "CRBM 0000", endereco: { cep: "01000-000", rua: "Rua das Flores", numero: "10", complemento: "Sala 2", bairro: "Centro", cidade: "São Paulo", uf: "SP" } };
+    for (const [troca, code] of [[{ cnpj: "11.222.333/0001-80" }, "INVALID_CNPJ"], [{ responsavelCpf: "111.111.111-11" }, "INVALID_CPF"], [{ email: "x" }, "INVALID_EMAIL"], [{ nome: "" }, "INVALID_NAME"], [{ endereco: { ...base.endereco, cep: "123" } }, "INVALID_CEP"]]) assert.equal((await dono("PUT", "/configuracoes/empresa", { ...base, ...troca })).code, code);
+    const ok = await dono("PUT", "/configuracoes/empresa", base);
+    assert.equal(ok.status, 200, JSON.stringify(ok.json));
+    assert.equal(ok.json.empresa.endereco.bairro, "Centro");
+    assert.equal(ok.json.empresa.enderecoAntigo, "");
+    const slug = db.prepare("SELECT slug FROM clinics WHERE id = ?").get(C).slug;
+    const site = await (await fetch(`${BASE}/api/public/clinic/${slug}`)).json();
+    assert.equal(site.clinic.address, "Rua das Flores, 10 · Sala 2 · Centro · CEP 01000-000");
+    const texto = JSON.stringify(site);
+    assert.ok(!texto.includes("Clínica Teste Ltda") && !texto.includes("Responsável Fictícia"), "dado interno não vai para o site");
+    // Trocar o texto pela tela do site: os campos separados deixam de valer.
+    await dono("PATCH", "/studio/clinic", { address: base.nome });
+    assert.equal((await dono("GET", "/configuracoes")).json.empresa.enderecoAntigo, base.nome);
+  });
+
+  await test("Expediente: vários períodos por dia, férias, folga, data especial e quem ficou fora", async () => {
+    const guardado = db.prepare("SELECT opening_hours_json AS h FROM clinics WHERE id = ?").get(C).h;
+    const propria = db.prepare("SELECT schedule_json AS h FROM professionals WHERE id = ?").get(prof).h;
+    const horas = async (dia) => (await rec("GET", `/appointments/livres?date=${dia}&professionalId=${prof}&durationMin=30`)).json.horarios;
+    let dia = addDaysToDateStr(hoje, 60);
+    while (new Date(`${dia}T12:00:00Z`).getUTCDay() !== 2) dia = addDaysToDateStr(dia, 1);
+    const p = (...l) => l.map(([start, end]) => ({ start, end }));
+    const semana = Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map((d) => [d, d ? p(["08:00", "12:00"], ["13:00", "16:00"], ["17:00", "19:00"]) : []]));
+    assert.equal((await rec("PUT", "/configuracoes/expediente", { semana })).status, 403);
+    assert.equal((await dono("PUT", "/configuracoes/expediente", { semana: { ...semana, 1: p(["08:00", "12:00"], ["11:00", "15:00"]) } })).code, "INVALID_PERIODS");
+    assert.equal((await dono("PUT", "/configuracoes/expediente", { semana: {} })).code, "INVALID_PERIODS");
+    assert.equal((await dono("PUT", "/configuracoes/expediente", { semana })).status, 200);
+    assert.equal((await dono("PUT", "/configuracoes/expediente", { professionalId: prof, semana: null })).status, 200);
+    const h = await horas(dia);
+    assert.ok(h.includes("15:30") && h.includes("17:00") && !h.includes("12:00") && !h.includes("16:00") && !h.includes("16:30"), h.join());
+    assert.deepEqual((await rec("GET", `/appointments?date=${dia}`)).json.expediente[dia][prof].pausas, [[720, 780], [960, 1020]]);
+    // Outra tela que salva o horário no formato antigo não perde o segundo intervalo.
+    await dono("PATCH", "/studio/clinic", { openingHours: JSON.parse(db.prepare("SELECT opening_hours_json AS h FROM clinics WHERE id = ?").get(C).h) });
+    assert.ok(!(await horas(dia)).includes("16:00"));
+
+    const marcado = await rec("POST", "/appointments", { professionalId: prof, date: dia, time: "10:00", durationMin: 30, serviceId: servico.id, patientName: "Fora Fictícia", patientPhone: "11900006601" });
+    assert.equal(marcado.status, 201);
+    const ferias = await dono("POST", "/configuracoes/excecoes", { tipo: "ferias", de: addDaysToDateStr(dia, -2), ate: addDaysToDateStr(dia, 9), professionalId: prof });
+    assert.equal(ferias.status, 201, JSON.stringify(ferias.json));
+    assert.ok(ferias.json.marcados.lista.some((m) => m.id === marcado.json.appointment.id), "avisa quem já estava marcado");
+    assert.deepEqual(await horas(dia), []);
+    const simular = await rec("POST", "/appointments/serie", { simular: true, professionalId: prof, serviceId: servico.id, durationMin: 30, ocorrencias: [{ date: dia, time: "14:00" }] });
+    assert.match(simular.json.datas[0].aviso, /férias/);
+    // A da pessoa ganha da que é de todos; a mais curta ganha da mais longa.
+    const especial = await dono("POST", "/configuracoes/excecoes", { tipo: "especial", de: dia, periodos: p(["09:00", "11:00"], ["14:00", "15:00"]), professionalId: prof });
+    await dono("POST", "/configuracoes/excecoes", { tipo: "feriado", de: dia, titulo: "Feriado" });
+    assert.deepEqual((await horas(dia)).filter((x) => x >= "14"), ["14:00", "14:30"]);
+    const outro = db.prepare("SELECT id FROM professionals WHERE clinic_id = ? AND active = 1 AND id != ?").get(C, prof).id;
+    assert.deepEqual((await rec("GET", `/appointments/livres?date=${dia}&professionalId=${outro}&durationMin=30`)).json.horarios, []);
+    assert.equal((await dono("POST", "/configuracoes/excecoes", { tipo: "especial", de: dia, periodos: [] })).code, "INVALID_PERIODS");
+    assert.equal((await dono("POST", "/configuracoes/excecoes", { tipo: "folga", de: dia, ate: hoje })).code, "INVALID_DATE");
+    for (const e of especial.json.excecoes) await dono("DELETE", `/configuracoes/excecoes/${e.id}`);
+    const resto = (await dono("GET", "/configuracoes")).json.excecoes;
+    for (const e of resto) assert.equal((await dono("DELETE", `/configuracoes/excecoes/${e.id}`)).status, 200);
+
+    // Horário próprio e volta a seguir a clínica.
+    await dono("PUT", "/configuracoes/expediente", { professionalId: prof, semana: { 2: p(["10:00", "11:00"]) } });
+    assert.deepEqual(await horas(addDaysToDateStr(dia, 7)), ["10:00", "10:30"]);
+    await dono("PUT", "/configuracoes/expediente", { professionalId: prof, semana: null });
+    assert.ok((await horas(addDaysToDateStr(dia, 7))).length > 5);
+    db.prepare("UPDATE clinics SET opening_hours_json = ? WHERE id = ?").run(guardado, C);
+    db.prepare("UPDATE professionals SET schedule_json = ? WHERE id = ?").run(propria, prof);
+  });
+
+  await test("Site: antecedência, link desligado, sem cancelar e horário liberado quando o sinal não vem", async () => {
+    const slug = db.prepare("SELECT slug FROM clinics WHERE id = ?").get(C).slug;
+    db.prepare("UPDATE clinics SET deposit_required = 1 WHERE id = ?").run(C);
+    const s = db.prepare("SELECT id FROM services WHERE clinic_id = ? AND active = 1 AND featured = 1 AND deposit_cents > 0 LIMIT 1").get(C);
+    const pub = async (url, body) => {
+      const r = await fetch(`${BASE}/api/public${url}`, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : undefined);
+      return { status: r.status, json: await r.json() };
+    };
+    const livres = async (extra = "") => (await pub(`/clinic/${slug}/slots?date=${hoje}&days=14&serviceId=${s.id}${extra}`)).json.slots;
+    const marcar = async (fone, slot) => pub(`/clinic/${slug}/book`, { serviceId: s.id, startsAt: slot.startsAt, professionalId: slot.professionalIds[0], patient: { name: "Site Fictícia", phone: fone } });
+
+    assert.equal((await dono("PUT", "/configuracoes/online", { antecedenciaMin: 7 })).code, "INVALID_NOTICE");
+    assert.equal((await dono("PUT", "/configuracoes/online", { aviso: "x".repeat(201) })).code, "NOTICE_TOO_LONG");
+    const cedo = (await livres())[0];
+    await dono("PUT", "/configuracoes/online", { antecedenciaMin: 4320, aviso: "Chegue 10 minutos antes." });
+    assert.ok((await livres()).every((x) => Date.parse(x.startsAt) >= Date.now() + 4319 * 60_000));
+    if (Date.parse(cedo.startsAt) < Date.now() + 70 * 3_600_000) assert.equal((await marcar("11900006611", cedo)).status, 409, "não dá para furar a antecedência");
+    assert.equal((await pub(`/clinic/${slug}`)).json.clinic.online.aviso, "Chegue 10 minutos antes.");
+
+    const longe = (await livres()).slice(-6);
+    const antigo = await marcar("11900006612", longe[0]);
+    assert.equal(antigo.status, 201, JSON.stringify(antigo.json));
+    await dono("PUT", "/configuracoes/online", { sinalHoras: 2, cancelar: false });
+    const novo = await marcar("11900006613", longe[2]);
+    const avisou = await marcar("11900006614", longe[4]);
+    const token = novo.json.appointment.confirmToken;
+    assert.ok(novo.json.appointment.sinalAte, "a pessoa vê o prazo");
+    assert.equal((await pub(`/confirm/${token}`)).json.clinic.podeCancelar, false);
+    assert.equal((await pub(`/confirm/${token}`, { action: "cancel" })).json.code, "CANCEL_OFF");
+    await pub(`/confirm/${avisou.json.appointment.confirmToken}`, { action: "declare_pix" });
+    const { soltarSemSinal } = await import("../server/configuracoes.mjs");
+    assert.deepEqual(soltarSemSinal(db), [], "no prazo, ninguém perde o horário");
+    const depois = Date.now() + 3 * 3_600_000;
+    assert.deepEqual(soltarSemSinal(db, { agora: depois }), [novo.json.appointment.id], "quem marcou antes da regra e quem avisou que pagou ficam");
+    const st = (id) => db.prepare("SELECT status FROM appointments WHERE id = ?").get(id).status;
+    assert.equal(st(novo.json.appointment.id), "cancelled");
+    assert.equal(db.prepare("SELECT status FROM transactions WHERE appointment_id = ?").get(novo.json.appointment.id).status, "cancelled");
+    // A equipe reabriu: não cai de novo.
+    await rec("POST", `/appointments/${novo.json.appointment.id}/status`, { status: "confirmed" });
+    assert.deepEqual(soltarSemSinal(db, { agora: depois }), []);
+    assert.equal(st(novo.json.appointment.id), "confirmed");
+
+    const r = await dono("PUT", "/configuracoes/online", { ativo: false });
+    assert.ok(r.json.site.site >= 3);
+    assert.deepEqual(await livres(), []);
+    assert.equal((await marcar("11900006615", longe[5])).json.code, "ONLINE_OFF");
+    assert.ok((await livres(`&token=${token}`)).length, "quem já tem horário ainda remarca");
+    await dono("PUT", "/configuracoes/online", { ativo: true, cancelar: true, sinalHoras: 0, antecedenciaMin: 15, aviso: "" });
+  });
+
+  await test("Preferências: telefone opcional, cadastro parecido e aparelhos conectados", async () => {
+    assert.equal((await rec("POST", "/patients", { name: "Sem Fone Um" })).code, "INVALID_PHONE");
+    await dono("PUT", "/configuracoes/preferencias", { telefoneObrigatorio: false, agendaVisao: "week", esconderCaixa: true });
+    assert.deepEqual((await rec("GET", "/context")).json.clinic.preferencias, { agendaVisao: "week", telefoneObrigatorio: false, avisoParecido: true, esconderCaixa: true });
+    for (const nome of ["Sem Fone Um", "Sem Fone Dois"]) assert.equal((await rec("POST", "/patients", { name: nome })).status, 201, "dois sem telefone não são a mesma pessoa");
+    assert.equal((await rec("POST", "/patients", { name: "Fone Torto", phone: "123" })).code, "INVALID_PHONE");
+    const parecidos = async (q) => (await rec("GET", `/configuracoes/parecidos?${new URLSearchParams(q)}`)).json.parecidos.map((x) => x.motivo);
+    await paciente("Beatriz Helena Parecida", { phone: "11955550101" });
+    assert.deepEqual(await parecidos({ nome: "beatriz parecida" }), ["nome parecido"]);
+    assert.deepEqual(await parecidos({ nome: "Outra Pessoa", telefone: "(11) 95555-0101" }), ["mesmo telefone"]);
+    assert.deepEqual(await parecidos({ nome: "Beatriz" }), []);
+    await dono("PUT", "/configuracoes/preferencias", { avisoParecido: false });
+    assert.deepEqual(await parecidos({ nome: "beatriz parecida" }), []);
+    await dono("PUT", "/configuracoes/preferencias", { telefoneObrigatorio: true, avisoParecido: true, agendaVisao: "", esconderCaixa: false });
+
+    const cookies = [];
+    for (let i = 0; i < 2; i += 1) {
+      const r = await fetch(`${BASE}/api/auth/demo-login`, { method: "POST", headers: { "Content-Type": "application/json", "User-Agent": "Mozilla/5.0 (Windows NT 10.0) Chrome/140.0" }, body: JSON.stringify({ as: "recepcao" }) });
+      cookies.push(r.headers.get("set-cookie").split(";")[0]);
+    }
+    const auth = async (i, method, url) => {
+      const r = await fetch(`${BASE}/api/auth${url}`, { method, headers: { Cookie: cookies[i] } });
+      return { status: r.status, json: await r.json() };
+    };
+    const lista = (await auth(0, "GET", "/sessions")).json.sessions;
+    const este = lista.find((x) => x.este);
+    const outra = (await auth(1, "GET", "/sessions")).json.sessions.find((x) => x.este);
+    assert.equal(este.nome, "Chrome no Windows");
+    assert.ok(!JSON.stringify(lista).includes("token"));
+    assert.equal((await auth(0, "DELETE", `/sessions/${este.id}`)).status, 400);
+    const doDono = db.prepare("SELECT s.id FROM sessions s JOIN users u ON u.id = s.user_id WHERE u.id != (SELECT user_id FROM sessions WHERE id = ?) LIMIT 1").get(este.id).id;
+    assert.equal((await auth(0, "DELETE", `/sessions/${doDono}`)).status, 404, "aparelho de outra pessoa não se encerra");
+    assert.equal((await auth(0, "DELETE", `/sessions/${outra.id}`)).status, 200);
+    assert.equal((await auth(1, "GET", "/sessions")).status, 401);
+  });
+
+  await test("Agenda: expediente por dia, pontos na faixa de dias e horários livres sugeridos", async () => {
+    let dia = addDaysToDateStr(hoje, 30);
+    while (new Date(`${dia}T12:00:00Z`).getUTCDay() !== 3) dia = addDaysToDateStr(dia, 1);
+    const antes = (await rec("GET", `/appointments/livres?date=${dia}&professionalId=${prof}&durationMin=30`)).json.horarios;
+    assert.ok(antes.includes("10:00") && !antes.includes("12:00"), antes.join());
+    const r = await rec("POST", "/appointments", { professionalId: prof, date: dia, time: "10:00", durationMin: 30, serviceId: servico.id, patientName: "Livia Livre", patientPhone: "11900007777", status: "confirmed" });
+    assert.equal(r.status, 201, JSON.stringify(r.json));
+    assert.equal(r.json.appointment.status, "confirmed");
+    assert.ok(!(await rec("GET", `/appointments/livres?date=${dia}&professionalId=${prof}&durationMin=30`)).json.horarios.includes("10:00"));
+    assert.equal((await rec("GET", `/appointments/dias?from=${dia}&to=${dia}&professionalId=${prof}`)).json.dias[dia].n, 1);
+    assert.deepEqual((await rec("GET", `/appointments?date=${dia}`)).json.expediente[dia][prof], { inicio: 480, fim: 1140, pausas: [[720, 780]] });
+    assert.equal((await rec("GET", "/appointments/dias?from=x&to=y")).status, 400);
+  });
+
+  await test("Serviços: sala e equipamento um por vez valem na agenda, no link e na remarcação do paciente", async () => {
+    const slug = db.prepare("SELECT slug FROM clinics WHERE id = ?").get(C).slug;
+    const pub = async (url, body, method = body ? "POST" : "GET") => {
+      const x = await fetch(`${BASE}/api/public${url}`, { method, headers: { "Content-Type": "application/json" }, body: body && JSON.stringify(body) });
+      return { status: x.status, json: await x.json() };
+    };
+    const [p1, p2] = db.prepare("SELECT id FROM professionals WHERE clinic_id = ? AND active = 1 ORDER BY created_at LIMIT 2").all(C).map((p) => p.id);
+    let dia = addDaysToDateStr(hoje, 21);
+    while (new Date(`${dia}T12:00:00Z`).getUTCDay() !== 3) dia = addDaysToDateStr(dia, 1);
+    db.prepare("DELETE FROM appointments WHERE clinic_id = ? AND substr(starts_at, 1, 10) = ?").run(C, dia);
+
+    assert.equal((await rec("POST", "/recursos", { kind: "sala", name: "Sala 1" })).status, 403);
+    assert.equal((await dono("POST", "/recursos", { kind: "carro", name: "x" })).code, "INVALID_KIND");
+    const sala = (await dono("POST", "/recursos", { kind: "sala", name: "Sala 1" })).json.id;
+    const laser = (await dono("POST", "/recursos", { kind: "equipamento", name: "Laser" })).json.id;
+    assert.equal((await dono("POST", "/recursos", { kind: "sala", name: "sala 1" })).code, "NAME_EXISTS");
+    assert.equal((await rec("GET", "/recursos")).json.recursos.length, 2);
+
+    const base = { name: "Laser teste", category: "Laser", durationMin: 60, priceCents: 30000 };
+    assert.equal((await dono("POST", "/studio/services", { ...base, roomId: laser })).code, "INVALID_RESOURCE");
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM services WHERE name = 'Laser teste'").get().n, 0, "erro não deixa serviço pela metade");
+    const s = (await dono("POST", "/studio/services", { ...base, color: "#0f8a55", roomId: sala, equipmentId: laser, costCents: 5000, commissionPct: 10 })).json.service;
+    const marcar = (extra) => rec("POST", "/appointments", { date: dia, durationMin: 60, serviceId: s.id, patientName: "Rita Recurso", patientPhone: "11900008801", ...extra });
+    const a = await marcar({ professionalId: p1, time: "09:00" });
+    assert.equal(a.status, 201, JSON.stringify(a.json));
+    assert.deepEqual([a.json.appointment.roomId, a.json.appointment.equipmentId], [sala, laser]);
+
+    // Outro profissional, mesma sala: não pode, a não ser que force ou não use.
+    const b = await marcar({ professionalId: p2, time: "09:30" });
+    assert.equal(b.code, "RESOURCE_CONFLICT");
+    assert.match(b.json.error, /Sala 1 já está em uso das 09:00 às 10:00/);
+    const livres = async (q) => (await rec("GET", `/appointments/livres?date=${dia}&professionalId=${p2}&durationMin=60${q}`)).json.horarios;
+    assert.ok((await livres("")).includes("09:00"));
+    assert.ok(!(await livres(`&roomId=${sala}`)).includes("09:00"));
+    const c = await marcar({ professionalId: p2, time: "09:30", roomId: null, equipmentId: null });
+    assert.equal(c.status, 201, JSON.stringify(c.json));
+    const cid = c.json.appointment.id;
+    assert.equal((await rec("PATCH", `/appointments/${cid}`, { equipmentId: laser })).code, "RESOURCE_CONFLICT");
+    assert.equal((await rec("PATCH", `/appointments/${cid}`, { equipmentId: laser, allowOverlap: true })).json.appointment.equipmentId, laser);
+    assert.equal((await rec("PATCH", `/appointments/${cid}`, { equipmentId: null })).json.appointment.equipmentId, null);
+
+    // Link: some da lista e é recusado se tentar direto.
+    const nove = `${dia}T09:00:00-03:00`;
+    const slots = async (q) => (await pub(`/clinic/${slug}/slots?date=${dia}&days=1&${q}`)).json.slots.map((x) => x.startsAt).join();
+    assert.ok(!(await slots(`serviceId=${s.id}`)).includes("T09:00"));
+    const pessoa = { name: "Lia Link", phone: "11900008802", lgpdConsent: true, consent: true };
+    const terceiro = db.prepare("SELECT id FROM professionals WHERE clinic_id = ? AND active = 1 AND id NOT IN (?, ?) LIMIT 1").get(C, p1, p2)?.id || p2;
+    assert.equal((await pub(`/clinic/${slug}/book`, { serviceId: s.id, professionalId: terceiro, startsAt: nove, patient: pessoa, ...pessoa })).status, 409);
+    const ok = await pub(`/clinic/${slug}/book`, { serviceId: s.id, professionalId: p1, startsAt: `${dia}T14:00:00-03:00`, patient: pessoa, ...pessoa });
+    assert.equal(ok.status, 201, JSON.stringify(ok.json));
+    const linha = db.prepare("SELECT * FROM appointments WHERE service_id = ? AND substr(starts_at, 12, 5) = '14:00'").get(s.id);
+    assert.equal(linha.room_id, sala);
+    // Remarcando, o próprio horário não conta contra ele; o da outra pessoa conta.
+    const doPaciente = await slots(`token=${linha.confirm_token}&professionalId=${p1}`);
+    assert.ok(doPaciente.includes("T14:00") && !doPaciente.includes("T09:00"));
+
+    // Sala compartilhada deixa de travar; fora de uso sai do serviço e fica no histórico.
+    await dono("PUT", `/recursos/${sala}`, { exclusive: false });
+    assert.equal((await marcar({ professionalId: p2, time: "14:00", equipmentId: null })).status, 201);
+    await dono("PUT", `/recursos/${sala}`, { active: false });
+    const depois = db.prepare("SELECT room_id, equipment_id FROM services WHERE id = ?").get(s.id);
+    assert.deepEqual([depois.room_id, depois.equipment_id], [null, laser]);
+    assert.equal(db.prepare("SELECT room_id FROM appointments WHERE id = ?").get(linha.id).room_id, sala);
+
+    // Trocar o equipamento do serviço leva os horários futuros e avisa quem ficou em disputa.
+    const novo = (await dono("POST", "/recursos", { kind: "equipamento", name: "Ultrassom" })).json.id;
+    await rec("PATCH", `/appointments/${cid}`, { equipmentId: novo });
+    const troca = await dono("PUT", `/studio/services/${s.id}`, { equipmentId: novo });
+    assert.equal(db.prepare("SELECT equipment_id FROM appointments WHERE id = ?").get(linha.id).equipment_id, novo);
+    assert.ok(troca.json.disputas >= 1);
+  });
+
+  await test("Serviços: link respeita quem aparece, quem atende e o preço escondido", async () => {
+    const slug = db.prepare("SELECT slug FROM clinics WHERE id = ?").get(C).slug;
+    const pagina = async () => (await fetch(`${BASE}/api/public/clinic/${slug}`)).json();
+    const s = (await dono("POST", "/studio/services", { name: "Serviço discreto", category: "Facial", durationMin: 30, priceCents: 45678, hidePrice: true, onlineProfessionalIds: [prof] })).json.service;
+    const dado = JSON.stringify(await pagina());
+    assert.ok(dado.includes("Serviço discreto") && !dado.includes("45678"));
+    let dia = addDaysToDateStr(hoje, 14);
+    while (new Date(`${dia}T12:00:00Z`).getUTCDay() !== 3) dia = addDaysToDateStr(dia, 1);
+    const outro = db.prepare("SELECT id FROM professionals WHERE clinic_id = ? AND active = 1 AND id != ? LIMIT 1").get(C, prof).id;
+    const slots = async (q) => (await (await fetch(`${BASE}/api/public/clinic/${slug}/slots?date=${dia}&days=1&serviceId=${s.id}${q}`)).json()).slots;
+    assert.ok((await slots("")).length > 0);
+    assert.equal((await slots(`&professionalId=${outro}`)).length, 0);
+    const book = (professionalId, hora) => fetch(`${BASE}/api/public/clinic/${slug}/book`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ serviceId: s.id, professionalId, startsAt: `${dia}T${hora}:00-03:00`, name: "Dora Discreta", phone: "11900008803", lgpdConsent: true, consent: true, patient: { name: "Dora Discreta", phone: "11900008803", lgpdConsent: true } }) });
+    assert.ok((await book(outro, "16:00")).status >= 400);
+    const r = await book(prof, "16:00");
+    const corpo = await r.text();
+    assert.equal(r.status, 201, corpo);
+    assert.ok(!corpo.includes("45678"));
+    const apt = db.prepare("SELECT * FROM appointments WHERE service_id = ?").get(s.id);
+    assert.equal(apt.price_cents, 45678, "por dentro, o valor existe");
+    assert.ok(!(await (await fetch(`${BASE}/api/public/confirm/${apt.confirm_token}`)).text()).includes("45678"));
+    await dono("PUT", `/studio/services/${s.id}`, { featured: false });
+    assert.ok(!JSON.stringify(await pagina()).includes("Serviço discreto"));
+    assert.ok((await book(prof, "17:00")).status >= 400, "fora do link não agenda nem com o endereço direto");
+  });
+
+  await test("Serviços: custo e comissão só para a gestão, comissão própria no repasse e alteração em massa", async () => {
+    const s = (await dono("POST", "/studio/services", { name: "Com comissão", category: "Corporal", durationMin: 30, priceCents: 10000, costCents: 1234, commissionPct: 7.5 })).json.service;
+    assert.deepEqual([s.costCents, s.commissionPct], [1234, 7.5]);
+    assert.equal((await dono("POST", "/studio/services", { name: "x", commissionPct: 120 })).code, "INVALID_COMMISSION");
+    const daRec = (await rec("GET", "/studio/services")).json.services.find((x) => x.id === s.id);
+    assert.ok(!("costCents" in daRec) && !("commissionPct" in daRec));
+    const agendaTxt = (await rec("GET", `/appointments?date=${hoje}`)).json.services.find((x) => x.id === s.id);
+    assert.ok(!("costCents" in agendaTxt) && !("commissionPct" in agendaTxt));
+
+    const mes = hoje.slice(0, 7);
+    const doMes = async () => {
+      const rel = (await dono("GET", `/reports/month?month=${mes}`)).json;
+      return rel.byProfessional.find((x) => x.id === prof || x.professionalId === prof);
+    };
+    const resumo = async () => (await dono("GET", `/finance/summary?from=${hoje}&to=${hoje}`)).json.professionalPayouts.find((x) => x.professionalId === prof || x.id === prof);
+    const [m0, f0] = [await doMes(), await resumo()];
+    const apt = atendimento(await paciente("Caio Comissão"), { serviceId: s.id, preco: 10000 });
+    db.prepare("INSERT INTO transactions (id, clinic_id, appointment_id, professional_id, type, category, description, amount_cents, method, status, due_date, paid_at, created_at) VALUES ('tx_com', ?, ?, ?, 'income', 'consulta', 'Teste', 10000, 'pix', 'paid', ?, ?, ?)").run(C, apt, prof, hoje, agora(), agora());
+    const [m1, f1] = [await doMes(), await resumo()];
+    assert.equal(m1.payoutCents - (m0?.payoutCents || 0), 750);
+    assert.equal(m1.commissionVaries, true);
+    assert.equal(f1.payoutCents - (f0?.payoutCents || 0), 750);
+
+    const ids = [s.id];
+    assert.equal((await rec("POST", "/studio/services/massa", { ids, acao: "preco", valor: 10 })).status, 403);
+    assert.equal((await dono("POST", "/studio/services/massa", { ids: [...ids, "nao_existe"], acao: "preco", valor: 10 })).status, 404);
+    assert.equal((await dono("POST", "/studio/services/massa", { ids, acao: "preco", valor: 10 })).json.alterados, 1);
+    await dono("POST", "/studio/services/massa", { ids, acao: "categoria", valor: "Verão" });
+    await dono("POST", "/studio/services/massa", { ids, acao: "link", valor: false });
+    const f = db.prepare("SELECT * FROM services WHERE id = ?").get(s.id);
+    assert.deepEqual([f.price_cents, f.category, f.featured, f.cost_cents], [11000, "Verão", 0, 1234]);
+    assert.equal(preco(apt), 10000, "o que já estava marcado não muda de preço");
+  });
+
+  await test("Agenda: vários serviços seguidos viram uma visita, com uma resposta só do paciente", async () => {
+    const [p1, p2] = db.prepare("SELECT id FROM professionals WHERE clinic_id = ? AND active = 1 ORDER BY created_at LIMIT 2").all(C).map((p) => p.id);
+    let dia = addDaysToDateStr(hoje, 35);
+    while (new Date(`${dia}T12:00:00Z`).getUTCDay() !== 3) dia = addDaysToDateStr(dia, 1);
+    const base = { patientName: "Vera Visita", patientPhone: "11900009901", ocorrencias: [{ date: dia, time: "09:00" }], depositCents: 5000 };
+    const servicos = [
+      { serviceId: servico.id, professionalId: p1, durationMin: 45, priceCents: 20000 },
+      { serviceId: servico.id, professionalId: p2, durationMin: 30, priceCents: 10000 },
+    ];
+    assert.equal((await med("POST", "/appointments/serie", { ...base, servicos })).status, 403);
+    assert.equal((await rec("POST", "/appointments/serie", { ...base, servicos, depositCents: 25000 })).code, "INVALID_DEPOSIT");
+    const r = await rec("POST", "/appointments/serie", { ...base, servicos });
+    assert.equal(r.status, 201, JSON.stringify(r.json));
+    assert.equal(r.json.criados, 2);
+    const linhas = db.prepare("SELECT * FROM appointments WHERE visit_id = ? ORDER BY starts_at").all(r.json.appointment.visitId);
+    assert.deepEqual(linhas.map((a) => [a.starts_at.slice(11, 16), a.professional_id, a.price_cents, a.deposit_cents, a.series_id]), [["09:00", p1, 20000, 5000, null], ["09:45", p2, 10000, 0, null]]);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM patients WHERE phone LIKE '%11900009901'").get().n, 1);
+
+    // O segundo serviço ocupado impede tudo: nada fica pela metade.
+    const antes = db.prepare("SELECT COUNT(*) AS n FROM appointments").get().n;
+    const x = await rec("POST", "/appointments/serie", { ...base, patientPhone: "11900009902", ocorrencias: [{ date: dia, time: "08:30" }], servicos: [{ ...servicos[0], professionalId: p2 }, { ...servicos[0], professionalId: p2 }], });
+    assert.equal(x.status, 409);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM appointments").get().n, antes);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM patients WHERE phone LIKE '%11900009902'").get().n, 0);
+
+    const link = `${BASE}/api/public/confirm/${linhas[0].confirm_token}`;
+    const responder = (body) => fetch(link, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    assert.deepEqual((await (await fetch(link)).json()).appointment.visita.map((v) => v.startsAt.slice(11, 16)), ["09:45"]);
+    assert.equal((await responder({ action: "reschedule", startsAt: `${dia}T15:00:00-03:00` })).status, 409);
+    const status = () => db.prepare("SELECT status FROM appointments WHERE visit_id = ? ORDER BY starts_at").all(linhas[0].visit_id).map((a) => a.status);
+    assert.equal((await responder({ action: "confirm" })).status, 200);
+    assert.deepEqual(status(), ["confirmed", "confirmed"]);
+    assert.equal((await rec("GET", `/appointments/${linhas[1].id}/grupo`)).json.visita.length, 2);
+    assert.equal((await rec("POST", `/appointments/${linhas[1].id}/cancelar`, { alcance: "proximos" })).code, "INVALID_SCOPE");
+    assert.equal((await responder({ action: "cancel" })).status, 200);
+    assert.deepEqual(status(), ["cancelled", "cancelled"]);
+  });
+
+  await test("Agenda: repetição confere cada data, sugere outra hora, grava tudo ou nada e cancela os próximos", async () => {
+    let dia = addDaysToDateStr(hoje, 60);
+    while (new Date(`${dia}T12:00:00Z`).getUTCDay() !== 3) dia = addDaysToDateStr(dia, 1);
+    const datas = [0, 7, 14, 21].map((n) => ({ date: addDaysToDateStr(dia, n), time: "10:00" }));
+    const outro = await rec("POST", "/appointments", { professionalId: prof, date: datas[2].date, time: "10:15", durationMin: 30, serviceId: servico.id, patientName: "Otto Ocupado", patientPhone: "11900009903" });
+    assert.equal(outro.status, 201);
+    const base = { patientName: "Rosa Repete", patientPhone: "11900009904", servicos: [{ serviceId: servico.id, professionalId: prof, durationMin: 30, priceCents: 9000 }], depositCents: 2000, status: "confirmed" };
+    const total = () => db.prepare("SELECT COUNT(*) AS n FROM appointments").get().n;
+    const antes = total();
+    const domingo = { date: addDaysToDateStr(dia, 4), time: "10:00" };
+    const sim = (await rec("POST", "/appointments/serie", { ...base, simular: true, ocorrencias: [...datas, domingo, datas[0]] })).json.datas;
+    assert.equal(total(), antes, "conferir não grava");
+    assert.deepEqual(sim.map((d) => d.livre), [true, true, false, true, true, false]);
+    assert.match(sim[2].motivo, /10:15 às 10:45/);
+    assert.ok(sim[2].sugestao && sim[2].sugestao !== "10:00");
+    assert.match(sim[4].aviso, /não atende neste dia/);
+    const recusa = await rec("POST", "/appointments/serie", { ...base, ocorrencias: datas });
+    assert.equal(recusa.status, 409);
+    assert.equal(total(), antes, "uma data ocupada: nada é gravado");
+    assert.equal((await rec("POST", "/appointments/serie", { ...base, ocorrencias: [datas[0], datas[0]] })).status, 409, "a mesma hora duas vezes na lista");
+    assert.equal(total(), antes);
+    for (const ruim of [[], [{ date: "2027-02-30", time: "10:00" }], [{ date: dia, time: "25:00" }], Array(61).fill(datas[0])]) {
+      assert.equal((await rec("POST", "/appointments/serie", { ...base, ocorrencias: ruim })).status, 400);
+    }
+    datas[2].time = sim[2].sugestao;
+    const r = await rec("POST", "/appointments/serie", { ...base, ocorrencias: datas });
+    assert.equal(r.status, 201, JSON.stringify(r.json));
+    const linhas = db.prepare("SELECT * FROM appointments WHERE series_id = ? ORDER BY starts_at").all(r.json.appointment.seriesId);
+    assert.deepEqual(linhas.map((a) => [a.status, a.deposit_cents]), [["confirmed", 2000], ["scheduled", 0], ["scheduled", 0], ["scheduled", 0]]);
+    assert.deepEqual((await rec("GET", `/appointments/${linhas[1].id}/grupo`)).json.serie, { posicao: 2, total: 4, proximas: 3 });
+    assert.equal((await rec("POST", `/appointments/${linhas[1].id}/cancelar`, { alcance: "proximos" })).json.cancelados, 3);
+    assert.equal(db.prepare("SELECT status FROM appointments WHERE id = ?").get(linhas[0].id).status, "confirmed");
+
+    // Bloqueio também repete, e cancelar os próximos apaga.
+    const b = await rec("POST", "/appointments/serie", { kind: "block", title: "Curso", servicos: [{ professionalId: prof, durationMin: 60 }], ocorrencias: datas.map((d) => ({ ...d, time: "17:00" })) });
+    assert.equal(b.json.criados, 4, JSON.stringify(b.json));
+    assert.equal((await rec("POST", `/appointments/${b.json.appointment.id}/cancelar`, { alcance: "proximos" })).json.cancelados, 4);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM appointments WHERE title = 'Curso'").get().n, 0);
+
+    // Remarcar arrastando é o PATCH com dia, hora e profissional.
+    const p = await rec("PATCH", `/appointments/${linhas[0].id}`, { date: datas[1].date, time: "11:15", professionalId: prof });
+    assert.deepEqual([p.json.appointment.date, p.json.appointment.time, p.json.appointment.durationMin], [datas[1].date, "11:15", 30]);
+  });
+
+  await test("Depois da demo, o npm start deixa criar a conta dona, só com o código do terminal", async () => {
+    const meta = async () => (await fetch(`${BASE}/api/auth/me`)).json();
+    const criar = (body) => fetch(`${BASE}/api/auth/setup`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: "Dona Teste", email: "dona@exemplo.test", password: "SenhaFicticia!2026", ...body }) });
+    assert.equal((await meta()).needsSetup, false, "com a demo ligada, nada muda");
+    assert.equal((await criar({})).status, 409);
+    process.env.PULSO_DEMO = "0";
+    try {
+      const m = await meta();
+      assert.deepEqual([m.needsSetup, m.setupTokenRequired, m.contaExemplo], [true, true, true]);
+      assert.equal((await criar({})).status, 403);
+      assert.equal((await criar({ setupToken: "errado" })).status, 403);
+      const setupToken = getSetupToken();
+      assert.equal((await criar({ setupToken, email: "admin@pulso.clinic" })).status, 409);
+      const r = await criar({ setupToken });
+      assert.equal(r.status, 201);
+      assert.equal((await r.json()).user.role, "owner");
+      assert.equal((await meta()).needsSetup, false);
+      assert.equal((await criar({ setupToken, email: "outra@exemplo.test" })).status, 409);
+    } finally {
+      process.env.PULSO_DEMO = "1";
+    }
+  });
+
+  await test("Fichas: avaliação e evolução na ficha, um pacote só por clínica e nada para a recepção", async () => {
+    const { modelos } = (await dono("GET", "/modelos?todos=1")).json;
+    const m = modelos.find((x) => x.kind === "evolucao" && x.name === "Evolução da sessão");
+    assert.ok(m && modelos.filter((x) => x.kind === "avaliacao").length >= 2);
+    const pid = await paciente("Eva Evolucao");
+    assert.equal((await med("POST", "/anamneses", { patientId: pid, templateId: m.id, answers: { sessao: "2" } })).code, "REQUIRED_FIELD");
+    const r = await med("POST", "/anamneses", { patientId: pid, templateId: m.id, answers: { sessao: "2", procedimento: "Peeling", intercorrencia: "sim" } });
+    assert.equal(r.status, 201, JSON.stringify(r.json));
+    assert.equal(r.json.anamnese.kind, "evolucao");
+    assert.deepEqual(r.json.anamnese.alerts, ["Houve intercorrência"]);
+    assert.equal((await dono("GET", "/modelos?todos=1")).json.modelos.find((x) => x.id === m.id).usos, 1);
+    assert.equal((await rec("POST", `/modelos/${m.id}/preparar`, { patientId: pid })).code, "INVALID_KIND");
+    assert.equal((await rec("POST", "/anamneses", { patientId: pid, templateId: m.id, answers: { procedimento: "x" } })).status, 403);
+    // Clínica antiga, que já tinha o primeiro pacote, ganha só o novo, e uma vez.
+    const n = () => db.prepare("SELECT kind, COUNT(*) AS n FROM document_templates WHERE clinic_id = (SELECT clinic_id FROM patients WHERE id = ?) GROUP BY kind ORDER BY kind").all(pid).map((x) => `${x.kind}:${x.n}`).join();
+    const antes = n();
+    db.prepare("UPDATE clinics SET modelos_fichas_at = NULL WHERE id = (SELECT clinic_id FROM patients WHERE id = ?)").run(pid);
+    await dono("GET", "/modelos");
+    await dono("GET", "/modelos");
+    const conta = (t) => Object.fromEntries(t.split(",").map((x) => x.split(":")).map(([k, v]) => [k, Number(v)]));
+    const [a, b] = [conta(antes), conta(n())];
+    assert.deepEqual([b.anamnese - a.anamnese, b.tcle - a.tcle, b.avaliacao - a.avaliacao, b.evolucao - a.evolucao, b.contrato - (a.contrato || 0)], [0, 0, 2, 2, 1]);
+  });
+
+  await test("Contrato: os dados da venda e do plano entram no texto; venda de outra pessoa não", async () => {
+    const pid = await paciente("Vera Contrato");
+    const outra = await paciente("Outra Pessoa");
+    const m = (await dono("POST", "/modelos", { kind: "contrato", name: "Contrato da venda", body: "{{venda.itens}}|{{venda.valor}}|{{venda.desconto}}|{{venda.pagamento}}|{{venda.data}}|{{venda.validade}}", fields: [] })).json.modelo;
+    const preparar = (quem, venda, patientId = pid) => quem("POST", `/modelos/${m.id}/preparar`, { patientId, venda });
+    assert.ok((await preparar(rec)).json.text.startsWith("____________________|____________________|"));
+
+    const plano = (await dono("POST", "/planos", { name: "Pacote contrato", items: [{ name: "Drenagem", sessions: 10 }], priceCents: 100000, validityDays: 90, maxInstallments: 2 })).json.plano;
+    const v = await rec("POST", "/planos/vendas", { patientId: pid, planId: plano.id, installments: 2, firstPaid: true, discountCents: 10000, method: "pix" });
+    assert.equal(v.status, 201, JSON.stringify(v.json));
+    const { vendas } = (await rec("GET", `/modelos/vendas?patientId=${pid}`)).json;
+    assert.deepEqual(vendas.map((x) => [x.tipo, x.nome, x.totalCents]), [["plano", "Pacote contrato", 90000]]);
+    const br = (d) => d.split("-").reverse().join("/");
+    const hoje = getSaoPauloTodayDateStr();
+    const t = (await preparar(rec, vendas[0].id)).json.text.split("|");
+    assert.deepEqual([t[0], t[1], t[2], t[4], t[5]], ["Pacote contrato:\n- 10x Drenagem", "R$ 900,00", "R$ 100,00", br(hoje), br(addDaysToDateStr(hoje, 90))]);
+    assert.match(t[3], /^R\$ 450,00 no Pix \(pago\); R\$ 450,00 a pagar até \d\d\/\d\d\/\d{4}$/);
+
+    // Venda do caixa: pagamento em duas formas, repartido em vários lançamentos, sai somado.
+    const clinica = db.prepare("SELECT clinic_id AS id FROM patients WHERE id = ?").get(pid).id;
+    const em = new Date().toISOString();
+    db.prepare("INSERT INTO sales (id, clinic_id, patient_id, gross_cents, discount_cents, total_cents, created_at) VALUES ('ven_ct', ?, ?, 50000, 0, 50000, ?)").run(clinica, pid, em);
+    db.prepare("INSERT INTO sale_items (id, sale_id, kind, ref_id, name, qty, unit_cents, net_cents) VALUES ('vei_ct', 'ven_ct', 'produto', 'x', 'Creme', 2, 25000, 50000)").run();
+    for (const [i, cents, metodo, vezes] of [[1, 10000, "pix", 1], [2, 5000, "pix", 1], [3, 35000, "cartao_credito", 3]])
+      db.prepare("INSERT INTO transactions (id, clinic_id, patient_id, sale_id, type, description, amount_cents, method, installments, status, due_date, paid_at, created_at) VALUES (?, ?, ?, 'ven_ct', 'income', 'x', ?, ?, ?, 'paid', ?, ?, ?)").run(`tx_ct${i}`, clinica, pid, cents, metodo, vezes, hoje, em, em);
+    const c = (await preparar(rec, "venda:ven_ct")).json.text.split("|");
+    assert.deepEqual([c[0], c[2], c[3]], ["- 2x Creme: R$ 500,00", "sem desconto", "R$ 150,00 no Pix (pago); R$ 350,00 no cartão de crédito em 3 vezes (pago)"]);
+
+    assert.equal((await preparar(rec, "venda:ven_ct", outra)).code, "SALE_NOT_FOUND");
+    assert.equal((await med("GET", `/modelos/vendas?patientId=${pid}`)).status, 403);
+    assert.equal((await preparar(med, "venda:ven_ct")).code, "SALE_NOT_FOUND", "quem só atende não puxa valores");
+    db.prepare("UPDATE sales SET undone_at = ? WHERE id = 'ven_ct'").run(em);
+    assert.equal((await preparar(rec, "venda:ven_ct")).code, "SALE_NOT_FOUND", "venda desfeita não vira contrato");
+    db.prepare("DELETE FROM transactions WHERE sale_id = 'ven_ct'").run();
+    db.prepare("DELETE FROM sales WHERE id = 'ven_ct'").run();
+  });
+
+  await test("Anamnese pelo celular: só perguntas do paciente, respostas assinadas na ficha e recepção não lê", async () => {
+    const pid = await paciente("Lia Celular", { cpf: "12345045612", phone: "11900450077" });
+    const m = (await dono("POST", "/modelos", { kind: "anamnese", area: "facial", name: "Anamnese do link", fields: [
+      { id: "t", label: "Saúde", type: "titulo" }, { id: "a", label: "Alergia?", type: "sim_nao", alerta: true, required: true }, { id: "q", label: "Copos de água", type: "numero" },
+      { id: "t2", label: "Da equipe", type: "titulo" }, { id: "x", label: "Avaliação interna", type: "paragrafo", equipe: true, required: true }] })).json.modelo;
+    const contrato = (await dono("POST", "/modelos", { kind: "contrato", name: "Não é ficha", body: "Texto qualquer do contrato.", fields: [] })).json.modelo;
+    assert.equal((await rec("POST", "/assinaturas", { patientId: pid, templateId: contrato.id })).code, "INVALID_KIND");
+    const env = await rec("POST", "/assinaturas", { patientId: pid, templateId: m.id, days: 3 });
+    assert.equal(env.status, 201, JSON.stringify(env.json));
+    const id = env.json.assinatura.id;
+    const token = env.json.link.split("/assinar/")[1];
+    const pub = async (acao, body, chave = "") => {
+      const r = await fetch(`${BASE}/api/public/assinar/${token}${acao}`, { method: "POST", headers: { "Content-Type": "application/json", "X-Assinatura-Chave": chave }, body: JSON.stringify(body) });
+      const json = await r.json();
+      return { status: r.status, json, code: json.code };
+    };
+    const ent = (await pub("/entrar", { cpf: "12345045612" })).json;
+    assert.deepEqual(ent.documento.campos.map((c) => c.id), ["t", "a", "q"], "pergunta da equipe não vai");
+    assert.ok(!JSON.stringify(ent).includes("interna") && !JSON.stringify(ent).includes("alerta"));
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(400, 7)]).toString("base64");
+    const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(1500, 7)]).toString("base64");
+    const ok = { nome: "Lia Celular", cpf: "12345045612", relacao: "paciente", assinatura: png, selfie: jpg, aceiteDocumento: true, aceiteSelfie: true };
+    assert.equal((await pub("/assinar", ok, ent.chave)).code, "REQUIRED_FIELD");
+    assert.equal((await pub("/assinar", { ...ok, respostas: { a: "sim", q: "muitos" } }, ent.chave)).code, "INVALID_ANSWER");
+    assert.equal((await med("GET", `/anamneses?patientId=${pid}`)).json.anamneses.length, 0, "recusada não grava");
+    const r = await pub("/assinar", { ...ok, respostas: { a: "sim", q: "6", x: "invasor" } }, ent.chave);
+    assert.equal(r.status, 201, JSON.stringify(r.json));
+    assert.equal((await pub("/assinar", { ...ok, respostas: { a: "nao" } }, ent.chave)).code, "ALREADY_CLOSED");
+    const [ficha, ...resto] = (await med("GET", `/anamneses?patientId=${pid}`)).json.anamneses;
+    assert.equal(resto.length, 0);
+    assert.deepEqual([ficha.answers, ficha.alerts, ficha.peloPaciente, ficha.createdBy, ficha.templateId], [{ a: "sim", q: "6" }, ["Alergia"], true, "Lia Celular (pelo celular)", m.id]);
+    const comp = (await med("GET", `/assinaturas/${id}/comprovante`)).json;
+    assert.equal(comp.integro, true);
+    assert.match(comp.text, /Alergia\? Sim\nCopos de água: 6/);
+    // Quem mandou foi a recepção, mas resposta de saúde é da equipe clínica.
+    assert.equal((await rec("GET", `/assinaturas?patientId=${pid}`)).json.assinaturas[0].canOpen, false);
+    assert.equal((await rec("GET", `/assinaturas/${id}/documento`)).status, 403);
+    // Atualização: modelo pronto antigo ganha a marca; os da clínica ficam como estão.
+    const facial = (await dono("GET", "/modelos?kind=anamnese&todos=1")).json.modelos.find((x) => x.name === "Anamnese facial");
+    assert.deepEqual(facial.fields.filter((f) => f.equipe).map((f) => f.id), ["fototipo", "alteracoes", "avaliacao"]);
+    db.exec("ALTER TABLE patient_anamneses DROP COLUMN signature_id");
+    db.prepare("UPDATE document_templates SET fields_json = ? WHERE id = ?").run(JSON.stringify(facial.fields.map(({ equipe: _e, ...f }) => f)), facial.id);
+    createModelosRouter(db);
+    const depois = (await dono("GET", "/modelos?kind=anamnese&todos=1")).json.modelos;
+    assert.deepEqual(depois.find((x) => x.id === facial.id).fields, facial.fields);
+    assert.deepEqual(depois.find((x) => x.id === m.id).fields, m.fields);
+  });
+
+  await test("LGPD: a exportação leva tudo e apagar limpa só quem nunca foi atendido", async () => {
+    const pid = db.prepare("SELECT id FROM patients WHERE name = 'Paula Plano'").get().id;
+    const ex = (await dono("GET", `/patients/${pid}/export`)).json;
+    const texto = JSON.stringify(ex);
+    for (const k of ["anamneses", "fotos", "injetaveis", "planos", "sessoes_de_planos", "vouchers_usados", "mensagens_automaticas"]) assert.ok(texto.includes(`"${k}"`), k);
+    const foto = db.prepare("SELECT id FROM patients WHERE name = 'Foto Teste'").get().id;
+    await dono("DELETE", `/patients/${foto}`);
+    assert.ok(db.prepare("SELECT archived_at AS v FROM patients WHERE id = ?").get(foto)?.v, "com foto: arquiva");
+  });
+} finally {
+  server.close();
+  db.close();
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+console.log(`\nEstética: ${ok} passou, ${falhas.length} falhou.`);
+process.exit(falhas.length ? 1 : 0);

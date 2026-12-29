@@ -162,7 +162,7 @@ export function buildExecutiveReportHtml(spec: ExecutiveReportSpec): string {
     <div class="cover-meta">
       <div><span>PERÍODO DE REFERÊNCIA</span><strong>${escapeHtml(spec.periodLabel)}</strong></div>
       <div><span>EMITIDO EM</span><strong>${dateStr} às ${timeStr}</strong></div>
-      <div><span>ORIGEM DOS DADOS</span><strong>Agenda e Financeiro do Pulso</strong></div>
+      <div><span>ORIGEM DOS DADOS</span><strong>Agenda e Financeiro do sistema</strong></div>
       <div><span>SEÇÕES</span><strong>${spec.sections.length} cadernos analíticos</strong></div>
     </div>
     <div class="page-footer">
@@ -382,8 +382,8 @@ export function buildMonthReportSpec(r: MonthReport, clinicName: string): Execut
         kpis: [
           { label: "Recebido", value: money(s.receivedCents), sub: "Pelo dia em que entrou", ...vs(s.receivedCents, p.receivedCents) },
           { label: "Despesas pagas", value: money(s.expensesCents), ...vs(s.expensesCents, p.expensesCents, true) },
-          { label: "Repasse da equipe", value: money(s.payoutCents), sub: "Comissão sobre o recebido" },
-          { label: "Resultado", value: money(s.resultCents), sub: "Recebido − despesas − repasse", trend: s.resultCents >= 0 ? "up" : "down", trendLabel: s.resultCents >= 0 ? "Positivo" : "Negativo" },
+          { label: "Repasse da equipe", value: money(s.payoutCents), sub: "Comissão do que foi recebido" },
+          { label: "Resultado", value: money(s.resultCents), sub: s.feesCents ? "Recebido − taxas − despesas − repasse" : "Recebido − despesas − repasse", trend: s.resultCents >= 0 ? "up" : "down", trendLabel: s.resultCents >= 0 ? "Positivo" : "Negativo" },
         ],
         donut: {
           title: "Para onde foi o recebido",
@@ -393,6 +393,7 @@ export function buildMonthReportSpec(r: MonthReport, clinicName: string): Execut
             { label: "Resultado", value: Math.max(0, s.resultCents), color: TEAL },
             { label: "Despesas", value: s.expensesCents, color: "#D97706" },
             { label: "Repasse", value: s.payoutCents, color: "#2563EB" },
+            ...(s.feesCents ? [{ label: "Taxas de cartão", value: s.feesCents, color: "#7C3AED" }] : []),
           ],
         },
         bars: {
@@ -401,11 +402,11 @@ export function buildMonthReportSpec(r: MonthReport, clinicName: string): Execut
         },
         table: {
           title: "Por serviço",
-          columns: ["Serviço", "Atendimentos", "Produção", "Ticket médio"],
-          rows: r.byService.map((x) => [x.name, num(x.completed), money(x.producedCents), money(x.completed ? Math.round(x.producedCents / x.completed) : 0)]),
+          columns: ["Serviço", "Atendimentos", "Produção", "Custo", "Comissão", "Sobra"],
+          rows: r.byService.map((x) => [x.name, num(x.completed), money(x.producedCents), money(x.costCents), money(x.commissionCents), money(x.producedCents - x.costCents - x.commissionCents)]),
         },
         insights: [
-          `Entraram ${money(s.receivedCents)}; com despesas de ${money(s.expensesCents)} e repasse de ${money(s.payoutCents)}, o resultado foi ${money(s.resultCents)}.`,
+          `Entraram ${money(s.receivedCents)}; com ${s.feesCents ? `taxas de ${money(s.feesCents)}, ` : ""}despesas de ${money(s.expensesCents)} e repasse de ${money(s.payoutCents)}, o resultado foi ${money(s.resultCents)}.`,
           s.receivablePendingCents ? `Ainda falta receber ${money(s.receivablePendingCents)} com vencimento neste mês.` : "Nada pendente com vencimento neste mês.",
           s.overdueCents ? `Há ${money(s.overdueCents)} em atraso: vale cobrar pelo Financeiro.` : "Nenhuma cobrança em atraso.",
           topService ? `O serviço que mais produziu foi ${topService.name}: ${money(topService.producedCents)}.` : "",
@@ -429,10 +430,10 @@ export function buildMonthReportSpec(r: MonthReport, clinicName: string): Execut
         table: {
           title: "Repasse por profissional",
           columns: ["Profissional", "Produção", "Recebido", "Comissão", "Repasse"],
-          rows: r.byProfessional.map((x) => [x.name, money(x.producedCents), money(x.receivedCents), pct(x.commissionPct), money(x.payoutCents)]),
+          rows: r.byProfessional.map((x) => [x.name, money(x.producedCents), money(x.receivedCents), x.commissionVaries ? "por serviço" : pct(x.commissionPct), money(x.payoutCents)]),
         },
         insights: [
-          `Repasse total do mês: ${money(s.payoutCents)}, calculado sobre o que cada profissional recebeu.`,
+          `Repasse total do mês: ${money(s.payoutCents)}, calculado sobre o que foi recebido de cada profissional, com as regras do repasse.`,
           totalProd
             ? `${pct(Math.round((particular / totalProd) * 1000) / 10)} da produção veio de particular; o resto, de convênios e contratos.`
             : "Sem produção no mês.",

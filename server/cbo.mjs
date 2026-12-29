@@ -1,57 +1,43 @@
 import { CBOS_LIBERADOS } from "./cbo-liberados.mjs";
-import { openSusDatabase } from "./datasus.mjs";
 
 /**
- * Profissões liberadas no cadastro. Cada grupo abre a sua ficha no prontuário.
- * Outras profissões entram quando o prontuário delas estiver pronto.
+ * Profissões liberadas no cadastro. O prontuário é o mesmo para todas: anamnese,
+ * evolução, fotos e mapa de injetáveis.
  */
 export const CBO_GRUPOS = [
-  { id: "medico", label: "Médicos", conselho: "CRM", prontuario: "Prontuário médico (SOAP, corpo 3D, CID-10)" },
-  { id: "dentista", label: "Dentistas", conselho: "CRO", prontuario: "Odontograma (arcada 3D, faces e plano por dente)" },
-  { id: "fisio", label: "Fisioterapeutas", conselho: "CREFITO", prontuario: "Fisioterapia (EVA, goniometria, força e sessões)" },
+  { id: "medico", label: "Médicos", conselho: "CRM" },
+  { id: "dentista", label: "Dentistas", conselho: "CRO" },
+  { id: "fisio", label: "Fisioterapeutas", conselho: "CREFITO" },
+  { id: "farmaceutico", label: "Farmacêuticos", conselho: "CRF" },
+  { id: "biomedico", label: "Biomédicos", conselho: "CRBM" },
+  { id: "enfermeiro", label: "Enfermeiros", conselho: "COREN" },
+  // A profissão é regulamentada (Lei 13.643/2018), mas não tem conselho.
+  { id: "esteticista", label: "Esteticistas", conselho: "" },
 ];
 
 const LIBERADOS = new Map(CBOS_LIBERADOS.map(([codigo, descricao, grupo]) => [codigo, { codigo, descricao, grupo }]));
 
-/** CBO da tabela do SUS: 6 caracteres; alguns códigos do SUS têm letra (ex.: 2232B1). */
+/** CBO: 6 caracteres; alguns códigos têm letra (ex.: 2232B1). */
 export function normalizeCbo(value) {
   const code = String(value || "").toUpperCase().replace(/[^0-9A-Z]/g, "");
   return /^\d{4}[0-9A-Z]{2}$/.test(code) ? code : "";
 }
 
+/** CBO bem formado: cadastros antigos fora da lista continuam valendo enquanto não trocam de profissão. */
 export function isOfficialCbo(value) {
-  const code = normalizeCbo(value);
-  if (!code) return false;
-  if (LIBERADOS.has(code)) return true;
-  try {
-    return Boolean(openSusDatabase().prepare("SELECT 1 FROM sus_cbos WHERE codigo = ? LIMIT 1").get(code));
-  } catch {
-    return false;
-  }
+  return Boolean(normalizeCbo(value));
 }
 
-/** Só os CBOs liberados no cadastro (médicos, dentistas e fisioterapeutas). */
+/** Só os CBOs liberados no cadastro. */
 export function isAllowedCbo(value) {
   return LIBERADOS.has(normalizeCbo(value));
-}
-
-/**
- * Ficha do prontuário que o CBO abre. Regra única para cadastro, Estúdio e primeiro acesso.
- * Dentista: odontograma. Fisioterapeuta: fisioterapia. Cardiologista: painel de cardio. Outros médicos: SOAP geral.
- */
-export function specialtyFromCbo(value) {
-  const code = normalizeCbo(value);
-  if (code.startsWith("2232")) return "odontologia";
-  if (code.startsWith("2236")) return "fisioterapia";
-  if (code === "225120") return "cardiologia";
-  return "geral";
 }
 
 export function cboInfo(value) {
   const item = LIBERADOS.get(normalizeCbo(value));
   if (!item) return null;
   const grupo = CBO_GRUPOS.find((g) => g.id === item.grupo);
-  return { ...item, formatado: formatCbo(item.codigo), grupoLabel: grupo?.label || "", conselho: grupo?.conselho || "", prontuario: grupo?.prontuario || "" };
+  return { ...item, formatado: formatCbo(item.codigo), grupoLabel: grupo?.label || "", conselho: grupo?.conselho || "" };
 }
 
 export function listarCbosLiberados() {
@@ -62,7 +48,7 @@ export function listarCbosLiberados() {
 }
 
 export const CBO_FORA_DA_LISTA =
-  "Por enquanto o Pulso cadastra médicos, dentistas e fisioterapeutas. Escolha o CBO na lista.";
+  "Esta profissão ainda não está no cadastro do sistema. Escolha o CBO na lista.";
 
 export function formatCbo(value) {
   const code = normalizeCbo(value);

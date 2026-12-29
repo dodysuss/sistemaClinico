@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import express from "express";
-import { CBO_FORA_DA_LISTA, formatCbo, isAllowedCbo, isOfficialCbo, normalizeCbo, specialtyFromCbo } from "./cbo.mjs";
+import { CBO_FORA_DA_LISTA, formatCbo, isAllowedCbo, isOfficialCbo, normalizeCbo } from "./cbo.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,6 +12,13 @@ import {
   getMembershipRole,
 } from "./auth.mjs";
 import { audit, origemDoPainel } from "./security.mjs";
+import { alterarServicosEmMassa, extrasDoServico, financeiroDoServico, gravarRecursos, recursosDe, salvarExtras } from "./recursos.mjs";
+import { materiaisDe } from "./vendas.mjs";
+import { contaDe } from "./contas.mjs";
+import { comissoes, travaRepasse } from "./repasses.mjs";
+import { limparPausas } from "./expediente.mjs";
+import { normalizarCnpj } from "./documentos-br.mjs";
+import { comErro, transacao } from "./rotas-util.mjs";
 import {
   hashSecret,
   makeId,
@@ -50,7 +57,6 @@ export const WEBHOOK_EVENTS = [
   { event: "appointment.updated", label: "Consulta atualizada" },
   { event: "appointment.confirmed", label: "Presença confirmada" },
   { event: "appointment.checked_in", label: "Check-in na recepção" },
-  { event: "appointment.called", label: "Chamado na TV da recepção" },
   { event: "appointment.cancelled", label: "Consulta cancelada" },
   { event: "pix.paid", label: "Pix confirmado / baixado" },
   { event: "transaction.created", label: "Novo lançamento financeiro" },
@@ -70,7 +76,7 @@ const VALID_RECOVERY_STATUSES = new Set(["contacted", "recovered", "dismissed"])
 const VALID_TX_TYPES = new Set(["income", "expense"]);
 const VALID_TX_STATUSES = new Set(["pending", "paid", "cancelled"]);
 // O banco usa os nomes em português; os em inglês (antigos) viram português ao gravar.
-const VALID_TX_METHODS = new Set(["pix", "dinheiro", "cartao_credito", "cartao_debito", "transferencia", "boleto", "sus"]);
+const VALID_TX_METHODS = new Set(["pix", "dinheiro", "cartao_credito", "cartao_debito", "transferencia", "boleto"]);
 const TX_METHOD_ALIAS = { cash: "dinheiro", credit_card: "cartao_credito", debit_card: "cartao_debito", transfer: "transferencia" };
 const txMethod = (v) => {
   const m = String(v || "");
@@ -130,19 +136,7 @@ function slugify(value) {
   return base || `clinica-${crypto.randomBytes(3).toString("hex")}`;
 }
 
-function normalizeClinicCnpj(value) {
-  const digits = String(value || "").replace(/\D/g, "");
-  if (!digits) return "";
-  if (digits.length !== 14 || /^([0-9])\1{13}$/.test(digits)) return null;
-  const digit = (base, weights) => {
-    const sum = [...base].reduce((total, char, index) => total + Number(char) * weights[index], 0);
-    const remainder = sum % 11;
-    return remainder < 2 ? 0 : 11 - remainder;
-  };
-  const first = digit(digits.slice(0, 12), [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]);
-  const second = digit(digits.slice(0, 12) + first, [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]);
-  return digits[12] === String(first) && digits[13] === String(second) ? digits : null;
-}
+const normalizeClinicCnpj = (value) => (String(value || "").trim() ? normalizarCnpj(value) : "");
 
 function ensureUniqueSlug(db, desiredSlug, excludeClinicId = null) {
   let candidate = slugify(desiredSlug);
@@ -182,6 +176,7 @@ function sanitizeOpeningHours(raw, fallback = DEFAULT_OPENING_HOURS) {
       end,
       lunchStart: lunchStart && lunchEnd ? lunchStart : "",
       lunchEnd: lunchStart && lunchEnd ? lunchEnd : "",
+      pausas: limparPausas(src?.pausas),
     };
   }
   return out;
@@ -272,7 +267,6 @@ function formatClinicFull(clinic, baseOrigin = "") {
   if (!clinic) return null;
   const landingPath = `/c/${clinic.slug}`;
   const bookingPath = `/agendar/${clinic.slug}`;
-  const tvPath = `/tv/${clinic.slug}`;
   return {
     id: clinic.id,
     slug: clinic.slug,
@@ -309,17 +303,14 @@ function formatClinicFull(clinic, baseOrigin = "") {
     gallery: safeJsonParse(clinic.gallery_json, []),
     testimonials: safeJsonParse(clinic.testimonials_json, []),
     faqs: safeJsonParse(clinic.faqs_json, []),
-    tvNotice: clinic.tv_notice,
     isDemo: Boolean(clinic.is_demo),
     createdAt: clinic.created_at,
     updatedAt: clinic.updated_at,
     urls: {
       landingPath,
       bookingPath,
-      tvPath,
       landingUrl: baseOrigin ? `${baseOrigin}${landingPath}` : landingPath,
       bookingUrl: baseOrigin ? `${baseOrigin}${bookingPath}` : bookingPath,
-      tvUrl: baseOrigin ? `${baseOrigin}${tvPath}` : tvPath,
     },
   };
 }
@@ -338,21 +329,10 @@ function formatServiceRow(s) {
     featured: Boolean(s.featured),
     active: Boolean(s.active),
     sortOrder: s.sort_order,
-    sigtapCode: s.sigtap_code || "",
-    sigtapName: s.sigtap_name || "",
     createdAt: s.created_at,
+    ...extrasDoServico(s),
+    onlineProfessionalIds: safeJsonParse(s.online_professionals_json, []),
   };
-}
-
-/** Código SIGTAP: 10 dígitos (aceita com pontos e traço). Vazio desliga. undefined = não mexer. */
-function cleanSigtap(body, existing = null) {
-  if (body.sigtapCode === undefined) return existing ? [existing.sigtap_code, existing.sigtap_name] : ["", ""];
-  const code = String(body.sigtapCode || "").replace(/\D/g, "");
-  if (!code) return ["", ""];
-  if (code.length !== 10) {
-    throw Object.assign(new Error("O código SUS (SIGTAP) tem 10 dígitos."), { status: 400, code: "INVALID_SIGTAP" });
-  }
-  return [code, String(body.sigtapName || "").trim().slice(0, 250)];
 }
 
 function formatProfessionalRow(p) {
@@ -392,6 +372,7 @@ function formatTransactionRow(row) {
     status: row.status,
     pixTxid: row.pix_txid || "",
     pixPayload: row.pix_payload || "",
+    feeCents: row.fee_cents || 0,
     dueDate: row.due_date,
     paidAt: row.paid_at || null,
     createdAt: row.created_at,
@@ -856,6 +837,32 @@ export function buildRecoveryReport(
   };
 }
 
+/** Sinal pago confirma o horário e anda o paciente no funil. Devolve se havia atendimento para confirmar. */
+export function confirmarSinalPago(db, clinicId, tx, paidAt) {
+  if (!tx.appointment_id || tx.category !== "sinal_pix") return false;
+  const appt = db.prepare("SELECT id, patient_id FROM appointments WHERE id = ? AND clinic_id = ? LIMIT 1").get(tx.appointment_id, clinicId);
+  if (!appt) return false;
+  const nowIso = new Date().toISOString();
+  db.prepare(`
+    UPDATE appointments
+    SET deposit_status = 'paid',
+        deposit_paid_at = COALESCE(deposit_paid_at, ?),
+        status = CASE WHEN status = 'scheduled' THEN 'confirmed' ELSE status END,
+        confirmed_at = COALESCE(confirmed_at, ?),
+        updated_at = ?
+    WHERE id = ? AND clinic_id = ?
+  `).run(paidAt, paidAt, nowIso, appt.id, clinicId);
+  if (appt.patient_id) {
+    db.prepare(`
+      UPDATE patients
+      SET stage = CASE WHEN stage IN ('lead_site', 'agendado') THEN 'confirmado' ELSE stage END,
+          updated_at = ?
+      WHERE id = ? AND clinic_id = ?
+    `).run(nowIso, appt.patient_id, clinicId);
+  }
+  return true;
+}
+
 /**
  * Constrói resumo financeiro completo, repasse por profissional e lista de lançamentos.
  */
@@ -908,7 +915,10 @@ export function buildFinanceSummary(db, clinic, filters = {}) {
     `)
     .all(...params);
 
+  const comissao = new Map(comissoes(db, clinic.id).map((c) => [c.id, c]));
   let receivedCents = 0;
+  let feesCents = 0;
+  let payoutsPaidCents = 0;
   let pendingDepositsCents = 0;
   let receivableCents = 0;
   let expensesCents = 0;
@@ -934,6 +944,7 @@ export function buildFinanceSummary(db, clinic, filters = {}) {
     if (row.type === "income") {
       if (row.status === "paid") {
         receivedCents += amt;
+        feesCents += row.fee_cents || 0;
         paidIncomeCount += 1;
         dayBucket.incomePaidCents += amt;
 
@@ -951,9 +962,13 @@ export function buildFinanceSummary(db, clinic, filters = {}) {
           const ps = profStatsMap.get(row.professional_id) || {
             grossPaidCents: 0,
             pendingCents: 0,
+            payout: 0,
             txCount: 0,
           };
           ps.grossPaidCents += amt;
+          const c = comissao.get(row.id);
+          ps.payout += c?.repasse || 0;
+          if (c?.varia) ps.varia = true;
           ps.txCount += 1;
           profStatsMap.set(row.professional_id, ps);
         }
@@ -968,6 +983,7 @@ export function buildFinanceSummary(db, clinic, filters = {}) {
           const ps = profStatsMap.get(row.professional_id) || {
             grossPaidCents: 0,
             pendingCents: 0,
+            payout: 0,
             txCount: 0,
           };
           ps.pendingCents += amt;
@@ -977,6 +993,7 @@ export function buildFinanceSummary(db, clinic, filters = {}) {
     } else if (row.type === "expense") {
       if (row.status === "paid") {
         expensesCents += amt;
+        if (row.category === "repasse") payoutsPaidCents += amt;
         dayBucket.expenseCents += amt;
       } else if (row.status === "pending") {
         expensesPendingCents += amt;
@@ -994,9 +1011,10 @@ export function buildFinanceSummary(db, clinic, filters = {}) {
     .all(clinic.id);
 
   const professionalPayouts = professionals.map((prof) => {
-    const stats = profStatsMap.get(prof.id) || { grossPaidCents: 0, pendingCents: 0, txCount: 0 };
+    const stats = profStatsMap.get(prof.id) || { grossPaidCents: 0, pendingCents: 0, payout: 0, txCount: 0 };
     const commissionPct = Number(prof.commission_pct || 0);
-    const payoutCents = Math.round((stats.grossPaidCents * commissionPct) / 100);
+    // Serviço com comissão própria vale mais que o padrão do profissional.
+    const payoutCents = stats.payout;
     const clinicMarginCents = stats.grossPaidCents - payoutCents;
     return {
       professionalId: prof.id,
@@ -1005,6 +1023,7 @@ export function buildFinanceSummary(db, clinic, filters = {}) {
       avatarUrl: prof.avatar_url,
       active: Boolean(prof.active),
       commissionPct,
+      commissionVaries: Boolean(stats.varia),
       grossPaidCents: stats.grossPaidCents,
       pendingCents: stats.pendingCents,
       payoutCents,
@@ -1025,9 +1044,12 @@ export function buildFinanceSummary(db, clinic, filters = {}) {
       expensesCents,
       expensesPendingCents,
       totalPayoutCents,
-      netBalanceCents: receivedCents - expensesCents,
-      netAfterPayoutsCents: receivedCents - expensesCents - totalPayoutCents,
-      projectedNetCents: receivedCents + receivableCents - (expensesCents + expensesPendingCents),
+      feesCents,
+      payoutsPaidCents,
+      netBalanceCents: receivedCents - feesCents - expensesCents,
+      // O repasse já pago está nas despesas: sai daqui para não descontar duas vezes.
+      netAfterPayoutsCents: receivedCents - feesCents - (expensesCents - payoutsPaidCents) - totalPayoutCents,
+      projectedNetCents: receivedCents - feesCents + receivableCents - (expensesCents + expensesPendingCents),
       paidIncomeCount,
       pendingIncomeCount,
       avgTicketCents: paidIncomeCount > 0 ? Math.round(receivedCents / paidIncomeCount) : 0,
@@ -1277,7 +1299,7 @@ export function createGrowthAdminRouter(db) {
       .prepare(`
         SELECT substr(paid_at, 1, 7) AS mes,
           SUM(CASE WHEN type = 'income' THEN amount_cents ELSE 0 END) AS rec,
-          SUM(CASE WHEN type = 'expense' THEN amount_cents ELSE 0 END) AS desp,
+          SUM(CASE WHEN type = 'expense' THEN amount_cents ELSE fee_cents END) AS desp,
           COUNT(CASE WHEN type = 'income' THEN 1 END) AS n
         FROM transactions WHERE clinic_id = ? AND status = 'paid' AND paid_at IS NOT NULL AND substr(paid_at, 1, 7) >= ?
         GROUP BY 1
@@ -1289,7 +1311,8 @@ export function createGrowthAdminRouter(db) {
       db
         .prepare(`
           SELECT COALESCE(SUM(CASE WHEN type = 'income' THEN amount_cents END), 0) AS rec,
-            COALESCE(SUM(CASE WHEN type = 'expense' THEN amount_cents END), 0) AS desp,
+            COALESCE(SUM(CASE WHEN type = 'expense' THEN amount_cents ELSE fee_cents END), 0) AS desp,
+            COALESCE(SUM(fee_cents), 0) AS taxas,
             COUNT(CASE WHEN type = 'income' THEN 1 END) AS n,
             COUNT(DISTINCT CASE WHEN type = 'income' THEN patient_id END) AS pacientes
           FROM transactions WHERE clinic_id = ? AND status = 'paid' AND substr(paid_at, 1, 7) = ? AND substr(paid_at, 9, 2) <= ?
@@ -1332,6 +1355,7 @@ export function createGrowthAdminRouter(db) {
       mesAteHoje: {
         receitaCents: agora.rec,
         despesaCents: agora.desp,
+        taxasCents: agora.taxas,
         resultadoCents: agora.rec - agora.desp,
         recebimentos: agora.n,
         pacientes: agora.pacientes,
@@ -1340,6 +1364,7 @@ export function createGrowthAdminRouter(db) {
       mesmoPeriodoAnterior: {
         receitaCents: antes.rec,
         despesaCents: antes.desp,
+        taxasCents: antes.taxas,
         resultadoCents: antes.rec - antes.desp,
         recebimentos: antes.n,
         pacientes: antes.pacientes,
@@ -1403,6 +1428,15 @@ export function createGrowthAdminRouter(db) {
       const professionalId = body.professionalId ? String(body.professionalId).trim() : null;
       const appointmentId = body.appointmentId ? String(body.appointmentId).trim() : null;
       const proposalId = body.proposalId ? String(body.proposalId).trim() : null;
+      if (category === "repasse") {
+        return res.status(400).json({ error: "Pague o repasse em Financeiro > Repasse.", code: "INVALID_CATEGORY" });
+      }
+      let accountId = null;
+      try {
+        accountId = status === "paid" ? contaDe(db, clinic.id, body.accountId)?.id || null : null;
+      } catch (e) {
+        return res.status(e.status || 500).json({ error: e.message, code: e.code });
+      }
 
       let pixTxid = "";
       let pixPayload = "";
@@ -1431,8 +1465,8 @@ export function createGrowthAdminRouter(db) {
         INSERT INTO transactions (
           id, clinic_id, patient_id, appointment_id, proposal_id, professional_id,
           type, category, description, amount_cents, method, status,
-          pix_txid, pix_payload, due_date, paid_at, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          pix_txid, pix_payload, due_date, paid_at, created_at, account_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         id,
         clinic.id,
@@ -1451,6 +1485,7 @@ export function createGrowthAdminRouter(db) {
         dueDate,
         paidAt,
         nowIso,
+        accountId,
       );
 
       const created = db
@@ -1516,33 +1551,7 @@ export function createGrowthAdminRouter(db) {
       WHERE id = ? AND clinic_id = ?
     `).run(method, paidAt, existing.id, clinic.id);
 
-    let appointmentSynced = false;
-    if (existing.appointment_id && existing.type === "income" && existing.category === "sinal_pix") {
-      const appt = db
-        .prepare("SELECT id, status, patient_id FROM appointments WHERE id = ? AND clinic_id = ? LIMIT 1")
-        .get(existing.appointment_id, clinic.id);
-      if (appt) {
-        db.prepare(`
-          UPDATE appointments
-          SET deposit_status = 'paid',
-              deposit_paid_at = COALESCE(deposit_paid_at, ?),
-              status = CASE WHEN status = 'scheduled' THEN 'confirmed' ELSE status END,
-              confirmed_at = COALESCE(confirmed_at, ?),
-              updated_at = ?
-          WHERE id = ? AND clinic_id = ?
-        `).run(paidAt, paidAt, nowIso, appt.id, clinic.id);
-        appointmentSynced = true;
-
-        if (appt.patient_id) {
-          db.prepare(`
-            UPDATE patients
-            SET stage = CASE WHEN stage IN ('lead_site', 'agendado') THEN 'confirmado' ELSE stage END,
-                updated_at = ?
-            WHERE id = ? AND clinic_id = ?
-          `).run(nowIso, appt.patient_id, clinic.id);
-        }
-      }
-    }
+    const appointmentSynced = existing.type === "income" && confirmarSinalPago(db, clinic.id, existing, paidAt);
 
     const updated = db
       .prepare(`
@@ -1588,6 +1597,16 @@ export function createGrowthAdminRouter(db) {
       body.professionalId !== undefined ? (body.professionalId ? String(body.professionalId) : null) : existing.professional_id;
     const paidAt =
       status === "paid" ? existing.paid_at || new Date().toISOString() : status === "pending" ? null : existing.paid_at;
+    if (status !== existing.status || amountCents !== existing.amount_cents || professionalId !== existing.professional_id || method !== existing.method || category !== existing.category) {
+      if (existing.sale_id && (amountCents !== existing.amount_cents || (status !== existing.status && status !== "paid"))) {
+        return res.status(409).json({ error: "Este lançamento é de uma venda. Mude ou desfaça em Caixa > Vendas.", code: "SALE_LOCKED" });
+      }
+      try {
+        travaRepasse(db, existing.id);
+      } catch (e) {
+        return res.status(e.status || 500).json({ error: e.message, code: e.code });
+      }
+    }
 
     db.prepare(`
       UPDATE transactions
@@ -1612,10 +1631,18 @@ export function createGrowthAdminRouter(db) {
   router.delete("/finance/transactions/:id", (req, res) => {
     const clinic = req.clinic;
     const existing = db
-      .prepare("SELECT id FROM transactions WHERE id = ? AND clinic_id = ? LIMIT 1")
+      .prepare("SELECT id, sale_id FROM transactions WHERE id = ? AND clinic_id = ? LIMIT 1")
       .get(req.params.id, clinic.id);
     if (!existing) {
       return res.status(404).json({ error: "Lançamento não encontrado.", code: "NOT_FOUND" });
+    }
+    if (existing.sale_id) {
+      return res.status(409).json({ error: "Este lançamento é de uma venda. Desfaça em Caixa > Vendas.", code: "SALE_LOCKED" });
+    }
+    try {
+      travaRepasse(db, existing.id);
+    } catch (e) {
+      return res.status(e.status || 500).json({ error: e.message, code: e.code });
     }
     db.prepare("DELETE FROM transactions WHERE id = ? AND clinic_id = ?").run(existing.id, clinic.id);
     return res.json({ ok: true, deletedId: existing.id });
@@ -1740,7 +1767,6 @@ export function createGrowthAdminRouter(db) {
         gallery_json = ?,
         testimonials_json = ?,
         faqs_json = ?,
-        tv_notice = ?,
         updated_at = ?
       WHERE id = ?
     `).run(
@@ -1776,11 +1802,14 @@ export function createGrowthAdminRouter(db) {
       nextGallery,
       nextTestimonials,
       nextFaqs,
-      body.tvNotice != null ? String(body.tvNotice).trim().slice(0, 300) : clinic.tv_notice,
       nowIso,
       clinic.id,
     );
 
+    // Endereço trocado como texto: os campos separados deixam de valer até alguém preencher de novo.
+    if (["address", "city", "state"].some((k) => body[k] != null && String(body[k]).trim() !== String(clinic[k] || ""))) {
+      db.prepare("UPDATE clinics SET endereco_json = '' WHERE id = ?").run(clinic.id);
+    }
     if (body.payAtClinic != null) {
       db.prepare("UPDATE clinics SET pay_at_clinic = ? WHERE id = ?").run(body.payAtClinic ? 1 : 0, clinic.id);
     }
@@ -1835,38 +1864,40 @@ export function createGrowthAdminRouter(db) {
   });
 
   // --- CRUD Serviços ---
+  const rotaServico = comErro("servicos");
   router.get("/studio/services", (req, res) => {
     const services = db
       .prepare("SELECT * FROM services WHERE clinic_id = ? ORDER BY active DESC, sort_order ASC, created_at ASC")
       .all(req.clinic.id)
-      .map(formatServiceRow);
+      // Custo e comissão são assunto da gestão; a recepção lê a lista sem eles.
+      .map((s) => ({ ...formatServiceRow(s), ...(req.clinicAccesses?.has("gestao") ? { ...financeiroDoServico(s), materiais: materiaisDe(db, s.id) } : {}) }));
     return res.json({ services });
   });
 
-  router.post("/studio/services", (req, res) => {
+  router.post("/studio/services/massa", rotaServico((req, res) => {
+    const n = transacao(db, () => alterarServicosEmMassa(db, req.clinic.id, req.body || {}));
+    audit(db, req, "service.bulk_update", { meta: { acao: String(req.body.acao), quantos: n } });
+    return res.json({ ok: true, alterados: n });
+  }));
+
+  router.post("/studio/services", rotaServico((req, res) => {
     const clinic = req.clinic;
     const body = req.body || {};
     const name = String(body.name || "").trim().slice(0, 120);
     if (!name) {
       return res.status(400).json({ error: "Informe o nome do serviço.", code: "MISSING_NAME" });
     }
-    let sigtap;
-    try {
-      sigtap = cleanSigtap(body);
-    } catch (err) {
-      return res.status(400).json({ error: err.message, code: err.code });
-    }
     const id = makeId("srv");
     const nowIso = new Date().toISOString();
     const maxOrder =
       db.prepare("SELECT COALESCE(MAX(sort_order), 0) AS m FROM services WHERE clinic_id = ?").get(clinic.id)?.m || 0;
 
+    transacao(db, () => {
     db.prepare(`
       INSERT INTO services (
         id, clinic_id, name, category, description, duration_min,
-        price_cents, deposit_cents, return_cycle_days, featured, active, sort_order, created_at,
-        sigtap_code, sigtap_name
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        price_cents, deposit_cents, return_cycle_days, featured, active, sort_order, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       id,
       clinic.id,
@@ -1876,18 +1907,18 @@ export function createGrowthAdminRouter(db) {
       Math.max(10, Math.min(360, Math.round(Number(body.durationMin || 45)))),
       Math.max(0, Math.round(Number(body.priceCents || 0))),
       Math.max(0, Math.round(Number(body.depositCents || 0))),
-      Math.max(7, Math.min(730, Math.round(Number(body.returnCycleDays || 180)))),
+      Math.max(1, Math.min(3650, Math.round(Number(body.returnCycleDays || 180)))),
       body.featured === false ? 0 : 1,
       body.active === false ? 0 : 1,
       body.sortOrder != null ? Math.round(Number(body.sortOrder)) : maxOrder + 1,
       nowIso,
-      sigtap[0],
-      sigtap[1],
     );
+    salvarExtras(db, clinic.id, db.prepare("SELECT * FROM services WHERE id = ?").get(id), body);
+    });
 
     const created = db.prepare("SELECT * FROM services WHERE id = ? LIMIT 1").get(id);
-    return res.status(201).json({ service: formatServiceRow(created) });
-  });
+    return res.status(201).json({ service: { ...formatServiceRow(created), ...financeiroDoServico(created), materiais: materiaisDe(db, created.id) } });
+  }));
 
   function handleUpdateService(req, res) {
     const clinic = req.clinic;
@@ -1898,17 +1929,12 @@ export function createGrowthAdminRouter(db) {
       return res.status(404).json({ error: "Serviço não encontrado.", code: "NOT_FOUND" });
     }
     const body = req.body || {};
-    let sigtap;
-    try {
-      sigtap = cleanSigtap(body, existing);
-    } catch (err) {
-      return res.status(400).json({ error: err.message, code: err.code });
-    }
+    const { disputas } = transacao(db, () => {
     db.prepare(`
       UPDATE services SET
         name = ?, category = ?, description = ?, duration_min = ?,
         price_cents = ?, deposit_cents = ?, return_cycle_days = ?,
-        featured = ?, active = ?, sort_order = ?, sigtap_code = ?, sigtap_name = ?
+        featured = ?, active = ?, sort_order = ?
       WHERE id = ? AND clinic_id = ?
     `).run(
       body.name != null ? String(body.name).trim().slice(0, 120) || existing.name : existing.name,
@@ -1917,21 +1943,21 @@ export function createGrowthAdminRouter(db) {
       body.durationMin != null ? Math.max(10, Math.min(360, Math.round(Number(body.durationMin)))) : existing.duration_min,
       body.priceCents != null ? Math.max(0, Math.round(Number(body.priceCents))) : existing.price_cents,
       body.depositCents != null ? Math.max(0, Math.round(Number(body.depositCents))) : existing.deposit_cents,
-      body.returnCycleDays != null ? Math.max(7, Math.min(730, Math.round(Number(body.returnCycleDays)))) : existing.return_cycle_days,
+      body.returnCycleDays != null ? Math.max(1, Math.min(3650, Math.round(Number(body.returnCycleDays)))) : existing.return_cycle_days,
       body.featured != null ? (body.featured ? 1 : 0) : existing.featured,
       body.active != null ? (body.active ? 1 : 0) : existing.active,
       body.sortOrder != null ? Math.round(Number(body.sortOrder)) : existing.sort_order,
-      sigtap[0],
-      sigtap[1],
       existing.id,
       clinic.id,
     );
+    return salvarExtras(db, clinic.id, existing, body);
+    });
     const updated = db.prepare("SELECT * FROM services WHERE id = ? LIMIT 1").get(existing.id);
-    return res.json({ service: formatServiceRow(updated) });
+    return res.json({ service: { ...formatServiceRow(updated), ...financeiroDoServico(updated), materiais: materiaisDe(db, updated.id) }, disputas });
   }
 
-  router.put("/studio/services/:id", handleUpdateService);
-  router.patch("/studio/services/:id", handleUpdateService);
+  router.put("/studio/services/:id", rotaServico(handleUpdateService));
+  router.patch("/studio/services/:id", rotaServico(handleUpdateService));
 
   router.delete("/studio/services/:id", (req, res) => {
     const clinic = req.clinic;
@@ -1951,12 +1977,12 @@ export function createGrowthAdminRouter(db) {
     return res.json({ ok: true, deletedId: existing.id, archived: false });
   });
 
-  // Serviços ativos da clínica, para o prontuário sugerir o procedimento SUS de cada um.
+  // Serviços ativos da clínica, para o prontuário e a recepção.
   router.get("/clinic-services", (req, res) => {
     const services = db
       .prepare("SELECT * FROM services WHERE clinic_id = ? AND active = 1 ORDER BY sort_order ASC, name ASC")
       .all(req.clinic.id)
-      .map((s) => ({ id: s.id, name: s.name, category: s.category, durationMin: s.duration_min, sigtapCode: s.sigtap_code || "", sigtapName: s.sigtap_name || "" }));
+      .map((s) => ({ id: s.id, name: s.name, category: s.category, durationMin: s.duration_min }));
     return res.json({ services });
   });
 
@@ -1987,16 +2013,15 @@ export function createGrowthAdminRouter(db) {
 
     db.prepare(`
       INSERT INTO professionals (
-        id, clinic_id, name, role, cbo_code, specialty_key, registry, bio, avatar_url, room_name,
+        id, clinic_id, name, role, cbo_code, registry, bio, avatar_url, room_name,
         commission_pct, slot_interval_min, schedule_json, active, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       id,
       clinic.id,
       name,
       role,
       formatCbo(body.cboCode),
-      specialtyFromCbo(body.cboCode),
       String(body.registry || "").trim().slice(0, 80),
       String(body.bio || "").trim().slice(0, 500),
       String(body.avatarUrl || "/clinica/medico-1.webp").trim().slice(0, 300),
@@ -2053,9 +2078,6 @@ export function createGrowthAdminRouter(db) {
       existing.id,
       clinic.id,
     );
-    if (cboMudou) {
-      db.prepare("UPDATE professionals SET specialty_key = ? WHERE id = ? AND clinic_id = ?").run(specialtyFromCbo(cboCode), existing.id, clinic.id);
-    }
 
     const updated = db.prepare("SELECT * FROM professionals WHERE id = ? LIMIT 1").get(existing.id);
     return res.json({ professional: formatProfessionalRow(updated) });
@@ -2164,8 +2186,8 @@ export function createGrowthAdminRouter(db) {
         palette, primary_color, phone, whatsapp, email, address, city, state, maps_url,
         google_rating, google_reviews_count, pix_key, pix_key_type, pix_merchant_name, pix_merchant_city,
         deposit_policy, deposit_required, avg_ticket_cents, opening_hours_json, opening_hours_label,
-        hero_image, gallery_json, testimonials_json, faqs_json, tv_notice, is_demo, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', 0, 0, ?, ?, ?, ?, ?, 1, ?, ?, 'Segunda a sexta, 8h às 19h', '/clinica/medico-1.webp', '[]', '[]', '[]', ?, ?, ?, ?)
+        hero_image, gallery_json, testimonials_json, faqs_json, is_demo, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', 0, 0, ?, ?, ?, ?, ?, 1, ?, ?, 'Segunda a sexta, 8h às 19h', '/clinica/medico-1.webp', '[]', '[]', '[]', ?, ?, ?)
     `).run(
       id,
       slug,
@@ -2189,7 +2211,6 @@ export function createGrowthAdminRouter(db) {
       String(body.depositPolicy || "Sinal abatido integralmente na consulta. Reagendamento gratuito com até 12h de antecedência."),
       Math.max(0, Math.round(Number(body.avgTicketCents || 38000))),
       JSON.stringify(DEFAULT_OPENING_HOURS),
-      "Bem-vindo! Acompanhe sua chamada no painel da recepção.",
       body.isDemo ? 1 : 0,
       nowIso,
       nowIso,
@@ -2268,8 +2289,8 @@ export function createGrowthAdminRouter(db) {
           palette, primary_color, phone, whatsapp, email, address, city, state, maps_url,
           google_rating, google_reviews_count, pix_key, pix_key_type, pix_merchant_name, pix_merchant_city,
           deposit_policy, deposit_required, avg_ticket_cents, opening_hours_json, opening_hours_label,
-          hero_image, gallery_json, testimonials_json, faqs_json, tv_notice, is_demo, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+          hero_image, gallery_json, testimonials_json, faqs_json, is_demo, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
       `).run(
         newClinicId,
         slug,
@@ -2302,7 +2323,6 @@ export function createGrowthAdminRouter(db) {
         source.gallery_json,
         source.testimonials_json,
         source.faqs_json,
-        `Bem-vindo à ${name}! Acompanhe sua chamada no painel ou confirme pelo celular.`,
         nowIso,
         nowIso,
       );
@@ -2516,7 +2536,7 @@ export function createGrowthAdminRouter(db) {
     const formatted = formatClinicFull(created, baseOrigin);
     const pitchMsg =
       `Olá! Montei uma demonstração ao vivo exclusiva para a ${formatted.name} com site de agendamento 24h, sinal no Pix e painel da recepção funcionando:\n\n` +
-      `Site: ${formatted.urls.landingUrl}\nAgendamento: ${formatted.urls.bookingUrl}\nTV Recepção: ${formatted.urls.tvUrl}`;
+      `Site: ${formatted.urls.landingUrl}\nAgendamento: ${formatted.urls.bookingUrl}`;
 
     return res.status(201).json({
       clinic: formatted,
@@ -2529,7 +2549,6 @@ export function createGrowthAdminRouter(db) {
       pitch: {
         landingUrl: formatted.urls.landingUrl,
         bookingUrl: formatted.urls.bookingUrl,
-        tvUrl: formatted.urls.tvUrl,
         whatsappPitchUrl: formatted.whatsapp ? buildWhatsAppUrl(formatted.whatsapp, pitchMsg) : "",
         pitchMessage: pitchMsg,
       },
@@ -2881,7 +2900,7 @@ export function createGrowthAdminRouter(db) {
       clinicId: clinic.id,
       clinicSlug: clinic.slug,
       clinicName: clinic.name,
-      message: "Teste real assinado HMAC-SHA256 disparado pelo Pulso.",
+      message: "Teste real assinado HMAC-SHA256 disparado pelo sistema.",
       triggeredBy: req.user?.email || "admin",
     };
 
@@ -3193,7 +3212,7 @@ export function createPublicApiV1Router(db) {
       const endsAt = toSaoPauloIso(new Date(endMs).toISOString());
 
       if (!body.allowOverlap) {
-        const slotCheck = isProfessionalSlotFree(db, clinic, professional, startsAt, durationMin);
+        const slotCheck = isProfessionalSlotFree(db, clinic, professional, startsAt, durationMin, { recursos: recursosDe(service) });
         if (!slotCheck.ok) {
           return res.status(409).json({
             error: slotCheck.reason || "Horário já ocupado para este profissional.",
@@ -3297,6 +3316,7 @@ export function createPublicApiV1Router(db) {
         nowIso,
         nowIso,
       );
+      gravarRecursos(db, id, recursosDe(service));
 
       if (depositCents > 0) {
         db.prepare(`

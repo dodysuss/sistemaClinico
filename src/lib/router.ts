@@ -5,7 +5,6 @@ export type AdminSection =
   | "agenda"
   | "crm"
   | "radar"
-  | "sus"
   | "financeiro"
   | "site"
   | "agencia"
@@ -18,16 +17,20 @@ export type AdminSection =
   | "servicos"
   | "relatorios"
   | "contratos"
-  | "consulta"
-  | "perfil"
-  | "bpa";
+  | "modelos"
+  | "planos"
+  | "vouchers"
+  | "caixa"
+  | "estoque"
+  | "automacoes"
+  | "perfil";
 
 export type AppRoute =
   | { kind: "landing"; slug: string | null }
   | { kind: "confirm"; token: string }
   | { kind: "triage"; token: string }
   | { kind: "proposal"; token: string }
-  | { kind: "tv"; slug: string }
+  | { kind: "assinar"; token: string }
   | { kind: "admin"; section: AdminSection; id?: string };
 
 const ADMIN_SECTIONS: Record<string, AdminSection> = {
@@ -38,12 +41,6 @@ const ADMIN_SECTIONS: Record<string, AdminSection> = {
   crm: "crm",
   radar: "radar",
   recuperacao: "radar",
-  sus: "sus",
-  datasus: "sus",
-  bpa: "bpa",
-  "bpa-automatico": "bpa",
-  "faturamento-sus": "bpa",
-  producao: "bpa",
   financeiro: "financeiro",
   pix: "financeiro",
   site: "site",
@@ -64,7 +61,6 @@ const ADMIN_SECTIONS: Record<string, AdminSection> = {
   "ia-da-clinica": "ia",
   agentes: "ia",
   atendimentos: "atendimentos",
-  fila: "atendimentos",
   atendimento: "atendimentos",
   servicos: "servicos",
   procedimentos: "servicos",
@@ -73,9 +69,15 @@ const ADMIN_SECTIONS: Record<string, AdminSection> = {
   contratos: "contratos",
   contrato: "contratos",
   convenios: "contratos",
-  consulta: "consulta",
-  "consulta-sus": "consulta",
-  cid: "consulta",
+  modelos: "modelos",
+  anamneses: "modelos",
+  planos: "planos",
+  pacotes: "planos",
+  vouchers: "vouchers",
+  cupons: "vouchers",
+  caixa: "caixa",
+  estoque: "estoque",
+  automacoes: "automacoes",
   perfil: "perfil",
   "meu-perfil": "perfil",
 };
@@ -102,8 +104,8 @@ export function parseRoute(pathname: string): AppRoute {
   if (first === "p" && second) {
     return { kind: "proposal", token: decodeURIComponent(second) };
   }
-  if (first === "tv" && second) {
-    return { kind: "tv", slug: decodeURIComponent(second) };
+  if (first === "assinar" && second) {
+    return { kind: "assinar", token: decodeURIComponent(second) };
   }
   if (first === "admin") {
     const mapped = ADMIN_SECTIONS[(second || "").toLowerCase()] || "dashboard";

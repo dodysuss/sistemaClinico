@@ -92,10 +92,12 @@ h3,
 }
 
 .fx-brand-btn {
+  min-width: 0;
   gap: 10px;
 }
 
 .fx-brand-mark {
+  flex: none;
   position: relative;
   width: 34px;
   height: 34px;
@@ -126,9 +128,13 @@ h3,
 }
 
 .fx-brand-name {
-  font-size: 19px;
+  min-width: 0;
+  font-size: 14px;
   font-weight: 800;
-  letter-spacing: -0.045em;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  text-align: left;
+  text-wrap: balance;
 }
 
 /* Botoes de icone da lateral */
@@ -859,7 +865,11 @@ button.kpi-card:hover {
 }
 
 .inline-form-grid.fin-entry {
-  grid-template-columns: minmax(110px, 0.8fr) minmax(160px, 2fr) minmax(100px, 0.9fr) minmax(110px, 0.9fr) minmax(110px, 0.9fr) auto;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+}
+
+.inline-form-grid.fin-entry > div:nth-child(2) {
+  grid-column: span 2;
 }
 
 .inline-form-grid > div {

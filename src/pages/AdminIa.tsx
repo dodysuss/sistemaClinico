@@ -321,7 +321,7 @@ export const AdminIa: React.FC = () => {
               on={pm.dadosDaConsulta}
               disabled={!pm.ativo}
               titulo="Pode ler dados da consulta"
-              texto="Idade, queixa, escuta, alergias, remédios e o rascunho do SOAP. Nunca nome nem documentos."
+              texto="Idade, queixa, alergias, remédios e o rascunho da evolução. Nunca nome nem documentos."
               onChange={(v) => void salvar({ permissoes: { ...s.permissoes, medico: { ...pm, dadosDaConsulta: v } } })}
             />
           </div>

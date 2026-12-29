@@ -18,6 +18,8 @@ const MIN_PASSWORD_LENGTH = 10;
 interface AuthGateProps {
   needsSetup: boolean;
   setupTokenRequired?: boolean;
+  /** Já existe a conta da demonstração: permite trocar para a tela de entrar. */
+  contaExemplo?: boolean;
   demoAvailable: boolean;
   theme: "light" | "dark";
   onToggleTheme: () => void;
@@ -38,13 +40,16 @@ function passwordStrengthLabel(pwd: string): { text: string; tone: "err" | "warn
 }
 
 export const AuthGate: React.FC<AuthGateProps> = ({
-  needsSetup,
+  needsSetup: podeCriar,
   setupTokenRequired = false,
+  contaExemplo = false,
   demoAvailable,
   theme,
   onToggleTheme,
   onAuthenticated,
 }) => {
+  const [entrar, setEntrar] = useState(false);
+  const needsSetup = podeCriar && !entrar;
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -54,7 +59,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
   const [totpCode, setTotpCode] = useState("");
   const [showPwd, setShowPwd] = useState(false);
   const [busy, setBusy] = useState(false);
-  type DemoRole = "recepcao" | "enfermagem" | "medico" | "clinico" | "cardiologia" | "dentista" | "fisioterapia";
+  type DemoRole = "recepcao" | "enfermagem" | "medico" | "clinico" | "dentista" | "fisioterapia";
   const [demoBusy, setDemoBusy] = useState<false | "gestao" | DemoRole>(false);
   const [error, setError] = useState("");
 
@@ -78,7 +83,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
         return;
       }
       if (setupTokenRequired && !setupToken.trim()) {
-        setError("Informe o código de instalação que aparece no log do servidor.");
+        setError("Informe o código de instalação que aparece na janela do terminal.");
         return;
       }
       if (password !== confirmPassword) {
@@ -144,7 +149,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
     const q = new URLSearchParams(window.location.search);
     if (!q.has("demo")) return;
     const as = q.get("demo");
-    const valid: DemoRole[] = ["recepcao", "enfermagem", "medico", "clinico", "cardiologia", "dentista", "fisioterapia"];
+    const valid: DemoRole[] = ["recepcao", "enfermagem", "medico", "clinico", "dentista", "fisioterapia"];
     void handleDemoLogin(as && valid.includes(as as DemoRole) ? (as as DemoRole) : undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -152,22 +157,22 @@ export const AuthGate: React.FC<AuthGateProps> = ({
   return (
     <div className="auth-stage">
       <div className="auth-shell">
-        <aside className="auth-rail" aria-label="Resumo do Pulso">
+        <aside className="auth-rail" aria-label="Resumo do sistema">
           <div className="auth-rail-top">
             <div className="auth-rail-brand">
               <span className="auth-rail-mark">
                 <PulsoLogo size={22} />
               </span>
-              <span>Pulso</span>
+              <span>Sistema de Atendimento em Estética</span>
             </div>
 
             <h1 className="auth-rail-title">
-              Cadeira cheia no particular. Zero glosa no SUS.
+              Cadeira cheia, do agendamento ao retorno.
             </h1>
 
             <p className="auth-rail-desc">
-              Agenda blindada com sinal no Pix, CRM de orçamentos parados, prontuário CID-10/SIGTAP
-              e inteligência mensal DATASUS para credenciamento em Prefeituras.
+              Agenda blindada com sinal no Pix, CRM de orçamentos parados, anamnese, fotos e mapa de injetáveis
+              e documentos assinados pelo celular do paciente.
             </p>
 
             <ul className="auth-rail-list">
@@ -177,11 +182,11 @@ export const AuthGate: React.FC<AuthGateProps> = ({
               </li>
               <li>
                 <Check size={16} strokeWidth={2.2} style={{ flex: "none", marginTop: 2 }} />
-                <span>Radar de Recuperação com fila de no-show, orçamentos parados e retornos.</span>
+                <span>Radar de Recuperação com faltas, orçamentos parados e retornos.</span>
               </li>
               <li>
                 <Check size={16} strokeWidth={2.2} style={{ flex: "none", marginTop: 2 }} />
-                <span>Base oficial DATASUS/SIGTAP com diff mensal, anti-glosa e dossiê A4.</span>
+                <span>Documentos enviados pelo WhatsApp e assinados com selfie.</span>
               </li>
             </ul>
           </div>
@@ -207,7 +212,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
               <p className="auth-form-sub">
                 {needsSetup
                   ? "Defina o responsável da instalação. Leva menos de 30 segundos."
-                  : "Acesse o Raio-X, a Agenda Blindada, o CRM e o Radar SUS."}
+                  : "Acesse o Raio-X, a Agenda Blindada, o CRM e o prontuário."}
               </p>
             </div>
 
@@ -228,6 +233,20 @@ export const AuthGate: React.FC<AuthGateProps> = ({
             </div>
           )}
 
+          {podeCriar && contaExemplo && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => {
+                setEntrar((v) => !v);
+                setPassword("");
+                setError("");
+              }}
+            >
+              {entrar ? "Criar minha conta" : "Já tenho conta, quero entrar"}
+            </button>
+          )}
+
           <form className="auth-form" onSubmit={handleSubmit} noValidate>
             {needsSetup && setupTokenRequired && (
               <div className="field">
@@ -241,7 +260,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                   autoComplete="off"
                   autoCapitalize="none"
                   spellCheck={false}
-                  placeholder="Aparece no log do servidor ao iniciar"
+                  placeholder="Aparece na janela do terminal ao iniciar"
                   value={setupToken}
                   onChange={(e) => setSetupToken(e.target.value)}
                   required
@@ -370,7 +389,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                     ? "Criando conta..."
                     : "Entrando..."
                   : needsSetup
-                    ? "Criar conta e abrir o Pulso"
+                    ? "Criar conta e abrir o sistema"
                     : "Entrar com e-mail e senha"}
               </span>
               <ArrowRight size={18} strokeWidth={2} />
@@ -378,7 +397,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
           </form>
 
           <p className="auth-legal">
-            Ao usar o Pulso você concorda com os{" "}
+            Ao usar o sistema você concorda com os{" "}
             <a href="/termos-de-uso.html" target="_blank" rel="noopener noreferrer">termos de uso</a> e o{" "}
             <a href="/privacidade.html" target="_blank" rel="noopener noreferrer">aviso de privacidade</a>.
           </p>

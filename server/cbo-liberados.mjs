@@ -1,12 +1,9 @@
 /**
- * CBOs liberados no cadastro de profissional (por enquanto: médicos, dentistas
- * e fisioterapeutas). Códigos da tabela oficial usada pelo SIA/SUS (BDSIA,
- * sus_cbos); nomes completos da CBO, porque a tabela do SUS corta em 40
- * letras e sem acento. Fica no código para o cadastro funcionar mesmo antes de
- * baixar a base SUS.
+ * CBOs liberados no cadastro de profissional, com os nomes completos da
+ * Classificação Brasileira de Ocupações.
  *
  * Para liberar outra profissão: acrescente o grupo em CBO_GRUPOS (cbo.mjs) e os
- * códigos aqui, depois de o prontuário dela estar pronto.
+ * códigos aqui.
  */
 export const CBOS_LIBERADOS = [
   // Médicos (família 225): prontuário médico
@@ -112,4 +109,25 @@ export const CBOS_LIBERADOS = [
   ["223650", "Fisioterapeuta acupunturista", "fisio"],
   ["223655", "Fisioterapeuta esportivo", "fisio"],
   ["223660", "Fisioterapeuta do trabalho", "fisio"],
+
+  // Farmacêuticos (família 2234): prontuário geral (SOAP)
+  ["223405", "Farmacêutico", "farmaceutico"],
+  ["223415", "Farmacêutico analista clínico", "farmaceutico"],
+  ["223420", "Farmacêutico de alimentos", "farmaceutico"],
+  ["223425", "Farmacêutico em práticas integrativas e complementares", "farmaceutico"],
+  ["223430", "Farmacêutico em saúde pública", "farmaceutico"],
+  ["223435", "Farmacêutico industrial", "farmaceutico"],
+  ["223440", "Farmacêutico toxicologista", "farmaceutico"],
+  ["223445", "Farmacêutico hospitalar e clínico", "farmaceutico"],
+
+  // Biomédicos (família 2212): a habilitação em estética não tem CBO próprio
+  ["221205", "Biomédico", "biomedico"],
+
+  // Enfermeiros (família 2235): a especialidade em estética não tem CBO próprio
+  ["223505", "Enfermeiro", "enfermeiro"],
+  ["223565", "Enfermeiro da estratégia de saúde da família", "enfermeiro"],
+  ["223580", "Enfermeiro estomaterapeuta", "enfermeiro"],
+
+  // Esteticistas (família 3221): sem conselho profissional
+  ["322130", "Esteticista", "esteticista"],
 ];

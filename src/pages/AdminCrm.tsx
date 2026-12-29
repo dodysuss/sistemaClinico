@@ -16,6 +16,8 @@ import {
   formatDateBr,
   type AdminContextResponse,
 } from "../lib/api";
+import { AvisoParecido } from "../components/AvisoParecido";
+import { navigate } from "../lib/router";
 import { PatientDrawer360 } from "../components/PatientDrawer360";
 
 interface CrmStage {
@@ -178,7 +180,7 @@ export const AdminCrm: React.FC<{
           <span className="page-eyebrow">Funil Comercial & Prontuário</span>
           <h1 className="page-title">CRM Kanban</h1>
           <p className="page-sub">
-            Arraste pacientes entre etapas, acompanhe o dinheiro em jogo por coluna e abra a Ficha 360° com CID-10 e SIGTAP reais.
+            Arraste pacientes entre etapas, acompanhe o dinheiro em jogo por coluna e abra a Ficha 360° com o prontuário.
           </p>
         </div>
         <div className="page-actions">
@@ -399,10 +401,12 @@ export const AdminCrm: React.FC<{
                 <input
                   className="input mono"
                   placeholder="5511999990000"
+                  required={context?.clinic?.preferencias?.telefoneObrigatorio !== false}
                   value={newForm.phone}
                   onChange={(e) => setNewForm({ ...newForm, phone: e.target.value })}
                 />
               </div>
+              <AvisoParecido nome={newForm.name} telefone={newForm.phone} textoUsar="Abrir ficha" onUsar={(p) => navigate(`/admin/pacientes/${p.id}`)} />
               <div>
                 <label className="field-label">E-mail</label>
                 <input

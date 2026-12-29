@@ -1,11 +1,14 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
+  Banknote,
+  Boxes,
   Building2,
   CalendarClock,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  CircleHelp,
   ExternalLink,
   HeartHandshake,
   Kanban,
@@ -18,12 +21,14 @@ import {
   Moon,
   Palette,
   Settings,
-  BookOpenCheck,
   UserCog,
   Radar,
   Search,
   Sun,
-  Tv,
+  Ticket,
+  Layers,
+  ClipboardList,
+  BellRing,
   Wallet,
   X,
   Stethoscope,
@@ -35,11 +40,12 @@ import {
 import { api, type AuthUser, type ClinicBrief } from "../lib/api";
 import { SPACES, type Access } from "../lib/spaces";
 import { adminPathFor, navigate, type AdminSection } from "../lib/router";
+import { AjudaGuiada, primeiraVez } from "./AjudaGuiada";
+import { BarraInferior } from "./BarraInferior";
 import { PulsoLogo } from "./PulsoLogo";
 
 export interface AdminShellBadges {
   riskCount?: number;
-  susChangesCount?: number;
 }
 
 interface AdminShellProps {
@@ -56,6 +62,8 @@ interface AdminShellProps {
   space: Access;
   accesses: Access[];
   onSpaceChange: (space: Access) => void;
+  /** Pode abrir a ajuda sozinha na primeira visita (nada por cima do painel). */
+  ajudaSozinha: boolean;
   children: React.ReactNode;
 }
 
@@ -71,21 +79,21 @@ const ALL_NAV_ITEMS: NavDef[] = [
   {
     id: "dashboard",
     label: "Raio-X do Dia",
-    shortDesc: "Caixa garantido, sangria e fila imediata",
+    shortDesc: "Caixa garantido, pendências e o que fazer agora",
     group: "operacao",
     icon: Activity,
   },
   {
     id: "atendimentos",
     label: "Atendimentos",
-    shortDesc: "Fila do dia, escuta inicial, exames e tarefas",
+    shortDesc: "Quem vem hoje, quem chegou, caixa e tarefas",
     group: "operacao",
     icon: ListOrdered,
   },
   {
     id: "agenda",
     label: "Agenda Blindada",
-    shortDesc: "Horários, encaixes, sala de espera e TV",
+    shortDesc: "Horários, encaixes e sala de espera",
     group: "operacao",
     icon: CalendarClock,
   },
@@ -106,7 +114,7 @@ const ALL_NAV_ITEMS: NavDef[] = [
   {
     id: "crm",
     label: "CRM Kanban",
-    shortDesc: "Pipeline de pacientes, Ficha 360° e prontuário",
+    shortDesc: "Do primeiro contato ao tratamento",
     group: "pacientes",
     icon: Kanban,
   },
@@ -118,6 +126,13 @@ const ALL_NAV_ITEMS: NavDef[] = [
     icon: Radar,
   },
   {
+    id: "caixa",
+    label: "Caixa",
+    shortDesc: "Abertura, entradas, saídas e fechamento da gaveta",
+    group: "faturamento",
+    icon: Banknote,
+  },
+  {
     id: "financeiro",
     label: "Financeiro & Pix",
     shortDesc: "Conciliação, repasses e cobrança Pix EMVCo",
@@ -127,14 +142,14 @@ const ALL_NAV_ITEMS: NavDef[] = [
   {
     id: "servicos",
     label: "Serviços",
-    shortDesc: "Consultas, exames e procedimentos, com preço e código SUS",
+    shortDesc: "Procedimentos com preço, duração e prazo de retorno",
     group: "faturamento",
     icon: Stethoscope,
   },
   {
     id: "contratos",
     label: "Contratos",
-    shortDesc: "Pacotes de pacientes e contratos com convênio e prefeitura",
+    shortDesc: "Acordos financeiros com pacientes, convênios e empresas",
     group: "faturamento",
     icon: FileSignature,
   },
@@ -144,20 +159,6 @@ const ALL_NAV_ITEMS: NavDef[] = [
     shortDesc: "O mês da clínica: atendimentos, faltas, dinheiro e equipe",
     group: "faturamento",
     icon: BarChart3,
-  },
-  {
-    id: "sus",
-    label: "Radar SUS",
-    shortDesc: "Diff mensal DATASUS, anti-glosa e edital A4",
-    group: "faturamento",
-    icon: Landmark,
-  },
-  {
-    id: "bpa",
-    label: "BPA automático",
-    shortDesc: "Faturamento SUS da prefeitura: o arquivo do mês sai dos atendimentos",
-    group: "faturamento",
-    icon: FileCheck2,
   },
   {
     id: "site",
@@ -181,11 +182,39 @@ const ALL_NAV_ITEMS: NavDef[] = [
     icon: HeartHandshake,
   },
   {
-    id: "consulta",
-    label: "Consulta SUS",
-    shortDesc: "CID-10, procedimentos SIGTAP e se o SUS aceita",
+    id: "planos",
+    label: "Planos e pacotes",
+    shortDesc: "Venda de pacotes com controle de sessões",
+    group: "faturamento",
+    icon: Layers,
+  },
+  {
+    id: "vouchers",
+    label: "Vouchers",
+    shortDesc: "Desconto, procedimento e vale-presente",
+    group: "faturamento",
+    icon: Ticket,
+  },
+  {
+    id: "estoque",
+    label: "Estoque",
+    shortDesc: "Produtos, compras, validade e fornecedores",
+    group: "operacao",
+    icon: Boxes,
+  },
+  {
+    id: "modelos",
+    label: "Modelos e fichas",
+    shortDesc: "Anamnese, avaliação, evolução, termos e contratos",
     group: "pacientes",
-    icon: BookOpenCheck,
+    icon: ClipboardList,
+  },
+  {
+    id: "automacoes",
+    label: "Mensagens automáticas",
+    shortDesc: "Confirmação, aniversário, retorno e cobrança no WhatsApp",
+    group: "operacao",
+    icon: BellRing,
   },
   {
     id: "perfil",
@@ -204,7 +233,7 @@ const ALL_NAV_ITEMS: NavDef[] = [
   {
     id: "configuracoes",
     label: "Configurações",
-    shortDesc: "Funcionários, WhatsApp, atendimento e IA",
+    shortDesc: "Empresa, expediente, site, WhatsApp, equipe e segurança",
     group: "sistema",
     icon: Settings,
   },
@@ -213,7 +242,7 @@ const ALL_NAV_ITEMS: NavDef[] = [
 const GROUP_LABELS: Record<NavDef["group"], string> = {
   operacao: "Operação",
   pacientes: "Pacientes",
-  faturamento: "Caixa & SUS",
+  faturamento: "Dinheiro",
   crescimento: "Crescimento",
   sistema: "Sistema",
 };
@@ -244,11 +273,10 @@ export const AdminShell: React.FC<AdminShellProps> = ({
   space,
   accesses,
   onSpaceChange,
+  ajudaSozinha,
   children,
 }) => {
   const spaceDef = SPACES[space] || SPACES.gestao;
-  // Telão é coisa da recepção e da gestão; quem atende não precisa do botão.
-  const tvOk = space === "gestao" || space === "recepcao";
   const quemAtende = space === "profissional" || space === "enfermagem";
   // Fora da gestao, o menu segue a ordem do espaco (o que a equipe mais usa vem primeiro).
   const NAV_ITEMS = (
@@ -264,6 +292,17 @@ export const AdminShell: React.FC<AdminShellProps> = ({
     }
   });
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [ajuda, setAjuda] = useState(false);
+  const fecharAjuda = useCallback(() => setAjuda(false), []);
+  // Primeira visita à agenda ou ao caixa: a ajuda abre sozinha, depois que a tela carregou.
+  useEffect(() => {
+    setAjuda(false);
+    if (!ajudaSozinha) return;
+    const t = window.setTimeout(() => {
+      if (!document.querySelector('[aria-modal="true"]') && primeiraVez(section)) setAjuda(true);
+    }, 1200);
+    return () => window.clearTimeout(t);
+  }, [section, ajudaSozinha]);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState("");
   const [cmdIndex, setCmdIndex] = useState(0);
@@ -307,7 +346,7 @@ export const AdminShell: React.FC<AdminShellProps> = ({
   const clinicSlug = clinic?.slug || clinics[0]?.slug || "dra-helena-vilar";
   const activeNav = NAV_ITEMS.find((item) => item.id === section) || NAV_ITEMS[0];
 
-  // Busca de verdade: pacientes e, para quem atende, CID e procedimento SUS.
+  // Busca de verdade: pacientes.
   useEffect(() => {
     const q = cmdQuery.trim();
     if (!cmdOpen || q.length < 2) {
@@ -331,22 +370,6 @@ export const AdminShell: React.FC<AdminShellProps> = ({
         }
       } catch {
         /* sem acesso ou sem rede */
-      }
-      if (space !== "recepcao" && space !== "gestao") {
-        try {
-          const r = (await api.sus.search({ q, type: "all", limit: 4 })) as unknown as {
-            procedures?: Array<{ codigo: string; codigoFormatado: string; descricao: string }>;
-            cids?: Array<{ codigo: string; descricao: string }>;
-          };
-          for (const c of (r.cids || []).slice(0, 4)) {
-            hits.push({ id: `cid-${c.codigo}`, group: "CID-10", label: c.descricao, sub: "Ver na Consulta SUS", run: () => navigate(`/admin/consulta/${encodeURIComponent(c.codigo)}`) });
-          }
-          for (const p of (r.procedures || []).slice(0, 4)) {
-            hits.push({ id: `sig-${p.codigo}`, group: "SIGTAP", label: p.descricao, sub: p.codigoFormatado, run: () => navigate(`/admin/consulta/${encodeURIComponent(p.codigo)}`) });
-          }
-        } catch {
-          /* base SUS fora do ar */
-        }
       }
       if (alive) setRemoteHits(hits);
     }, 220);
@@ -392,14 +415,6 @@ export const AdminShell: React.FC<AdminShellProps> = ({
       sub: `/c/${clinicSlug}`,
       run: () => navigate(`/c/${clinicSlug}`),
     });
-    if (tvOk)
-      list.push({
-        id: "open-tv",
-        group: "Ação",
-        label: "Abrir Modo TV de Recepção",
-        sub: `/tv/${clinicSlug}`,
-        run: () => navigate(`/tv/${clinicSlug}`),
-      });
     list.push({
       id: "toggle-theme",
       group: "Ação",
@@ -443,9 +458,6 @@ export const AdminShell: React.FC<AdminShellProps> = ({
     if (id === "radar" && badges?.riskCount && badges.riskCount > 0) {
       return <span className="fx-nav-badge">{badges.riskCount}</span>;
     }
-    if (id === "sus" && badges?.susChangesCount && badges.susChangesCount > 0) {
-      return <span className="fx-nav-badge">{badges.susChangesCount}</span>;
-    }
     return null;
   };
 
@@ -473,12 +485,12 @@ export const AdminShell: React.FC<AdminShellProps> = ({
                 navigate(adminPathFor("dashboard"));
                 setMobileOpen(false);
               }}
-              title="Pulso — Raio-X do Dia"
+              title="Sistema de Atendimento em Estética: Raio-X do Dia"
             >
               <span className="fx-brand-mark" aria-hidden="true">
                 <PulsoLogo size={18} />
               </span>
-              {!mini && <span className="fx-brand-name">Pulso</span>}
+              {!mini && <span className="fx-brand-name">Sistema de Atendimento em Estética</span>}
             </button>
             <button
               type="button"
@@ -537,6 +549,20 @@ export const AdminShell: React.FC<AdminShellProps> = ({
             )}
           </button>
 
+          <button
+            type="button"
+            className="aj-btn"
+            onClick={() => {
+              setMobileOpen(false);
+              setAjuda(true);
+            }}
+            title="Ajuda guiada desta tela"
+            aria-label="Ajuda guiada desta tela"
+          >
+            <CircleHelp size={17} aria-hidden="true" />
+            {!mini && <span>Ajuda guiada</span>}
+          </button>
+
           {accesses.length > 1 && (
             <div className={`px-spaces${mini ? " is-mini" : ""}`} role="radiogroup" aria-label="Espaço de trabalho">
               {accesses.map((a) => {
@@ -577,7 +603,7 @@ export const AdminShell: React.FC<AdminShellProps> = ({
             </div>
           )}
 
-          <nav className="fx-nav" aria-label="Módulos do painel">
+          <nav className="fx-nav" aria-label="Módulos do painel" data-ajuda="menu">
             {groups.map((grp) => (
               <div key={grp} className="fx-nav-group">
                 {!mini && space === "gestao" && <div className="fx-nav-group-label">{GROUP_LABELS[grp]}</div>}
@@ -610,18 +636,6 @@ export const AdminShell: React.FC<AdminShellProps> = ({
           </nav>
 
           <div className="px-foot">
-            {tvOk && (
-            <a
-              href={`/tv/${clinicSlug}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="px-icon-btn"
-              title="Abrir Modo TV da Recepção"
-              aria-label="Abrir Modo TV da Recepção"
-            >
-              <Tv size={16} strokeWidth={1.9} />
-            </a>
-            )}
             <a
               href={`/c/${clinicSlug}`}
               target="_blank"
@@ -660,7 +674,7 @@ export const AdminShell: React.FC<AdminShellProps> = ({
       {/* ================= CANVAS PRINCIPAL ================= */}
       <div className="fx-content-col">
         <header className="px-mobile-bar">
-          <button type="button" className="px-icon-btn" onClick={() => setMobileOpen(true)} aria-label="Abrir navegação">
+          <button type="button" className="px-icon-btn" data-ajuda="menu" onClick={() => setMobileOpen(true)} aria-label="Abrir navegação">
             <Menu size={18} strokeWidth={1.9} />
           </button>
           <span className="px-mobile-title">
@@ -669,6 +683,10 @@ export const AdminShell: React.FC<AdminShellProps> = ({
             </span>
             {activeNav.label}
           </span>
+          <button type="button" className="aj-btn is-curto" onClick={() => setAjuda(true)} aria-label="Ajuda guiada desta tela">
+            <CircleHelp size={16} aria-hidden="true" />
+            <span>Ajuda</span>
+          </button>
           <button
             type="button"
             className="px-icon-btn"
@@ -686,6 +704,9 @@ export const AdminShell: React.FC<AdminShellProps> = ({
           <div className="pulso-main-inner fx-main-inner">{children}</div>
         </main>
       </div>
+
+      <BarraInferior space={space} section={section} />
+      {ajuda && <AjudaGuiada key={section} section={section} onFechar={fecharAjuda} />}
 
       {/* ================= COMMAND PALETTE (CTRL+K) ================= */}
       {cmdOpen && (
@@ -705,7 +726,7 @@ export const AdminShell: React.FC<AdminShellProps> = ({
                 ref={cmdInputRef}
                 className="cmd-input"
                 type="text"
-                placeholder={space === "gestao" ? "Paciente, tela, clínica ou ação..." : space === "recepcao" ? "Paciente ou tela..." : "Paciente, CID, procedimento SUS ou tela..."}
+                placeholder={space === "gestao" ? "Paciente, tela, clínica ou ação..." : "Paciente ou tela..."}
                 value={cmdQuery}
                 onChange={(e) => setCmdQuery(e.target.value)}
                 onKeyDown={handleCmdKeyDown}

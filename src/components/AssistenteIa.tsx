@@ -54,7 +54,7 @@ export const AssistenteIa: React.FC<{ appointmentId: string }> = ({ appointmentI
   const campo = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
-    api.fila
+    api.dia
       .iaMedico()
       .then(setEstado)
       .catch(() => setEstado(null));
@@ -82,7 +82,7 @@ export const AssistenteIa: React.FC<{ appointmentId: string }> = ({ appointmentI
     setErro("");
     setBusy(true);
     try {
-      const r = await api.fila.perguntarIa(appointmentId, { messages: nova, incluirConsulta: incluir && estado.dadosDaConsulta, soap: incluir ? lerSoap() : undefined });
+      const r = await api.dia.perguntarIa(appointmentId, { messages: nova, incluirConsulta: incluir && estado.dadosDaConsulta, soap: incluir ? lerSoap() : undefined });
       setMsgs([...nova, { role: "assistant", content: textoLimpo(r.text) }]);
     } catch (e) {
       setErro(e instanceof ApiError ? e.message : "A IA não respondeu. Tente de novo.");
@@ -124,7 +124,7 @@ export const AssistenteIa: React.FC<{ appointmentId: string }> = ({ appointmentI
             <button type="button" role="switch" aria-checked={incluir} className={`aia-dados${incluir ? " is-on" : ""}`} onClick={() => setIncluir((v) => !v)}>
               <i aria-hidden="true" />
               <span>
-                <ShieldCheck size={13} /> {incluir ? "Enviando idade, queixa, escuta, alergias e o rascunho do SOAP. Sem nome nem documentos." : "Sem dados da consulta: só o que você escrever."}
+                <ShieldCheck size={13} /> {incluir ? "Enviando idade, queixa, alergias e o rascunho da evolução. Sem nome nem documentos." : "Sem dados da consulta: só o que você escrever."}
               </span>
             </button>
           )}

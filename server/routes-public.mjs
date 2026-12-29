@@ -1,6 +1,5 @@
 import crypto from "node:crypto";
 import { isDemoEnabled, origemPublica } from "./security.mjs";
-import { tvChaveDe } from "./fila.mjs";
 import express from "express";
 import {
   makeId,
@@ -11,6 +10,11 @@ import {
 import { generateAppointmentIcs } from "./ics.mjs";
 import { generatePixQr } from "./pix.mjs";
 import { dispatchWebhookEvent } from "./webhooks.mjs";
+import { samePhone } from "./whatsapp.mjs";
+import { restoDaVisita } from "./agenda-serie.mjs";
+import { getDayRule, pausaNoCaminho } from "./expediente.mjs";
+import { online, prazoDoSinal, soltarSemSinal } from "./configuracoes.mjs";
+import { atendePeloLink, gravarRecursos, ocupacaoDosRecursos, recursoOcupado, recursosDe } from "./recursos.mjs";
 import { describeIcpNotice, verifyDocumentSignature } from "./icp.mjs";
 
 const TZ_OFFSET = "-03:00";
@@ -119,9 +123,9 @@ function formatClinicPublic(clinic) {
     gallery: safeJsonParse(clinic.gallery_json, []),
     testimonials: safeJsonParse(clinic.testimonials_json, []),
     faqs: safeJsonParse(clinic.faqs_json, []),
-    tvNotice: clinic.tv_notice,
     pixConfigured: Boolean(clinic.pix_key && clinic.pix_key.trim()),
     isDemo: Boolean(clinic.is_demo),
+    online: { ativo: online(clinic).ativo, aviso: online(clinic).aviso, sinalHoras: online(clinic).sinalHoras },
   };
 }
 
@@ -148,7 +152,8 @@ function formatServicePublic(srv) {
     category: srv.category,
     description: srv.description,
     durationMin: srv.duration_min,
-    priceCents: srv.price_cents,
+    // Preço escondido sai como zero: o site mostra "Consulte" e o valor não vai para o navegador.
+    priceCents: srv.hide_price ? 0 : srv.price_cents,
     depositCents: srv.deposit_cents,
     returnCycleDays: srv.return_cycle_days,
     featured: Boolean(srv.featured),
@@ -163,28 +168,6 @@ function findClinicBySlugOrDefault(db, slug) {
   return db.prepare("SELECT * FROM clinics ORDER BY is_demo DESC, created_at ASC LIMIT 1").get();
 }
 
-function getDayRule(professional, clinic, dateStr) {
-  const dow = String(getDayOfWeekFromDateStr(dateStr));
-  const profSchedule = safeJsonParse(professional.schedule_json, null);
-  const clinicHours = safeJsonParse(clinic.opening_hours_json, {});
-  const source =
-    profSchedule && typeof profSchedule === "object" && Object.keys(profSchedule).length > 0
-      ? profSchedule
-      : clinicHours;
-  const rule = source[dow] || source[Number(dow)];
-  if (!rule || !rule.enabled) return null;
-
-  const startMin = parseTimeToMinutes(rule.start);
-  const endMin = parseTimeToMinutes(rule.end);
-  if (startMin == null || endMin == null || endMin <= startMin) return null;
-
-  const lunchStartMin = parseTimeToMinutes(rule.lunchStart);
-  const lunchEndMin = parseTimeToMinutes(rule.lunchEnd);
-  const hasLunch = lunchStartMin != null && lunchEndMin != null && lunchEndMin > lunchStartMin;
-
-  return { startMin, endMin, lunchStartMin, lunchEndMin, hasLunch };
-}
-
 /**
  * Verifica se um profissional esta livre para o intervalo [startsAt, endsAt),
  * respeitando expediente, almoco e agendamentos/bloqueios existentes.
@@ -195,7 +178,7 @@ export function isProfessionalSlotFree(
   professional,
   startsAtIso,
   durationMin,
-  { excludeAppointmentId = null, allowPast = false, now = new Date() } = {},
+  { excludeAppointmentId = null, allowPast = false, now = new Date(), recursos = null, antecedenciaMin = 10 } = {},
 ) {
   const normalizedStart = toSaoPauloIso(startsAtIso);
   if (!normalizedStart) return { ok: false, reason: "Horario invalido." };
@@ -204,7 +187,7 @@ export function isProfessionalSlotFree(
   const endDate = new Date(startDate.getTime() + durationMin * 60_000);
   const normalizedEnd = toSaoPauloIso(endDate);
 
-  if (!allowPast && startDate.getTime() < now.getTime() + 10 * 60_000) {
+  if (!allowPast && startDate.getTime() < now.getTime() + antecedenciaMin * 60_000) {
     return { ok: false, reason: "Este horario ja passou ou esta muito proximo." };
   }
 
@@ -214,7 +197,7 @@ export function isProfessionalSlotFree(
     return { ok: false, reason: "Horario ultrapassa o fim do expediente." };
   }
 
-  const rule = getDayRule(professional, clinic, dateStr);
+  const rule = getDayRule(db, professional, clinic, dateStr);
   if (!rule) {
     return { ok: false, reason: "Profissional nao atende neste dia." };
   }
@@ -225,8 +208,8 @@ export function isProfessionalSlotFree(
   if (slotStartMin < rule.startMin || slotEndMin > rule.endMin) {
     return { ok: false, reason: "Horario fora do expediente de atendimento." };
   }
-  if (rule.hasLunch && intervalsOverlap(slotStartMin, slotEndMin, rule.lunchStartMin, rule.lunchEndMin)) {
-    return { ok: false, reason: "Horario coincide com o intervalo de almoco." };
+  if (pausaNoCaminho(rule, slotStartMin, slotEndMin)) {
+    return { ok: false, reason: "Horario coincide com um intervalo do profissional." };
   }
 
   const dayStartIso = `${dateStr}T00:00:00${TZ_OFFSET}`;
@@ -254,6 +237,11 @@ export function isProfessionalSlotFree(
     }
   }
 
+  // Sala ou aparelho "um por vez" já em uso: para quem agenda, é só um horário que não está livre.
+  if (recursos && recursoOcupado(db, clinic.id, recursos, normalizedStart, normalizedEnd, excludeAppointmentId)) {
+    return { ok: false, reason: "Este horario nao esta mais livre para este procedimento." };
+  }
+
   return {
     ok: true,
     startsAt: normalizedStart,
@@ -273,18 +261,23 @@ export function computeAvailableSlots(
     durationMin = 45,
     professionalId = null,
     now = new Date(),
+    recursos = null,
+    podeAtender = null,
+    excludeAppointmentId = null,
+    antecedenciaMin = 15,
   } = {},
 ) {
   const safeDays = Math.min(14, Math.max(1, Number(days) || 1));
   const safeDuration = Math.min(240, Math.max(15, Number(durationMin) || 45));
 
-  const professionals = professionalId
+  const professionals = (professionalId
     ? db
         .prepare("SELECT * FROM professionals WHERE clinic_id = ? AND id = ? AND active = 1")
         .all(clinic.id, professionalId)
     : db
         .prepare("SELECT * FROM professionals WHERE clinic_id = ? AND active = 1 ORDER BY created_at ASC")
-        .all(clinic.id);
+        .all(clinic.id)
+  ).filter((p) => !podeAtender || podeAtender(p.id));
 
   if (professionals.length === 0) {
     return { days: [], slots: [], availableCount: 0, firstAvailable: null };
@@ -308,6 +301,7 @@ export function computeAvailableSlots(
 
   const busyByProf = new Map();
   for (const apt of existingAll) {
+    if (apt.id === excludeAppointmentId) continue;
     if (!busyByProf.has(apt.professional_id)) {
       busyByProf.set(apt.professional_id, []);
     }
@@ -317,7 +311,9 @@ export function computeAvailableSlots(
     });
   }
 
-  const minAllowedMs = now.getTime() + 15 * 60_000;
+  const recursosEmUso = recursos ? ocupacaoDosRecursos(db, clinic.id, recursos, rangeStartDate, rangeEndDate, excludeAppointmentId) : [];
+
+  const minAllowedMs = now.getTime() + antecedenciaMin * 60_000;
   const dayResults = [];
   const flatSlots = [];
 
@@ -326,7 +322,7 @@ export function computeAvailableSlots(
     const slotMap = new Map();
 
     for (const prof of professionals) {
-      const rule = getDayRule(prof, clinic, dayDate);
+      const rule = getDayRule(db, prof, clinic, dayDate);
       if (!rule) continue;
 
       const step = Math.max(15, Number(prof.slot_interval_min) || 30);
@@ -334,7 +330,7 @@ export function computeAvailableSlots(
 
       for (let m = rule.startMin; m + safeDuration <= rule.endMin; m += step) {
         const endM = m + safeDuration;
-        if (rule.hasLunch && intervalsOverlap(m, endM, rule.lunchStartMin, rule.lunchEndMin)) {
+        if (pausaNoCaminho(rule, m, endM)) {
           continue;
         }
 
@@ -347,6 +343,7 @@ export function computeAvailableSlots(
 
         const hasConflict = profBusy.some((b) => intervalsOverlap(startMs, endMs, b.startMs, b.endMs));
         if (hasConflict) continue;
+        if (recursosEmUso.some((b) => intervalsOverlap(startMs, endMs, b.startMs, b.endMs))) continue;
 
         const timeLabel = minutesToTimeStr(m);
         if (!slotMap.has(startsAt)) {
@@ -419,7 +416,8 @@ function loadAppointmentByToken(db, token, tokenColumn = "confirm_token") {
         c.maps_url AS clinic_maps_url, c.palette AS clinic_palette, c.primary_color AS clinic_primary_color,
         c.pix_key AS clinic_pix_key, c.pix_key_type AS clinic_pix_key_type,
         c.pix_merchant_name AS clinic_pix_merchant_name, c.pix_merchant_city AS clinic_pix_merchant_city,
-        c.deposit_policy AS clinic_deposit_policy,
+        c.deposit_policy AS clinic_deposit_policy, c.online_cancelar AS clinic_online_cancelar,
+        c.online_sinal_horas AS clinic_online_sinal_horas, c.online_sinal_desde AS clinic_online_sinal_desde,
         p.name AS patient_name, p.phone AS patient_phone, p.email AS patient_email,
         p.cpf AS patient_cpf, p.birth_date AS patient_birth_date,
         p.allergies AS patient_allergies, p.medications AS patient_medications,
@@ -429,7 +427,7 @@ function loadAppointmentByToken(db, token, tokenColumn = "confirm_token") {
         pr.registry AS professional_registry, pr.avatar_url AS professional_avatar_url,
         pr.room_name AS professional_room_name,
         s.name AS service_name, s.duration_min AS service_duration_min,
-        s.price_cents AS service_price_cents, s.deposit_cents AS service_deposit_cents
+        s.price_cents AS service_price_cents, s.deposit_cents AS service_deposit_cents, s.hide_price AS service_hide_price
       FROM appointments a
       JOIN clinics c ON c.id = a.clinic_id
       LEFT JOIN patients p ON p.id = a.patient_id
@@ -533,23 +531,27 @@ export function createPublicRouter(db) {
       .all(clinic.id)
       .map(formatProfessionalPublic);
 
-    const services = db
-      .prepare("SELECT * FROM services WHERE clinic_id = ? AND active = 1 ORDER BY sort_order ASC, created_at ASC")
-      .all(clinic.id)
-      .map(formatServicePublic);
+    // "Aparece no link" desmarcado: o serviço existe só para a equipe.
+    const doLink = db
+      .prepare("SELECT * FROM services WHERE clinic_id = ? AND active = 1 AND featured = 1 ORDER BY sort_order ASC, created_at ASC")
+      .all(clinic.id);
+    const services = doLink.map(formatServicePublic);
 
     const defaultDuration = services[0]?.durationMin || 45;
     const previewSlots = computeAvailableSlots(db, clinic, {
       date: getSaoPauloTodayDateStr(),
       days: 7,
       durationMin: defaultDuration,
+      recursos: recursosDe(doLink[0]),
+      podeAtender: (id) => atendePeloLink(doLink[0], id),
+      antecedenciaMin: online(clinic).antecedenciaMin,
     });
 
     return res.json({
       clinic: formatClinicPublic(clinic),
       professionals,
       services,
-      nextAvailableSlot: previewSlots.firstAvailable,
+      nextAvailableSlot: online(clinic).ativo ? previewSlots.firstAvailable : null,
     });
   });
 
@@ -569,13 +571,30 @@ export function createPublicRouter(db) {
     const professionalId = String(req.query.professionalId || "").trim() || null;
 
     let durationMin = Number(req.query.durationMin) || 45;
-    if (serviceId) {
-      const srv = db
-        .prepare("SELECT duration_min FROM services WHERE id = ? AND clinic_id = ? LIMIT 1")
-        .get(serviceId, clinic.id);
-      if (srv) {
-        durationMin = srv.duration_min;
-      }
+    const opcoes = { antecedenciaMin: online(clinic).antecedenciaMin };
+    soltarSemSinal(db, { clinicId: clinic.id });
+    // Paciente remarcando: vale a sala e o aparelho do próprio agendamento, que não disputa com ele mesmo.
+    const remarcando = req.query.token
+      ? db.prepare("SELECT * FROM appointments WHERE confirm_token = ? AND clinic_id = ?").get(String(req.query.token), clinic.id)
+      : null;
+    const srv = db
+      .prepare("SELECT * FROM services WHERE id = ? AND clinic_id = ? LIMIT 1")
+      .get(remarcando ? remarcando.service_id : serviceId, clinic.id);
+    if (remarcando) {
+      durationMin = remarcando.duration_min;
+      Object.assign(opcoes, {
+        recursos: recursosDe(remarcando),
+        excludeAppointmentId: remarcando.id,
+        podeAtender: (id) => id === remarcando.professional_id || atendePeloLink(srv, id),
+      });
+    } else if (srv) {
+      durationMin = srv.duration_min;
+      Object.assign(opcoes, { recursos: recursosDe(srv), podeAtender: (id) => atendePeloLink(srv, id) });
+    }
+
+    // Link desligado: só quem já tem horário vê a agenda, para remarcar.
+    if (!remarcando && !online(clinic).ativo) {
+      return res.json({ clinicSlug: clinic.slug, date, daysRequested: 1, durationMin, days: [], slots: [], availableCount: 0, firstAvailable: null });
     }
 
     const result = computeAvailableSlots(db, clinic, {
@@ -583,6 +602,7 @@ export function createPublicRouter(db) {
       days,
       durationMin,
       professionalId,
+      ...opcoes,
     });
 
     return res.json({
@@ -602,6 +622,11 @@ export function createPublicRouter(db) {
         return res.status(404).json({ error: "Clinica nao encontrada.", code: "CLINIC_NOT_FOUND" });
       }
 
+      if (!online(clinic).ativo) {
+        return res.status(403).json({ error: "O agendamento pelo site está pausado. Fale com a clínica para marcar.", code: "ONLINE_OFF" });
+      }
+      soltarSemSinal(db, { clinicId: clinic.id });
+
       const body = req.body || {};
       const patientInput = body.patient || {};
       const patientName = String(patientInput.name || body.patientName || body.name || "").trim();
@@ -613,6 +638,13 @@ export function createPublicRouter(db) {
       const chiefComplaint = String(body.chiefComplaint || body.complaint || "").trim();
       const utmSource = String(body.utmSource || "").trim();
       const utmCampaign = String(body.utmCampaign || "").trim();
+      // Pessoa sem permissão para agendar sozinha: antes de gerar Pix ou segurar horário. A resposta não diz o motivo.
+      if (patientPhone.length >= 10) {
+        const bloqueados = db.prepare("SELECT phone FROM patients WHERE clinic_id = ? AND online_off_at IS NOT NULL").all(clinic.id);
+        if (bloqueados.some((p) => samePhone(p.phone, patientPhone))) {
+          return res.status(403).json({ error: "Não foi possível concluir por aqui. Fale com a clínica para agendar.", code: "ONLINE_BOOKING_OFF" });
+        }
+      }
       const serviceId = String(body.serviceId || "").trim();
       const requestedProfId = String(body.professionalId || "").trim();
       const startsAtRaw = String(body.startsAt || "").trim();
@@ -632,23 +664,24 @@ export function createPublicRouter(db) {
 
       const service = serviceId
         ? db
-            .prepare("SELECT * FROM services WHERE id = ? AND clinic_id = ? AND active = 1 LIMIT 1")
+            .prepare("SELECT * FROM services WHERE id = ? AND clinic_id = ? AND active = 1 AND featured = 1 LIMIT 1")
             .get(serviceId, clinic.id)
         : db
-            .prepare("SELECT * FROM services WHERE clinic_id = ? AND active = 1 ORDER BY sort_order ASC LIMIT 1")
+            .prepare("SELECT * FROM services WHERE clinic_id = ? AND active = 1 AND featured = 1 ORDER BY sort_order ASC LIMIT 1")
             .get(clinic.id);
 
       if (!service) {
         return res.status(404).json({ error: "Procedimento nao encontrado.", code: "SERVICE_NOT_FOUND" });
       }
 
-      const candidates = requestedProfId
+      const candidates = (requestedProfId
         ? db
             .prepare("SELECT * FROM professionals WHERE id = ? AND clinic_id = ? AND active = 1")
             .all(requestedProfId, clinic.id)
         : db
             .prepare("SELECT * FROM professionals WHERE clinic_id = ? AND active = 1 ORDER BY created_at ASC")
-            .all(clinic.id);
+            .all(clinic.id)
+      ).filter((p) => atendePeloLink(service, p.id));
 
       if (candidates.length === 0) {
         return res.status(404).json({ error: "Profissional nao encontrado.", code: "PROFESSIONAL_NOT_FOUND" });
@@ -681,7 +714,7 @@ export function createPublicRouter(db) {
       db.exec("BEGIN IMMEDIATE");
       try {
         for (const prof of candidates) {
-          const check = isProfessionalSlotFree(db, clinic, prof, startsAtRaw, service.duration_min);
+          const check = isProfessionalSlotFree(db, clinic, prof, startsAtRaw, service.duration_min, { recursos: recursosDe(service), antecedenciaMin: online(clinic).antecedenciaNoEnvio });
           if (check.ok) {
             selectedProf = prof;
             slotCheck = check;
@@ -816,6 +849,8 @@ export function createPublicRouter(db) {
           nowIso,
         );
 
+        gravarRecursos(db, appointmentId, recursosDe(service));
+
         if (depositCents > 0) {
           transactionId = makeId("tx");
           db.prepare(`
@@ -884,10 +919,11 @@ export function createPublicRouter(db) {
           startsAt: slotCheck.startsAt,
           endsAt: slotCheck.endsAt,
           durationMin: service.duration_min,
-          priceCents: service.price_cents,
+          priceCents: service.hide_price ? 0 : service.price_cents,
           depositCents,
           depositStatus: depositCents > 0 ? "pending" : "none",
           confirmToken,
+          sinalAte: prazoDoSinal({ channel: "site", status: "scheduled", deposit_status: "pending", deposit_cents: depositCents, created_at: nowIso, starts_at: slotCheck.startsAt }, clinic),
           triageToken,
         },
         patient: {
@@ -971,7 +1007,7 @@ export function createPublicRouter(db) {
           endsAt: row.ends_at,
           durationMin: row.duration_min,
           status: row.status,
-          priceCents: row.price_cents,
+          priceCents: row.service_hide_price ? 0 : row.price_cents,
           depositCents: row.deposit_cents,
           depositStatus: row.deposit_status,
           depositPaidAt: row.deposit_paid_at,
@@ -979,6 +1015,9 @@ export function createPublicRouter(db) {
           triageCompletedAt: row.triage_completed_at,
           confirmToken: row.confirm_token,
           triageToken: row.triage_token,
+          sinalAte: prazoDoSinal(row, { online_sinal_horas: row.clinic_online_sinal_horas, online_sinal_desde: row.clinic_online_sinal_desde }),
+          // Os outros serviços da mesma visita. Confirmar e cancelar valem para todos.
+          visita: restoDaVisita(db, row).map((r) => ({ title: r.servico || r.title, startsAt: r.starts_at, durationMin: r.duration_min, professionalName: r.profissional })),
         },
         clinic: {
           id: row.clinic_id,
@@ -994,6 +1033,7 @@ export function createPublicRouter(db) {
           palette: row.clinic_palette,
           primaryColor: row.clinic_primary_color,
           depositPolicy: row.clinic_deposit_policy,
+          podeCancelar: Boolean(row.clinic_online_cancelar),
         },
         patient: {
           name: row.patient_name || "Paciente",
@@ -1031,6 +1071,8 @@ export function createPublicRouter(db) {
 
     const action = String(req.body?.action || "confirm").trim().toLowerCase();
     const nowIso = new Date().toISOString();
+    // Visita com vários serviços: o paciente responde uma vez e vale para todos.
+    const resto = restoDaVisita(db, row);
 
     if (action === "confirm") {
       if (row.status === "cancelled") {
@@ -1039,7 +1081,7 @@ export function createPublicRouter(db) {
           code: "ALREADY_CANCELLED",
         });
       }
-      const nextStatus = ["completed", "called", "waiting"].includes(row.status)
+      const nextStatus = ["completed", "waiting"].includes(row.status)
         ? row.status
         : "confirmed";
       db.prepare(`
@@ -1047,6 +1089,7 @@ export function createPublicRouter(db) {
         SET status = ?, confirmed_at = COALESCE(confirmed_at, ?), updated_at = ?
         WHERE id = ?
       `).run(nextStatus, nowIso, nowIso, row.id);
+      for (const r of resto) db.prepare("UPDATE appointments SET status = 'confirmed', confirmed_at = COALESCE(confirmed_at, ?), updated_at = ? WHERE id = ?").run(nowIso, nowIso, r.id);
 
       dispatchWebhookEvent(db, row.clinic_id, "appointment.confirmed", {
         appointment_id: row.id,
@@ -1089,6 +1132,7 @@ export function createPublicRouter(db) {
     }
 
     if (action === "reschedule") {
+      if (resto.length) return res.status(409).json({ error: "Sua visita tem mais de um servico. Fale com a clinica para remarcar.", code: "VISIT_RESCHEDULE" });
       const newStartsAt = String(req.body?.startsAt || "").trim();
       const targetProfId = String(req.body?.professionalId || row.professional_id).trim();
       if (!newStartsAt) {
@@ -1101,9 +1145,15 @@ export function createPublicRouter(db) {
       if (!prof) {
         return res.status(404).json({ error: "Profissional nao encontrado.", code: "PROFESSIONAL_NOT_FOUND" });
       }
+      const servico = row.service_id ? db.prepare("SELECT * FROM services WHERE id = ?").get(row.service_id) : null;
+      if (prof.id !== row.professional_id && !atendePeloLink(servico, prof.id)) {
+        return res.status(409).json({ error: "Este profissional nao atende este procedimento pelo link.", code: "PROFESSIONAL_NOT_ONLINE" });
+      }
 
       const check = isProfessionalSlotFree(db, clinic, prof, newStartsAt, row.duration_min, {
+        recursos: recursosDe(row),
         excludeAppointmentId: row.id,
+        antecedenciaMin: online(clinic).antecedenciaNoEnvio,
       });
       if (!check.ok) {
         return res.status(409).json({ error: check.reason, code: "SLOT_CONFLICT" });
@@ -1138,6 +1188,9 @@ export function createPublicRouter(db) {
     }
 
     if (action === "cancel") {
+      if (!row.clinic_online_cancelar) {
+        return res.status(403).json({ error: "Para cancelar, fale com a clínica.", code: "CANCEL_OFF" });
+      }
       const reason = String(req.body?.reason || "").trim();
       const noteLine = `[${nowIso.slice(0, 16)}] Cancelado pelo paciente${reason ? `: ${reason}` : "."}`;
       const nextNotes = row.notes ? `${row.notes}\n${noteLine}` : noteLine;
@@ -1147,13 +1200,16 @@ export function createPublicRouter(db) {
         SET status = 'cancelled', notes = ?, updated_at = ?
         WHERE id = ?
       `).run(nextNotes, nowIso, row.id);
+      for (const r of resto) db.prepare("UPDATE appointments SET status = 'cancelled', notes = CASE WHEN notes = '' THEN ? ELSE notes || char(10) || ? END, updated_at = ? WHERE id = ?").run(noteLine, noteLine, nowIso, r.id);
 
-      dispatchWebhookEvent(db, row.clinic_id, "appointment.cancelled", {
-        appointment_id: row.id,
-        patient_name: row.patient_name,
-        starts_at: row.starts_at,
-        reason,
-      }).catch(() => {});
+      for (const a of [row, ...resto]) {
+        dispatchWebhookEvent(db, row.clinic_id, "appointment.cancelled", {
+          appointment_id: a.id,
+          patient_name: row.patient_name,
+          starts_at: a.starts_at,
+          reason,
+        }).catch(() => {});
+      }
 
       return res.json({
         ok: true,
@@ -1669,97 +1725,6 @@ export function createPublicRouter(db) {
     res.setHeader("Content-Type", "text/calendar; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="consulta-${row.clinic_slug}.ics"`);
     return res.send(ics);
-  });
-
-  // Painel TV de recepcao ao vivo (chamada atual + fila de espera + proximos)
-  router.get("/tv/:slug", (req, res) => {
-    const clinic = findClinicBySlugOrDefault(db, req.params.slug);
-    if (!clinic) {
-      return res.status(404).json({ error: "Clinica nao encontrada.", code: "CLINIC_NOT_FOUND" });
-    }
-    // A fila do dia (nome, serviço, horário) é dado pessoal: a TV só abre com o código da clínica.
-    const esperado = Buffer.from(String(tvChaveDe(db, clinic.id) || ""));
-    const dado = Buffer.from(String(req.query.k || ""));
-    if (!esperado.length || dado.length !== esperado.length || !crypto.timingSafeEqual(dado, esperado)) {
-      return res.status(401).json({ error: "Esta TV precisa do link com o código. Abra pelo botão TV do painel e copie o endereço.", code: "TV_KEY_REQUIRED" });
-    }
-
-    const today = getSaoPauloTodayDateStr();
-    const dayStart = `${today}T00:00:00${TZ_OFFSET}`;
-    const dayEnd = `${today}T23:59:59${TZ_OFFSET}`;
-
-    const rows = db
-      .prepare(`
-        SELECT
-          a.id, a.starts_at, a.ends_at, a.status, a.title,
-          a.checked_in_at, a.called_at, a.called_room,
-          p.name AS patient_name,
-          pr.name AS professional_name, pr.room_name AS professional_room_name
-        FROM appointments a
-        LEFT JOIN patients p ON p.id = a.patient_id
-        JOIN professionals pr ON pr.id = a.professional_id
-        WHERE a.clinic_id = ?
-          AND a.kind = 'consultation'
-          AND a.starts_at >= ?
-          AND a.starts_at <= ?
-          AND a.status NOT IN ('cancelled', 'no_show')
-        ORDER BY a.starts_at ASC
-      `)
-      .all(clinic.id, dayStart, dayEnd);
-
-    const withTicket = rows.map((r, idx) => ({
-      id: r.id,
-      ticket: `P-${String(idx + 1).padStart(2, "0")}`,
-      displayName: formatLgpdName(r.patient_name),
-      firstName: String(r.patient_name || "Paciente").trim().split(/\s+/)[0],
-      room: r.called_room || r.professional_room_name || "Consultorio 01",
-      professionalName: r.professional_name,
-      serviceTitle: r.title,
-      startsAt: r.starts_at,
-      status: r.status,
-      checkedInAt: r.checked_in_at,
-      calledAt: r.called_at,
-    }));
-
-    const calledList = withTicket
-      .filter((item) => item.status === "called" || item.calledAt)
-      .sort((a, b) => String(b.calledAt || b.startsAt).localeCompare(String(a.calledAt || a.startsAt)));
-
-    const currentCall =
-      calledList.find((item) => item.status === "called") || calledList[0] || null;
-
-    const recentCalls = calledList.filter((item) => !currentCall || item.id !== currentCall.id).slice(0, 4);
-
-    const waitingQueue = withTicket
-      .filter((item) => item.status === "waiting")
-      .sort((a, b) => String(a.checkedInAt || a.startsAt).localeCompare(String(b.checkedInAt || b.startsAt)));
-
-    const upcoming = withTicket
-      .filter((item) => item.status === "confirmed" || item.status === "scheduled")
-      .slice(0, 6);
-
-    return res.json({
-      clinic: {
-        id: clinic.id,
-        slug: clinic.slug,
-        name: clinic.name,
-        specialty: clinic.specialty,
-        palette: clinic.palette,
-        primaryColor: clinic.primary_color,
-        tvNotice: clinic.tv_notice,
-      },
-      today,
-      serverTime: new Date().toISOString(),
-      currentCall,
-      recentCalls,
-      waitingQueue,
-      upcoming,
-      stats: {
-        waitingCount: waitingQueue.length,
-        totalToday: withTicket.length,
-        completedToday: withTicket.filter((i) => i.status === "completed").length,
-      },
-    });
   });
 
   // Verificação pública de autenticidade/integridade SHA-256 de documento clínico (sem expor dados do paciente — LGPD)

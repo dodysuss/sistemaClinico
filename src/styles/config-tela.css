@@ -1,0 +1,85 @@
+/* Configurações: menu ao lado (relatorios.css) e um assunto por vez. */
+.cf-pilha { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0; }
+.cf-conteudo { max-width: 860px; }
+.cf-conteudo > header h2 { margin: 0; font-size: 20px; letter-spacing: -0.02em; }
+.cf-conteudo > header p { margin: 4px 0 0; font-size: 14px; color: var(--tinta-2); }
+.cf-avisos:empty { display: none; }
+.cf-avisos { scroll-margin-top: 80px; }
+.panel.cf-cartao { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 20px; }
+.cf-cartao h3 { margin: 0; font: 700 15px/1.3 var(--fonte-titulo); color: var(--tinta-1); }
+.cf-dica { margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--tinta-2); text-wrap: pretty; }
+.cf-topo { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: start; gap: 12px; }
+.cf-topo > div { flex: 1 1 260px; display: grid; gap: 4px; }
+.cf-vazio { margin: 0; padding: 8px 0; font-size: 14px; color: var(--tinta-2); }
+.cf-salvar { display: flex; justify-content: flex-end; }
+.cf-elo { padding: 0; border: 0; background: none; color: var(--acao); font: inherit; font-weight: 650; text-decoration: underline; cursor: pointer; }
+
+.cf-chave { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 18px; min-height: 44px; cursor: pointer; }
+.cf-chave span { display: grid; gap: 2px; }
+.cf-chave strong { font-size: 14.5px; font-weight: 650; color: var(--tinta-1); }
+.cf-chave small { font-size: 13px; line-height: 1.45; color: var(--tinta-2); text-wrap: pretty; }
+.cf-chave input { appearance: none; position: relative; flex: none; width: 46px; height: 28px; margin: 0; border-radius: 99px; background: var(--linha-forte, var(--tinta-3)); cursor: pointer; transition: background-color 160ms ease-out; }
+.cf-chave input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: transform 160ms ease-out; }
+.cf-chave input:checked { background: var(--acao); }
+.cf-chave input:checked::after { transform: translateX(18px); }
+.cf-chave input:focus-visible { outline: 2px solid var(--acao); outline-offset: 2px; }
+
+.cf-quem { max-width: 360px; }
+.cx-tipos.cf-escolha { max-width: 460px; }
+.cf-dias { margin: 0; padding: 0; list-style: none; }
+.cf-dias > li { display: grid; grid-template-columns: 120px minmax(0, 1fr); align-items: start; gap: 4px 16px; padding: 10px 0; border-top: 1px solid var(--linha); }
+.cf-dias > li:first-child { border-top: 0; padding-top: 0; }
+.cf-dias .et-check { align-self: start; font-weight: 650; }
+.cf-dias .is-off .et-check { font-weight: 500; color: var(--tinta-2); }
+.cf-fechado { align-self: center; font-size: 14px; color: var(--tinta-2); }
+.cf-copiar { grid-column: 2; justify-self: start; }
+.cf-periodos { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.cf-periodo { display: inline-flex; align-items: center; gap: 6px; }
+.cf-periodo .input { width: 124px; min-height: 44px; }
+.cf-periodo i { font-style: normal; font-size: 13px; color: var(--tinta-2); }
+
+.cf-lista { margin: 0; padding: 0; list-style: none; }
+.cf-lista > li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--linha); }
+.cf-lista > li:first-child { border-top: 0; padding-top: 0; }
+.cf-lista > li > div { display: grid; gap: 2px; min-width: 0; }
+.cf-lista strong { font-size: 14.5px; color: var(--tinta-1); overflow-wrap: anywhere; }
+.cf-lista div span { font-size: 13px; line-height: 1.45; color: var(--tinta-2); overflow-wrap: anywhere; }
+.cf-lista-ico { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; background: var(--rebaixo); color: var(--tinta-2); }
+
+.cf-link { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.cf-link code { flex: 1 1 240px; min-width: 0; padding: 11px 14px; border-radius: 12px; background: var(--rebaixo); color: var(--tinta-1); font-size: 13.5px; overflow-wrap: anywhere; }
+.cf-nums { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin: 0; }
+.cf-nums div { display: grid; gap: 2px; align-content: start; }
+.cf-nums dt { font-size: 13px; color: var(--tinta-2); }
+.cf-nums dd { margin: 0; font-size: 24px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--tinta-1); }
+.cf-nums small { font-size: 12.5px; color: var(--tinta-2); }
+
+.cf-outros { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.cf-outros button { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 68px; padding: 12px 16px; border: 1px solid var(--linha); border-radius: 14px; background: var(--superficie); color: var(--tinta-1); font: inherit; text-align: left; cursor: pointer; }
+.cf-outros button:hover { background: var(--hover); }
+.cf-outros span { display: grid; gap: 2px; }
+.cf-outros strong { font-size: 14.5px; }
+.cf-outros small { font-size: 13px; color: var(--tinta-2); }
+.cf-outros svg { flex: none; color: var(--tinta-3); }
+
+.cf-parecido { display: grid; gap: 8px; padding: 12px 14px; border-radius: 14px; background: var(--alerta-suave); color: var(--tinta-1); font-size: 14px; }
+.cf-parecido ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.cf-parecido li { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.cf-parecido span { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.cf-parecido small { font-size: 12.5px; color: var(--tinta-2); }
+.cf-parecido .btn { flex: none; }
+.cf-fora { display: grid; justify-items: start; gap: 8px; }
+.cf-fora p { margin: 0; font-weight: 500; }
+.cf-fora ul { margin: 0; padding-left: 18px; font-weight: 500; }
+.panel.wa-status { flex-direction: row; }
+
+@media (max-width: 720px) {
+  .panel.cf-cartao { padding: 16px; }
+  .cf-dias > li { grid-template-columns: minmax(0, 1fr); }
+  .cf-copiar { grid-column: 1; }
+  .cf-fechado { display: none; }
+  .cf-nums { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cf-salvar .btn { width: 100%; }
+  .cf-lista > li:has(> .cfg-pill), .cf-lista > li:has(> .btn) { grid-template-columns: auto minmax(0, 1fr); }
+  .cf-lista > li > .cfg-pill, .cf-lista > li > .btn { grid-column: 2; justify-self: start; }
+}

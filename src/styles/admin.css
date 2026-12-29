@@ -1047,6 +1047,7 @@ html.sem-transicao *::after {
 }
 
 .auth-rail-brand {
+  line-height: 1.2;
   display: inline-flex;
   align-items: center;
   gap: var(--sp-3);
@@ -1056,6 +1057,7 @@ html.sem-transicao *::after {
 }
 
 .auth-rail-mark {
+  flex: none;
   width: 40px;
   height: 40px;
   border-radius: var(--raio-controle);
@@ -1622,72 +1624,6 @@ html.sem-transicao *::after {
 .rx-recovered-note {
   font-size: var(--fs-sm);
   color: var(--tinta-2);
-}
-
-/* Banner Compacto SUS & Prefeituras */
-.rx-sus-banner {
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-4);
-  flex-wrap: wrap;
-  border-left: 3px solid var(--info);
-}
-
-.rx-sus-main {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--sp-3);
-  flex: 1 1 420px;
-  min-width: 0;
-}
-
-.rx-sus-icon {
-  width: 40px;
-  height: 40px;
-  border-radius: var(--raio-controle);
-  background-color: var(--info-suave);
-  color: var(--info);
-  display: grid;
-  place-items: center;
-  flex: none;
-}
-
-.rx-sus-copy {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-2);
-  min-width: 0;
-}
-
-.rx-sus-topline {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-3);
-  flex-wrap: wrap;
-}
-
-.rx-sus-comp {
-  font-size: var(--fs-xs);
-  font-weight: 700;
-  color: var(--tinta-2);
-}
-
-.rx-sus-chips {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  flex-wrap: wrap;
-}
-
-.rx-sus-highlight {
-  font-size: var(--fs-xs);
-  color: var(--tinta-2);
-  line-height: 1.45;
-}
-
-.rx-sus-cta {
-  flex: none;
 }
 
 /* Grafico SVG Puro Responsivo */
@@ -2289,10 +2225,6 @@ html.sem-transicao *::after {
   .rx-action-btns .rx-btn-compact {
     flex: 1 1 0;
   }
-
-  .rx-sus-cta {
-    width: 100%;
-  }
 }
 
 /* ==========================================================================
@@ -2541,8 +2473,7 @@ html.sem-transicao *::after {
   color: var(--tinta-3);
 }
 
-.ag-wait-flags,
-.ag-mob-flags {
+.ag-wait-flags {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
@@ -3152,8 +3083,8 @@ html.sem-transicao *::after {
 
 .ag-week-grid {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: var(--sp-3);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: var(--sp-2);
 }
 
 .ag-week-col {
@@ -3312,68 +3243,6 @@ html.sem-transicao *::after {
 .ag-week-add-foot:hover {
   background-color: var(--superficie);
   color: var(--tinta-1);
-}
-
-/* ---------- Lista Mobile (<= 640px) ---------- */
-
-.ag-mobile-list {
-  display: none;
-  flex-direction: column;
-  gap: var(--sp-2);
-  padding: var(--sp-3);
-}
-
-.ag-mob-card {
-  width: 100%;
-  min-height: 64px;
-  padding: var(--sp-3);
-  border-radius: var(--raio-sm);
-  border: 1px solid var(--linha);
-  background-color: var(--rebaixo);
-  color: var(--tinta-1);
-  display: flex;
-  align-items: flex-start;
-  gap: var(--sp-3);
-  text-align: left;
-  cursor: pointer;
-}
-
-.ag-mob-left {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  min-width: 52px;
-}
-
-.ag-mob-time {
-  font-size: var(--fs-sm);
-  font-weight: 800;
-}
-
-.ag-mob-dur {
-  font-size: 12px;
-  color: var(--tinta-3);
-}
-
-.ag-mob-body {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.ag-mob-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.ag-mob-sub {
-  margin: 0;
-  font-size: var(--fs-xs);
-  color: var(--tinta-2);
 }
 
 .ag-empty-grid,
@@ -3826,14 +3695,6 @@ html.sem-transicao *::after {
 
   .ag-search-wrap {
     max-width: none;
-  }
-
-  .ag-day-scroll {
-    display: none;
-  }
-
-  .ag-mobile-list {
-    display: flex;
   }
 
   .ag-week-grid {

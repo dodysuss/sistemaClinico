@@ -7,7 +7,7 @@
  * A clínica de exemplo, as contas da demo e quem não é da gestão nunca veem o assistente.
  */
 import express from "express";
-import { CBO_FORA_DA_LISTA, formatCbo, isAllowedCbo, specialtyFromCbo } from "./cbo.mjs";
+import { CBO_FORA_DA_LISTA, formatCbo, isAllowedCbo } from "./cbo.mjs";
 import { createActiveClinicMiddleware, createRequireAuth, hasAccess } from "./auth.mjs";
 import { makeId } from "./db.mjs";
 import { DEMO_EMAIL } from "./security.mjs";
@@ -64,7 +64,6 @@ export function statusPrimeiroAcesso(db, req) {
           uf: row.state || "",
           endereco: row.address || "",
           slug: row.slug,
-          cnes: row.cnes || "",
         }
       : null,
     feito: {
@@ -108,13 +107,13 @@ export function createPrimeiroAcessoRouter(db) {
     if (!isAllowedCbo(req.body?.cboCode)) return res.status(400).json({ error: CBO_FORA_DA_LISTA, code: "CBO_REQUIRED" });
     let profId = membro.professional_id;
     if (profId && db.prepare("SELECT 1 FROM professionals WHERE id = ? AND clinic_id = ?").get(profId, req.clinic.id)) {
-      db.prepare("UPDATE professionals SET role = ?, registry = ?, cbo_code = ?, specialty_key = ?, active = 1 WHERE id = ?").run(funcao, registro, formatCbo(req.body.cboCode), specialtyFromCbo(req.body.cboCode), profId);
+      db.prepare("UPDATE professionals SET role = ?, registry = ?, cbo_code = ?, active = 1 WHERE id = ?").run(funcao, registro, formatCbo(req.body.cboCode), profId);
     } else {
       profId = makeId("prof");
       db.prepare(`
-        INSERT INTO professionals (id, clinic_id, name, role, cbo_code, specialty_key, registry, bio, avatar_url, room_name, commission_pct, slot_interval_min, schedule_json, active, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, '', ?, 'Consultorio 01', 0, 30, '{}', 1, ?)
-      `).run(profId, req.clinic.id, String(req.user.name || 'Profissional').slice(0, 120), funcao, formatCbo(req.body.cboCode), specialtyFromCbo(req.body.cboCode), registro, String(req.user.avatarUrl || req.user.avatar_url || ''), new Date().toISOString());
+        INSERT INTO professionals (id, clinic_id, name, role, cbo_code, registry, bio, avatar_url, room_name, commission_pct, slot_interval_min, schedule_json, active, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, '', ?, 'Consultorio 01', 0, 30, '{}', 1, ?)
+      `).run(profId, req.clinic.id, String(req.user.name || 'Profissional').slice(0, 120), funcao, formatCbo(req.body.cboCode), registro, String(req.user.avatarUrl || req.user.avatar_url || ''), new Date().toISOString());
     }
     const acessos = new Set(String(membro.accesses || "").split(",").map((s) => s.trim()).filter(Boolean));
     if (membro.role === "owner" || membro.role === "admin") acessos.add("gestao");

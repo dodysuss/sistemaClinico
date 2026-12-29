@@ -1,95 +1,55 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Activity, AlertTriangle, ClipboardList, Droplet, FlaskConical, HeartPulse, MapPin, Pill } from "lucide-react";
-import { ProblemasPanel } from "./ProblemasPanel";
+import { Droplet } from "lucide-react";
 import { ClinicIcon } from "./ClinicStat";
-import { api, type Escuta, type Exame } from "../lib/api";
-import { bodyMarkSummary, type BodyMark } from "./BodyMap";
-import { SPECIALTIES, hasSpecialtyContent, type SpecialtyData, type SpecialtyKey } from "../lib/especialidades";
-import { SpecialtySummary } from "./especialidades/SpecialtySummary";
+import { api, type Anamnese, type Exame, type MapaInjetaveis, type PlanoVendido } from "../lib/api";
+import { diaBr, numeroBr, pontoTipo } from "../lib/estetica";
 import { EXAME_STATUS_LABEL } from "./ExamesPanel";
 
 export interface FolhaNote {
   id: string;
   createdAt: string;
   professionalName?: string;
-  type?: string;
   subjective?: string;
+  objective?: string;
   assessment?: string;
   plan?: string;
-  cidCode?: string;
-  cidLabel?: string;
   prescription?: Array<{ drug?: string; medication?: string; dosage: string; instructions: string }>;
-  bodyMarks?: BodyMark[];
-  specialtyKey?: SpecialtyKey;
-  specialtyData?: SpecialtyData;
 }
 
-export interface FolhaAppointment {
-  id: string;
-  startsAt: string;
-  status: string;
-  escuta?: Escuta;
-  risk?: string;
-  professional?: { name?: string };
-  professionalName?: string;
-}
+export type FolhaAba = "prontuario" | "exames" | "anamnese" | "injetaveis" | "planos";
 
-export const RISK_LABEL: Record<string, string> = {
-  vermelho: "Emergência",
-  amarelo: "Prioridade",
-  verde: "Pouco urgente",
-  azul: "Não urgente",
-};
+const dataCurta = (iso: string) => new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "short", year: "2-digit" });
 
-function dataCurta(iso: string) {
-  return new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "short", year: "2-digit" });
-}
-
-function imc(peso?: number | null, altura?: number | null) {
-  if (!peso || !altura) return null;
-  const m = altura / 100;
-  return Math.round((peso / (m * m)) * 10) / 10;
-}
-
-export function escutaPartes(e: Escuta): Array<[string, string]> {
-  const out: Array<[string, string]> = [];
-  if (e.pa) out.push(["PA", `${e.pa} mmHg`]);
-  if (e.fc) out.push(["FC", `${e.fc} bpm`]);
-  if (e.sat) out.push(["SpO₂", `${e.sat}%`]);
-  if (e.temp) out.push(["Temp", `${String(e.temp).replace(".", ",")} °C`]);
-  if (e.fr) out.push(["FR", `${e.fr} irpm`]);
-  if (e.glicemia) out.push(["Glicemia", `${e.glicemia} mg/dL`]);
-  if (e.peso) out.push(["Peso", `${String(e.peso).replace(".", ",")} kg`]);
-  const i = imc(e.peso, e.altura);
-  if (i) out.push(["IMC", String(i).replace(".", ",")]);
-  return out;
-}
-
-/**
- * Folha de rosto: o resumo que o profissional ve antes de atender.
- * Alergias, problemas ativos (CIDs), remedios, ultima escuta, exames, regioes do corpo e ultimos atendimentos.
- */
+/** Resumo que o profissional vê antes de atender: alergias, alertas, remédios, planos, injetáveis e últimos atendimentos. */
 export const FolhaDeRosto: React.FC<{
   patientId: string;
   allergies?: string;
   medications?: string;
   bloodType?: string;
   notes: FolhaNote[];
-  appointments: FolhaAppointment[];
-  onOpenTab: (tab: "prontuario" | "exames") => void;
-  /** Quem atende marca resolvido/voltou; enfermagem só vê. */
-  canEditProblems?: boolean;
-}> = ({ patientId, allergies, medications, bloodType, notes, appointments, onOpenTab, canEditProblems = false }) => {
+  onOpenTab: (tab: FolhaAba) => void;
+}> = ({ patientId, allergies, medications, bloodType, notes, onOpenTab }) => {
   const [exams, setExams] = useState<Exame[]>([]);
+  const [anamneses, setAnamneses] = useState<Anamnese[]>([]);
+  const [mapas, setMapas] = useState<MapaInjetaveis[]>([]);
+  const [planos, setPlanos] = useState<PlanoVendido[]>([]);
   useEffect(() => {
-    api.fila
-      .exames({ patientId })
-      .then((r) => setExams(r.exams))
-      .catch(() => setExams([]));
+    let live = true;
+    const usar = <T,>(p: Promise<T>, f: (v: T) => void) => void p.then((v) => live && f(v)).catch(() => undefined);
+    setExams([]);
+    setAnamneses([]);
+    setMapas([]);
+    setPlanos([]);
+    usar(api.dia.exames({ patientId }), (r) => setExams(r.exams));
+    usar(api.anamneses.listar(patientId), (r) => setAnamneses(r.anamneses));
+    usar(api.injetaveis.listar(patientId), (r) => setMapas(r.mapas));
+    usar(api.planos.vendas(patientId), (r) => setPlanos(r.vendas));
+    return () => {
+      live = false;
+    };
   }, [patientId]);
 
   const sorted = useMemo(() => [...notes].sort((a, b) => b.createdAt.localeCompare(a.createdAt)), [notes]);
-
   const remedios = useMemo(() => {
     const seen = new Set<string>();
     const out: Array<{ name: string; dose: string; date: string }> = [];
@@ -104,66 +64,76 @@ export const FolhaDeRosto: React.FC<{
     return out.slice(0, 8);
   }, [sorted]);
 
-  const ultimaEscuta = useMemo(() => {
-    const withEscuta = appointments
-      .filter((a) => a.escuta && Object.keys(a.escuta).length > 0 && escutaPartes(a.escuta).length + (a.escuta.queixa ? 1 : 0) > 0)
-      .sort((a, b) => b.startsAt.localeCompare(a.startsAt));
-    return withEscuta[0] || null;
-  }, [appointments]);
-
-  const regioes = useMemo(() => {
-    const map = new Map<string, BodyMark & { date: string; times: number }>();
-    for (const n of sorted) {
-      for (const m of n.bodyMarks || []) {
-        const key = `${m.view}:${m.region}:${m.kind}`;
-        const cur = map.get(key);
-        if (cur) cur.times += 1;
-        else map.set(key, { ...m, date: n.createdAt, times: 1 });
-      }
+  // Vale a anamnese mais nova de cada tipo: alerta antigo já corrigido não fica assustando.
+  const alertas = useMemo(() => {
+    const vistos = new Set<string>();
+    const out = new Set<string>();
+    for (const a of anamneses) {
+      if (vistos.has(a.templateId)) continue;
+      vistos.add(a.templateId);
+      a.alerts.forEach((x) => out.add(x));
     }
-    return [...map.values()].slice(0, 8);
-  }, [sorted]);
+    return [...out];
+  }, [anamneses]);
 
-  const realAllergy = allergies && !/^(nenhum|nega|nkda|sem alerg)/i.test(allergies.trim()) ? allergies : "";
+  const semAlergia = /^(nenhum|nega|nkda|sem alerg|n[aã]o)/i.test((allergies || "").trim());
+  const realAllergy = allergies && !semAlergia ? allergies : "";
   const examesAbertos = exams.filter((e) => e.status !== "entregue");
+  const ativos = planos.filter((p) => p.status === "ativo");
 
   return (
     <div className="fr-grid">
-      <section className={`fr-card fr-alerta${realAllergy ? " is-hot" : ""}`}>
+      <section className={`fr-card fr-alerta${realAllergy || alertas.length ? " is-hot" : ""}`}>
         <header>
-          <ClinicIcon name="warningCircle" tone={realAllergy ? "rosa" : "grafite"} size={34} /> Alergias
+          <ClinicIcon name="warningCircle" tone={realAllergy || alertas.length ? "rosa" : "grafite"} size={34} /> Alergias e alertas
+          <button type="button" className="fr-link" onClick={() => onOpenTab("anamnese")}>fichas</button>
         </header>
-        <p className="fr-big">{realAllergy || allergies || "Não informado"}</p>
-        {bloodType && (
-          <p className="fr-sub">
-            <Droplet size={13} /> Tipo sanguíneo {bloodType}
-          </p>
+        <p className="fr-big">{realAllergy || allergies || "Alergias não informadas"}</p>
+        {alertas.length > 0 ? (
+          <ul className="es-alertas">{alertas.map((t) => <li key={t}>{t}</li>)}</ul>
+        ) : (
+          <p className="fr-sub">{anamneses.some((a) => a.kind === "anamnese") ? "Nenhum alerta nas fichas." : "Anamnese ainda não preenchida."}</p>
+        )}
+        {bloodType && <p className="fr-sub"><Droplet size={13} /> Tipo sanguíneo {bloodType}</p>}
+      </section>
+
+      <section className="fr-card">
+        <header>
+          <ClinicIcon name="handshake" tone="menta" size={34} /> Planos ativos
+          <button type="button" className="fr-link" onClick={() => onOpenTab("planos")}>ver todos</button>
+        </header>
+        {ativos.length === 0 ? (
+          <p className="fr-empty">Nenhum plano ativo.</p>
+        ) : (
+          <ul className="fr-list">
+            {ativos.flatMap((p) =>
+              p.items.map((i) => (
+                <li key={`${p.id}${i.id}`}>
+                  <span className="fr-text"><strong>{i.name}</strong><em> {p.name}</em></span>
+                  <span className="fr-meta">{i.restantes} de {i.sessions}</span>
+                </li>
+              )),
+            )}
+          </ul>
         )}
       </section>
 
       <section className="fr-card">
         <header>
-          <ClinicIcon name="heartbeat" tone="azul" size={34} /> Problemas e condições
+          <ClinicIcon name="syringe" tone="azul" size={34} /> Injetáveis
+          <button type="button" className="fr-link" onClick={() => onOpenTab("injetaveis")}>ver mapas</button>
         </header>
-        <ProblemasPanel patientId={patientId} canEdit={canEditProblems} compact refreshKey={notes.length} />
-      </section>
-
-      <section className="fr-card">
-        <header>
-          <ClinicIcon name="pill" tone="lilas" size={34} /> Medicamentos
-        </header>
-        {medications && <p className="fr-sub fr-uso">Em uso: {medications}</p>}
-        {remedios.length === 0 ? (
-          !medications && <p className="fr-empty">Nenhuma receita registrada.</p>
+        {mapas.length === 0 ? (
+          <p className="fr-empty">Nenhum mapa.</p>
         ) : (
           <ul className="fr-list">
-            {remedios.map((r) => (
-              <li key={r.name}>
+            {mapas.slice(0, 4).map((m) => (
+              <li key={m.id}>
                 <span className="fr-text">
-                  <strong>{r.name}</strong>
-                  {r.dose && <em> {r.dose}</em>}
+                  <strong>{m.title || (m.area === "facial" ? "Mapa facial" : "Mapa corporal")}</strong>
+                  <em> {m.totais.map((t) => `${numeroBr(t.total)} ${t.unidade} ${t.produto || pontoTipo(t.tipo).label}`).join(", ") || `${m.pontos.length} pontos`}</em>
                 </span>
-                <span className="fr-meta">{dataCurta(r.date)}</span>
+                <span className="fr-meta">{m.appliedAt ? dataCurta(m.appliedAt) : "planejado"}</span>
               </li>
             ))}
           </ul>
@@ -171,41 +141,28 @@ export const FolhaDeRosto: React.FC<{
       </section>
 
       <section className="fr-card">
-        <header>
-          <ClinicIcon name="thermometer" tone="agua" size={34} /> Última escuta inicial
-          {ultimaEscuta?.risk && <span className={`fr-risk r-${ultimaEscuta.risk}`}>{RISK_LABEL[ultimaEscuta.risk]}</span>}
-        </header>
-        {!ultimaEscuta?.escuta ? (
-          <p className="fr-empty">Sem sinais vitais registrados.</p>
+        <header><ClinicIcon name="pill" tone="lilas" size={34} /> Medicamentos</header>
+        {medications && <p className="fr-sub fr-uso">Em uso: {medications}</p>}
+        {remedios.length === 0 ? (
+          !medications && <p className="fr-empty">Nenhuma receita registrada.</p>
         ) : (
-          <>
-            <div className="fr-vitals">
-              {escutaPartes(ultimaEscuta.escuta).map(([k, v]) => (
-                <div key={k} className="fr-vital">
-                  <span>{k}</span>
-                  <strong>{v}</strong>
-                </div>
-              ))}
-            </div>
-            {ultimaEscuta.escuta.queixa && <p className="fr-sub">“{ultimaEscuta.escuta.queixa}”</p>}
-            <p className="fr-meta-line">
-              {dataCurta(ultimaEscuta.startsAt)}
-              {ultimaEscuta.escuta.por ? ` · ${ultimaEscuta.escuta.por}` : ""}
-            </p>
-          </>
+          <ul className="fr-list">
+            {remedios.map((r) => (
+              <li key={r.name}>
+                <span className="fr-text"><strong>{r.name}</strong>{r.dose && <em> {r.dose}</em>}</span>
+                <span className="fr-meta">{dataCurta(r.date)}</span>
+              </li>
+            ))}
+          </ul>
         )}
       </section>
 
-      <section className="fr-card">
-        <header>
-          <ClinicIcon name="flask" tone="agua" size={34} /> Exames
-          <button type="button" className="fr-link" onClick={() => onOpenTab("exames")}>
-            ver todos
-          </button>
-        </header>
-        {examesAbertos.length === 0 ? (
-          <p className="fr-empty">Nenhum exame em aberto.</p>
-        ) : (
+      {examesAbertos.length > 0 && (
+        <section className="fr-card">
+          <header>
+            <ClinicIcon name="flask" tone="agua" size={34} /> Exames
+            <button type="button" className="fr-link" onClick={() => onOpenTab("exames")}>ver todos</button>
+          </header>
           <ul className="fr-list">
             {examesAbertos.slice(0, 6).map((e) => (
               <li key={e.id}>
@@ -215,72 +172,13 @@ export const FolhaDeRosto: React.FC<{
               </li>
             ))}
           </ul>
-        )}
-      </section>
-
-      {(() => {
-        // Visão compartilhada multidisciplinar (PEC): último resumo de cada especialidade que atendeu este paciente.
-        const bySpec = new Map<SpecialtyKey, FolhaNote>();
-        for (const n of sorted) {
-          const k: SpecialtyKey = n.specialtyKey || "geral";
-          if (!bySpec.has(k)) bySpec.set(k, n);
-        }
-        const entries = Array.from(bySpec.entries());
-        if (entries.length === 0) return null;
-        return (
-          <section className="fr-card">
-            <header>
-              <ClinicIcon name="person" tone="azul" size={34} /> Resumo compartilhado entre especialidades
-              <button type="button" className="fr-link" onClick={() => onOpenTab("prontuario")}>
-                ir ao prontuário
-              </button>
-            </header>
-            <div className="fr-multi-grid">
-              {entries.map(([k, n]) => {
-                const meta = SPECIALTIES[k] || SPECIALTIES.geral;
-                return (
-                  <div key={k} className="fr-multi-item">
-                    <div className="fr-multi-head">
-                      <strong>{meta.label} ({meta.council})</strong>
-                      <span>{dataCurta(n.createdAt)}{n.professionalName ? ` · ${n.professionalName}` : ""}</span>
-                    </div>
-                    {n.assessment && <p className="fr-sub" style={{ margin: 0 }}><strong>Avaliação:</strong> {n.assessment}</p>}
-                    {n.plan && <p className="fr-sub" style={{ margin: 0 }}><strong>Conduta:</strong> {n.plan}</p>}
-                    {hasSpecialtyContent(k, n.specialtyData) && (
-                      <SpecialtySummary specialtyKey={k} specialtyData={n.specialtyData} />
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-        );
-      })()}
-
-      <section className="fr-card">
-        <header>
-          <ClinicIcon name="person" tone="menta" size={34} /> Regiões do corpo
-        </header>
-        {regioes.length === 0 ? (
-          <p className="fr-empty">Nada marcado no mapa do corpo.</p>
-        ) : (
-          <ul className="fr-list">
-            {regioes.map((m) => (
-              <li key={`${m.view}:${m.region}:${m.kind}`}>
-                <span className={`p360-mark-chip k-${m.kind}`}>{bodyMarkSummary(m)}</span>
-                <span className="fr-meta">{m.times > 1 ? `${m.times}×` : dataCurta(m.date)}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+        </section>
+      )}
 
       <section className="fr-card fr-wide">
         <header>
           <ClinicIcon name="stethoscope" tone="azul" size={34} /> Últimos atendimentos
-          <button type="button" className="fr-link" onClick={() => onOpenTab("prontuario")}>
-            abrir prontuário
-          </button>
+          <button type="button" className="fr-link" onClick={() => onOpenTab("prontuario")}>abrir prontuário</button>
         </header>
         {sorted.length === 0 ? (
           <p className="fr-empty">Primeiro atendimento deste paciente.</p>
@@ -288,13 +186,10 @@ export const FolhaDeRosto: React.FC<{
           <ol className="fr-timeline">
             {sorted.slice(0, 4).map((n) => (
               <li key={n.id}>
-                <span className="fr-when">{dataCurta(n.createdAt)}</span>
+                <span className="fr-when">{diaBr(n.createdAt)}</span>
                 <div>
-                  <div className="fr-who">
-                    {n.professionalName || "Profissional"}
-                    {n.cidCode && <span className="fr-code">{n.cidCode}</span>}
-                  </div>
-                  <p>{n.assessment || n.subjective || n.plan || "Evolução sem texto (só mapa ou receita)."}</p>
+                  <div className="fr-who">{n.professionalName || "Profissional"}</div>
+                  <p>{n.objective || n.assessment || n.subjective || n.plan || "Evolução sem texto."}</p>
                 </div>
               </li>
             ))}

@@ -25,6 +25,7 @@ import {
   api,
   ApiError,
   formatCurrency,
+  precoPublico,
   formatDateBr,
   formatTimeBr,
   type PublicConfirmResponse,
@@ -203,6 +204,7 @@ export const ConfirmPage: React.FC<ConfirmPageProps> = ({ token }) => {
           days: 10,
           professionalId: info.professional.id,
           durationMin: info.appointment.durationMin || 45,
+          token: info.appointment.confirmToken || undefined,
         });
         const rawDays: PublicSlotDay[] =
           res.days && res.days.length > 0
@@ -594,12 +596,18 @@ export const ConfirmPage: React.FC<ConfirmPageProps> = ({ token }) => {
                   <span className="cl-pt-meta-label">Procedimento</span>
                   <span className="cl-pt-meta-val">{appointment.title}</span>
                   <span className="cl-pt-hint">Duração prevista: {appointment.durationMin} min</span>
+                  {appointment.visita?.map((v) => (
+                    <span key={v.startsAt} className="cl-pt-hint">
+                      {formatTimeBr(v.startsAt)} · {v.title} com {v.professionalName}
+                    </span>
+                  ))}
+                  {!!appointment.visita?.length && <span className="cl-pt-hint">Confirmar ou cancelar vale para todos.</span>}
                 </div>
 
                 <div className="cl-pt-meta-item">
                   <span className="cl-pt-meta-label">Valor da consulta</span>
                   <span className="cl-pt-meta-val mono">
-                    {formatCurrency(appointment.priceCents)}
+                    {precoPublico(appointment.priceCents)}
                   </span>
                   {appointment.depositCents > 0 && (
                     <span className="cl-pt-hint">
@@ -669,11 +677,14 @@ export const ConfirmPage: React.FC<ConfirmPageProps> = ({ token }) => {
                           {appointment.confirmedAt
                             ? ` desde ${formatDateBr(appointment.confirmedAt)} às ${formatTimeBr(appointment.confirmedAt)}`
                             : ""}
-                          . Se precisar ajustar o horário, troque abaixo sem fila.
+                          .{appointment.visita?.length ? "" : " Se precisar ajustar o horário, troque abaixo sem fila."}
                         </span>
                       </div>
                     )}
 
+                    {appointment.visita?.length ? (
+                      <p className="cl-pt-hint">Para trocar o horário de uma visita com vários serviços, fale com a clínica.</p>
+                    ) : (
                     <button
                       type="button"
                       className="cl-sec"
@@ -683,6 +694,7 @@ export const ConfirmPage: React.FC<ConfirmPageProps> = ({ token }) => {
                       <CalendarClock size={18} />
                       <span>{reschedOpen ? "Fechar horários" : "Reagendar horário"}</span>
                     </button>
+                    )}
                   </div>
                 </>
               )}
@@ -857,7 +869,9 @@ export const ConfirmPage: React.FC<ConfirmPageProps> = ({ token }) => {
 
               {!isFinalized && (
                 <div style={{ paddingTop: 4 }}>
-                  {!cancelOpen ? (
+                  {clinic.podeCancelar === false ? (
+                    <p className="cl-pt-hint">Para cancelar, fale com a clínica.</p>
+                  ) : !cancelOpen ? (
                     <button
                       type="button"
                       className="cl-pt-ghost-btn"
@@ -965,6 +979,13 @@ export const ConfirmPage: React.FC<ConfirmPageProps> = ({ token }) => {
                       {clinic.depositPolicy ||
                         "O sinal garante sua vaga exclusiva na agenda e é 100% abatido no valor total no dia da consulta."}
                     </p>
+
+                    {appointment.sinalAte && (
+                      <div className="cl-pt-banner">
+                        <Clock size={18} style={{ flex: "none", marginTop: 2 }} />
+                        <span>Pague até <strong>{formatDateBr(appointment.sinalAte)} às {formatTimeBr(appointment.sinalAte)}</strong> e toque em “Já paguei”. Depois disso, o horário volta a ficar livre.</span>
+                      </div>
+                    )}
 
                     {pix?.qrDataUrl && (
                       <div className="cl-pt-qr-frame">

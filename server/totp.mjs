@@ -56,8 +56,8 @@ export function generateTotpSecret() {
   return base32Encode(crypto.randomBytes(20));
 }
 
-export function buildOtpAuthUri({ secret, accountName, issuer = "Pulso" }) {
-  const safeIssuer = encodeURIComponent(String(issuer || "Pulso"));
+export function buildOtpAuthUri({ secret, accountName, issuer = "Sistema de Atendimento em Estética" }) {
+  const safeIssuer = encodeURIComponent(String(issuer || "Sistema de Atendimento em Estética"));
   const safeAccount = encodeURIComponent(String(accountName || "usuario"));
   return `otpauth://totp/${safeIssuer}:${safeAccount}?secret=${encodeURIComponent(secret)}&issuer=${safeIssuer}&algorithm=SHA1&digits=${TOTP_DIGITS}&period=${TOTP_PERIOD_SECONDS}`;
 }

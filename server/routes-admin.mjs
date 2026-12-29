@@ -5,8 +5,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
-import { createActiveClinicMiddleware, createRequireAuth, hasClinicalAccess, listClinicsForUser } from "./auth.mjs";
-import { CLINICAL_PATIENT_BODY_FIELDS } from "./fila.mjs";
+import { createActiveClinicMiddleware, createRequireAuth, hasAccess, hasClinicalAccess, listClinicsForUser } from "./auth.mjs";
+import { CLINICAL_PATIENT_BODY_FIELDS } from "./dia.mjs";
+import { preferencias, segurarSemSinal, telefoneServe } from "./configuracoes.mjs";
+import { getDayRule } from "./expediente.mjs";
+import { alcanceDoCancelamento, avisoDoHorario, encadear, grupoDe, lerPedido } from "./agenda-serie.mjs";
+import { falha, transacao } from "./rotas-util.mjs";
+import { extrasDoServico, gravarRecursos, lerRecursos, listarRecursos, recursoOcupado, recursosDe } from "./recursos.mjs";
+import { acertarMateriais } from "./vendas.mjs";
 import {
   makeId,
   makeToken,
@@ -16,15 +22,12 @@ import {
 import { generatePixQr } from "./pix.mjs";
 import {
   addDaysToDateStr,
+  computeAvailableSlots,
   getSaoPauloTodayDateStr,
   toSaoPauloIso,
 } from "./routes-public.mjs";
 import { dispatchWebhookEvent } from "./webhooks.mjs";
-import { openSusDatabase, resolveSusDbPath, validateAntiGlosa } from "./datasus.mjs";
-import { countClinicSusAlerts } from "./sus-clinica.mjs";
-import { touchProblemFromNote } from "./problemas.mjs";
-import { contratoPadraoDoPaciente, ensurePrefeiturasSchema } from "./prefeituras.mjs";
-import { normalizeCns } from "./cns.mjs";
+import { contratoPadraoDoPaciente } from "./convenios.mjs";
 import { decryptSecret, encryptSecret } from "./secrets.mjs";
 import {
   IcpError,
@@ -43,8 +46,6 @@ import {
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.resolve(__dirname, "..", "data");
-const DEFAULT_SUS_DB_PATH = path.join(DATA_DIR, "sus.sqlite");
-const DATASUS_PACKAGES_DIR = path.join(DATA_DIR, "datasus");
 
 export const PATIENT_STAGES = [
   { key: "lead_site", label: "Lead do Site", order: 0 },
@@ -62,7 +63,6 @@ const APPOINTMENT_STATUSES = new Set([
   "scheduled",
   "confirmed",
   "waiting",
-  "called",
   "in_progress",
   "completed",
   "no_show",
@@ -224,23 +224,10 @@ function professionalCanAccessPatient(db, clinicId, professionalId, patientId) {
   return Boolean(hasNote);
 }
 
-function validateNoteSigtapCbo(sigtapCode, professional) {
-  if (!sigtapCode) return null;
-  if (!professional?.cbo_code) {
-    return { status: 422, body: { error: "Vincule um profissional autenticado com CBO antes de registrar procedimento SIGTAP.", code: "PROFESSIONAL_CBO_REQUIRED" } };
-  }
-  try {
-    const report = validateAntiGlosa(openSusDatabase(), { codigo: sigtapCode, cbo: professional.cbo_code });
-    const failure = (report.checks || []).find((check) =>
-      check.status === "fail" && ["CBO_INCOMPATIVEL", "CBO_OBRIGATORIO"].includes(check.code),
-    );
-    if (failure) {
-      return { status: 422, body: { error: failure.message, code: "CBO_PROCEDURE_MISMATCH", details: failure.suggestion || null } };
-    }
-  } catch {
-    return { status: 503, body: { error: "Não foi possível verificar as regras SIGTAP/CBO agora. Tente novamente após sincronizar a base SUS.", code: "SUS_RULES_UNAVAILABLE" } };
-  }
-  return null;
+/** Quem só vê a própria carteira pode abrir este paciente? (agenda, evolução ou acesso de emergência). */
+export function podeVerPaciente(db, req, patientId) {
+  if (!isRestrictedToOwnProfessional(req)) return true;
+  return professionalCanAccessPatient(db, req.clinic.id, req.professionalId, patientId) || Boolean(getActiveBreakGlass(db, req.clinic.id, req.user?.id, patientId));
 }
 
 function formatClinicBrief(clinic) {
@@ -254,6 +241,7 @@ function formatClinicBrief(clinic) {
     professionalScope: clinic.professional_scope === "own" ? "own" : "clinic",
     clinicalIdleTimeoutMin: Number(clinic.clinical_idle_timeout_min ?? 15),
     require2faClinical: Boolean(clinic.require_2fa_clinical),
+    preferencias: preferencias(clinic),
     logoUrl: clinic.logo_url || "",
     specialty: clinic.specialty,
     tagline: clinic.tagline,
@@ -272,13 +260,6 @@ function formatClinicBrief(clinic) {
     keyType: clinic.pix_key_type,
     isDemo: Boolean(clinic.is_demo),
   };
-}
-
-const SPECIALTY_KEYS = new Set(["geral", "cardiologia", "odontologia", "fisioterapia"]);
-
-function sanitizeSpecialtyKey(raw) {
-  const v = String(raw || "").trim().toLowerCase();
-  return SPECIALTY_KEYS.has(v) ? v : "geral";
 }
 
 const VALID_RACE_COLORS = new Set(["01", "02", "03", "04", "05", "99"]);
@@ -303,7 +284,7 @@ function sanitizeNationality(raw) {
 
 function sanitizeAddress(raw) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-    return { cep: "", street: "", number: "", complement: "", neighborhood: "", city: "", cityIbge: "", state: "" };
+    return { cep: "", street: "", number: "", complement: "", neighborhood: "", city: "", state: "" };
   }
   const st = String(raw.state || "").trim().toUpperCase().slice(0, 2);
   return {
@@ -313,7 +294,6 @@ function sanitizeAddress(raw) {
     complement: String(raw.complement || "").trim().slice(0, 80),
     neighborhood: String(raw.neighborhood || "").trim().slice(0, 100),
     city: String(raw.city || "").trim().slice(0, 100),
-    cityIbge: String(raw.cityIbge || "").replace(/\D/g, "").slice(0, 7),
     state: VALID_UFS.has(st) ? st : "",
   };
 }
@@ -341,17 +321,6 @@ function sanitizeEmergencyContact(raw) {
   };
 }
 
-function sanitizeSpecialtyData(raw) {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
-  try {
-    const serialized = JSON.stringify(raw);
-    if (serialized.length > 65536) return {};
-    return JSON.parse(serialized);
-  } catch {
-    return {};
-  }
-}
-
 function formatProfessional(prof) {
   if (!prof) return null;
   return {
@@ -359,7 +328,6 @@ function formatProfessional(prof) {
     clinicId: prof.clinic_id,
     name: prof.name,
     role: prof.role,
-    specialtyKey: prof.specialty_key || "",
     cboCode: prof.cbo_code || "",
     registry: prof.registry,
     bio: prof.bio,
@@ -387,6 +355,7 @@ function formatService(srv) {
     featured: Boolean(srv.featured),
     active: Boolean(srv.active),
     sortOrder: srv.sort_order,
+    ...extrasDoServico(srv),
   };
 }
 
@@ -439,16 +408,8 @@ function formatClinicalNote(row) {
     assessment: row.assessment,
     plan: row.plan,
     content: row.content,
-    cidCode: row.cid_code || "",
-    cidLabel: row.cid_label || "",
-    ciap2Code: row.ciap2_code || "",
-    ciap2Label: row.ciap2_label || "",
-    sigtapCode: row.sigtap_code || "",
-    sigtapLabel: row.sigtap_label || "",
     prescription: safeJsonParse(row.prescription_json, []),
     bodyMarks: safeJsonParse(row.body_marks_json, []),
-    specialtyKey: sanitizeSpecialtyKey(row.specialty_key),
-    specialtyData: safeJsonParse(row.specialty_data_json, {}),
     // Registros antigos foram gravados como "signed" sem assinatura criptográfica.
     // Na API, "finalized" significa imutável no prontuário; assinatura digital
     // só é informada no recurso clinical_documents após verificação criptográfica.
@@ -502,6 +463,7 @@ function formatProposal(row, baseOrigin = "") {
     discountCents: row.discount_cents,
     finalCents: row.final_cents,
     depositCents: row.deposit_cents,
+    saleId: row.sale_id || null,
     installmentsLabel: row.installments_label,
     guaranteeText: row.guarantee_text,
     status: row.status,
@@ -542,8 +504,11 @@ function formatAppointmentRow(row, baseOrigin = "", clinicName = "") {
     patientId: row.patient_id || null,
     professionalId: row.professional_id,
     serviceId: row.service_id || null,
+    roomId: row.room_id || null,
+    equipmentId: row.equipment_id || null,
     contractId: row.contract_id || null,
-    susAutorizacao: row.sus_autorizacao || "",
+    visitId: row.visit_id || null,
+    seriesId: row.series_id || null,
     kind: row.kind,
     title: row.title,
     startsAt: row.starts_at,
@@ -568,11 +533,7 @@ function formatAppointmentRow(row, baseOrigin = "", clinicName = "") {
     triageCompletedAt: row.triage_completed_at || null,
     confirmedAt: row.confirmed_at || null,
     checkedInAt: row.checked_in_at || null,
-    calledAt: row.called_at || null,
-    calledRoom: row.called_room || "",
     chiefComplaint: row.chief_complaint || "",
-    risk: row.risk || "",
-    escuta: safeJsonParse(row.escuta_json || "{}", {}),
     desfecho: safeJsonParse(row.desfecho_json || "{}", {}),
     startedAt: row.started_at || null,
     finishedAt: row.finished_at || null,
@@ -691,205 +652,7 @@ function findAppointmentConflict(
   return { conflict: null };
 }
 
-function readSusOverviewSummary() {
-  let localPackages = [];
-  try {
-    if (fs.existsSync(DATASUS_PACKAGES_DIR)) {
-      localPackages = fs
-        .readdirSync(DATASUS_PACKAGES_DIR)
-        .filter((f) => /^BDSIA\d{6}[a-z0-9]*\.exe$/i.test(f))
-        .sort()
-        .reverse();
-    }
-  } catch {
-    localPackages = [];
-  }
-
-  const susDbPath = process.env.PULSO_SUS_DB_PATH || DEFAULT_SUS_DB_PATH;
-  if (!fs.existsSync(susDbPath)) {
-    return {
-      indexed: false,
-      latestCompetencia: null,
-      previousCompetencia: null,
-      totalProcedimentos: 0,
-      newCount: 0,
-      revokedCount: 0,
-      priceChangesCount: 0,
-      localPackagesCount: localPackages.length,
-      localPackages,
-      syncedAt: null,
-      highlights: [],
-      statusNote:
-        localPackages.length > 0
-          ? `${localPackages.length} pacote(s) oficial(is) BDSIA prontos em data/datasus/ para indexacao.`
-          : "Nenhuma base DATASUS indexada ainda. Sincronize em Radar SUS & Prefeituras.",
-    };
-  }
-
-  let susDb = null;
-  try {
-    susDb = new DatabaseSync(susDbPath, { readOnly: true });
-    const tables = new Set(
-      susDb
-        .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
-        .all()
-        .map((r) => r.name),
-    );
-    if (!tables.has("sus_procedimentos")) {
-      return {
-        indexed: false,
-        latestCompetencia: null,
-        previousCompetencia: null,
-        totalProcedimentos: 0,
-        newCount: 0,
-        revokedCount: 0,
-        priceChangesCount: 0,
-        localPackagesCount: localPackages.length,
-        localPackages,
-        syncedAt: null,
-        highlights: [],
-        statusNote: "Base DATASUS inicializada, aguardando primeira carga.",
-      };
-    }
-
-    const comps = susDb
-      .prepare("SELECT DISTINCT competencia FROM sus_procedimentos ORDER BY competencia DESC LIMIT 2")
-      .all()
-      .map((r) => r.competencia);
-
-    const latest = comps[0] || null;
-    const prev = comps[1] || null;
-    const totalProcedimentos = latest
-      ? susDb
-          .prepare("SELECT COUNT(*) AS total FROM sus_procedimentos WHERE competencia = ?")
-          .get(latest)?.total || 0
-      : 0;
-
-    let newCount = 0;
-    let revokedCount = 0;
-    let priceChangesCount = 0;
-    let highlights = [];
-
-    if (latest && prev) {
-      newCount =
-        susDb
-          .prepare(`
-            SELECT COUNT(*) AS total
-            FROM sus_procedimentos n
-            LEFT JOIN sus_procedimentos o
-              ON o.codigo = n.codigo AND o.competencia = ?
-            WHERE n.competencia = ? AND o.codigo IS NULL
-          `)
-          .get(prev, latest)?.total || 0;
-
-      revokedCount =
-        susDb
-          .prepare(`
-            SELECT COUNT(*) AS total
-            FROM sus_procedimentos o
-            LEFT JOIN sus_procedimentos n
-              ON n.codigo = o.codigo AND n.competencia = ?
-            WHERE o.competencia = ? AND n.codigo IS NULL
-          `)
-          .get(latest, prev)?.total || 0;
-
-      const priceRows = susDb
-        .prepare(`
-          SELECT
-            n.codigo,
-            n.descricao,
-            o.valor_amb_cents AS old_cents,
-            n.valor_amb_cents AS new_cents,
-            (n.valor_amb_cents - o.valor_amb_cents) AS diff_cents
-          FROM sus_procedimentos n
-          JOIN sus_procedimentos o
-            ON o.codigo = n.codigo AND o.competencia = ?
-          WHERE n.competencia = ?
-            AND n.valor_amb_cents != o.valor_amb_cents
-          ORDER BY ABS(n.valor_amb_cents - o.valor_amb_cents) DESC
-          LIMIT 5
-        `)
-        .all(prev, latest);
-
-      priceChangesCount =
-        susDb
-          .prepare(`
-            SELECT COUNT(*) AS total
-            FROM sus_procedimentos n
-            JOIN sus_procedimentos o
-              ON o.codigo = n.codigo AND o.competencia = ?
-            WHERE n.competencia = ?
-              AND n.valor_amb_cents != o.valor_amb_cents
-          `)
-          .get(prev, latest)?.total || 0;
-
-      highlights = priceRows.map((r) => ({
-        codigo: r.codigo,
-        descricao: r.descricao,
-        oldCents: r.old_cents,
-        newCents: r.new_cents,
-        diffCents: r.diff_cents,
-      }));
-    }
-
-    let syncedAt = null;
-    if (tables.has("sus_packages")) {
-      const pkg = susDb
-        .prepare("SELECT imported_at FROM sus_packages ORDER BY imported_at DESC LIMIT 1")
-        .get();
-      syncedAt = pkg?.imported_at || null;
-    }
-
-    let municipiosCount = 0;
-    if (tables.has("sus_municipios")) {
-      municipiosCount =
-        susDb.prepare("SELECT COUNT(*) AS total FROM sus_municipios").get()?.total || 0;
-    }
-
-    return {
-      indexed: Boolean(latest),
-      latestCompetencia: latest,
-      previousCompetencia: prev,
-      totalProcedimentos,
-      newCount,
-      revokedCount,
-      priceChangesCount,
-      municipiosCount,
-      localPackagesCount: localPackages.length,
-      localPackages,
-      syncedAt,
-      highlights,
-      statusNote: latest
-        ? `Competencia ${latest} ativa (${totalProcedimentos} procedimentos SIGTAP).`
-        : "Base DATASUS sem competencias carregadas.",
-    };
-  } catch {
-    return {
-      indexed: false,
-      latestCompetencia: null,
-      previousCompetencia: null,
-      totalProcedimentos: 0,
-      newCount: 0,
-      revokedCount: 0,
-      priceChangesCount: 0,
-      localPackagesCount: localPackages.length,
-      localPackages,
-      syncedAt: null,
-      highlights: [],
-      statusNote: "Nao foi possivel ler a base DATASUS agora.",
-    };
-  } finally {
-    if (susDb) {
-      try {
-        susDb.close();
-      } catch {
-        // ignora
-      }
-    }
-  }
-}
-
-export function createAdminRouter(db) {
+export function createAdminRouter(db, { aoApagarPaciente, sinaisDosPacientes } = {}) {
   const router = express.Router();
   const requireAuth = createRequireAuth(db);
 
@@ -929,7 +692,7 @@ export function createAdminRouter(db) {
   /**
    * GET /api/admin/overview
    * Raio-X: caixa garantido, dinheiro em risco, no-show evitado,
-   * serie real de 14 dias, funil CRM, fila de acao imediata e resumo SUS.
+   * serie real de 14 dias, funil CRM, e fila de acao imediata.
    */
   router.get("/overview", (req, res) => {
     const clinic = req.clinic;
@@ -1047,7 +810,7 @@ export function createAdminRouter(db) {
       ) {
         if (
           row.deposit_status === "paid" ||
-          ["confirmed", "waiting", "called", "in_progress"].includes(row.status)
+          ["confirmed", "waiting", "in_progress"].includes(row.status)
         ) {
           futureConfirmedCount += 1;
           const alreadyPaidDeposit = row.deposit_status === "paid" ? depositCents : 0;
@@ -1090,26 +853,6 @@ export function createAdminRouter(db) {
           }
         }
 
-        // Sala de espera aguardando chamada na TV
-        if (row.status === "waiting" && dateStr === todayStr && row.patient_id) {
-          immediateActions.push({
-            id: `act_wait_${row.id}`,
-            kind: "waiting_room",
-            priority: "high",
-            title: `Na recepcao aguardando · ${row.patient_name || "Paciente"}`,
-            subtitle: `Check-in feito · ${row.service_name || row.title || "Consulta"} (${row.professional_room_name || "Consultorio"})`,
-            valueCents: priceCents,
-            depositCents,
-            patientId: row.patient_id,
-            patientName: row.patient_name || "",
-            patientPhone: row.patient_phone || "",
-            appointmentId: row.id,
-            proposalId: null,
-            actionLabel: "Chamar na TV",
-            whatsappUrl: "",
-            linkPath: "/admin/agenda",
-          });
-        }
       }
     }
 
@@ -1338,10 +1081,9 @@ export function createAdminRouter(db) {
       date: todayStr,
       total: todayAppointments.length,
       confirmed: todayAppointments.filter((a) =>
-        ["confirmed", "waiting", "called", "in_progress"].includes(a.status),
+        ["confirmed", "waiting", "in_progress"].includes(a.status),
       ).length,
       waiting: todayAppointments.filter((a) => a.status === "waiting").length,
-      called: todayAppointments.filter((a) => a.status === "called").length,
       completed: todayAppointments.filter((a) => a.status === "completed").length,
       scheduled: todayAppointments.filter((a) => a.status === "scheduled").length,
       noShow: todayAppointments.filter((a) => a.status === "no_show").length,
@@ -1352,7 +1094,7 @@ export function createAdminRouter(db) {
         .filter(
           (a) =>
             !["cancelled", "no_show"].includes(a.status) &&
-            (a.depositStatus === "paid" || ["confirmed", "waiting", "called", "completed"].includes(a.status)),
+            (a.depositStatus === "paid" || ["confirmed", "waiting", "completed"].includes(a.status)),
         )
         .reduce((acc, a) => acc + Number(a.priceCents || 0), 0),
       appointments: todayAppointments,
@@ -1401,9 +1143,6 @@ export function createAdminRouter(db) {
       series14d,
       funnel,
       immediateActions: immediateActions.slice(0, 12),
-      susSummary: readSusOverviewSummary(),
-      // Selo do Radar SUS: só o que pede ação nos serviços e contratos desta clínica.
-      susClinicAlerts: fs.existsSync(resolveSusDbPath()) ? countClinicSusAlerts(db, openSusDatabase(resolveSusDbPath()), clinic.id) : 0,
     });
   });
 
@@ -1503,7 +1242,6 @@ export function createAdminRouter(db) {
       scheduled: appointments.filter((a) => a.status === "scheduled").length,
       confirmed: appointments.filter((a) => a.status === "confirmed").length,
       waiting: appointments.filter((a) => a.status === "waiting").length,
-      called: appointments.filter((a) => a.status === "called").length,
       completed: appointments.filter((a) => a.status === "completed").length,
       noShow: appointments.filter((a) => a.status === "no_show").length,
       blocked: appointments.filter((a) => a.kind === "block" || a.status === "blocked").length,
@@ -1512,13 +1250,56 @@ export function createAdminRouter(db) {
       ).length,
     };
 
+    // Expediente de cada profissional por dia: a agenda usa para mostrar os horários livres.
+    const expediente = {};
+    const [de, ate] = [fromParam.slice(0, 10), toParam.slice(0, 10)];
+    if (/^\d{4}-\d{2}-\d{2}$/.test(de) && /^\d{4}-\d{2}-\d{2}$/.test(ate)) {
+      const daEquipe = db.prepare("SELECT * FROM professionals WHERE clinic_id = ? AND active = 1").all(clinic.id).filter((p) => !restrictedProf || p.id === req.professionalId);
+      for (let d = de, n = 0; d <= ate && n < 45; d = addDaysToDateStr(d, 1), n += 1) {
+        expediente[d] = {};
+        for (const p of daEquipe) {
+          const r = getDayRule(db, p, clinic, d);
+          if (r) expediente[d][p.id] = { inicio: r.startMin, fim: r.endMin, pausas: r.pausas };
+        }
+      }
+    }
+
     return res.json({
       range: { from: fromParam, to: toParam },
       counts,
+      expediente,
       appointments,
       professionals,
       services,
+      recursos: listarRecursos(db, clinic.id),
     });
+  });
+
+  /** Quantos horários marcados tem cada dia (pontos na faixa de dias da agenda). */
+  router.get("/appointments/dias", (req, res) => {
+    const ehDia = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ""));
+    const { from, to } = req.query;
+    if (!ehDia(from) || !ehDia(to) || from > to || addDaysToDateStr(from, 120) < to) return res.status(400).json({ error: "Período inválido.", code: "INVALID_RANGE" });
+    const prof = isRestrictedToOwnProfessional(req) ? req.professionalId : String(req.query.professionalId || "");
+    const rows = db
+      .prepare(`
+        SELECT substr(starts_at, 1, 10) AS dia, COUNT(*) AS n, SUM(CASE WHEN status = 'scheduled' THEN 1 ELSE 0 END) AS sem_confirmar
+        FROM appointments
+        WHERE clinic_id = ? AND starts_at >= ? AND starts_at <= ? AND kind != 'block' AND status NOT IN ('cancelled', 'blocked') ${prof ? "AND professional_id = ?" : ""}
+        GROUP BY 1
+      `)
+      .all(req.clinic.id, `${from}T00:00:00`, `${to}T23:59:59`, ...(prof ? [prof] : []));
+    return res.json({ dias: Object.fromEntries(rows.map((r) => [r.dia, { n: r.n, semConfirmar: r.sem_confirmar }])) });
+  });
+
+  /** Horários livres de um profissional no dia, para sugerir no agendamento. */
+  router.get("/appointments/livres", (req, res) => {
+    const date = String(req.query.date || "");
+    const professionalId = String(req.query.professionalId || "");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !professionalId) return res.status(400).json({ error: "Escolha o dia e o profissional.", code: "INVALID_RANGE" });
+    if (isRestrictedToOwnProfessional(req) && professionalId !== req.professionalId) return res.status(403).json({ error: "Esta agenda não é sua.", code: "ROLE_FORBIDDEN" });
+    const { slots } = computeAvailableSlots(db, req.clinic, { date, professionalId, durationMin: Number(req.query.durationMin) || 45, recursos: { roomId: String(req.query.roomId || "") || null, equipmentId: String(req.query.equipmentId || "") || null } });
+    return res.json({ horarios: slots.map((s) => s.time) });
   });
 
   /**
@@ -1563,321 +1344,323 @@ export function createAdminRouter(db) {
     return res.json({ appointment: formatAppointmentRow(row, baseOrigin, clinic.name) });
   });
 
-  /**
-   * POST /api/admin/appointments
-   * Cria consulta, retorno, encaixe ou bloqueio na agenda.
-   */
-  router.post("/appointments", async (req, res, next) => {
-    try {
-      const clinic = req.clinic;
-      const baseOrigin = getBaseOrigin(req);
-      const body = req.body || {};
+  // -------- Criar horário: preparar (confere o pedido), conferir (vê se está livre) e gravar.
 
-      const kind = APPOINTMENT_KINDS.has(body.kind) ? body.kind : "consultation";
-      const professionalId = String(body.professionalId || "").trim();
-      const allowOverlap = Boolean(body.allowOverlap);
+  function prepararHorario(req, body) {
+    const clinic = req.clinic;
+    const kind = APPOINTMENT_KINDS.has(body.kind) ? body.kind : "consultation";
+    const professionalId = String(body.professionalId || "").trim();
 
-      if (!professionalId) {
-        return res.status(400).json({
-          error: "Selecione o profissional responsavel.",
-          code: "MISSING_PROFESSIONAL",
-        });
+    if (!professionalId) {
+      throw falha(400, "Selecione o profissional responsavel.", "MISSING_PROFESSIONAL");
+    }
+
+    const professional = db
+      .prepare("SELECT * FROM professionals WHERE id = ? AND clinic_id = ? LIMIT 1")
+      .get(professionalId, clinic.id);
+    if (!professional) {
+      throw falha(404, "Profissional nao encontrado nesta clinica.", "PROFESSIONAL_NOT_FOUND");
+    }
+
+    let rawStarts = body.startsAt;
+    if (!rawStarts && body.date && body.time) {
+      rawStarts = `${String(body.date).trim()}T${String(body.time).trim()}:00-03:00`;
+    }
+    const startsIso = toSaoPauloIso(rawStarts);
+    if (!startsIso) {
+      throw falha(400, "Informe data e horario validos (startsAt).", "INVALID_START_TIME");
+    }
+
+    let service = null;
+    if (body.serviceId && kind !== "block") {
+      service = db
+        .prepare("SELECT * FROM services WHERE id = ? AND clinic_id = ? LIMIT 1")
+        .get(String(body.serviceId).trim(), clinic.id);
+      if (!service) {
+        throw falha(404, "Servico nao encontrado nesta clinica.", "SERVICE_NOT_FOUND");
       }
+    }
 
-      const professional = db
-        .prepare("SELECT * FROM professionals WHERE id = ? AND clinic_id = ? LIMIT 1")
-        .get(professionalId, clinic.id);
-      if (!professional) {
-        return res.status(404).json({
-          error: "Profissional nao encontrado nesta clinica.",
-          code: "PROFESSIONAL_NOT_FOUND",
-        });
-      }
+    const durationMin = Math.min(
+      480,
+      Math.max(10, Number(body.durationMin || service?.duration_min || (kind === "block" ? 60 : 45))),
+    );
+    const endsIso = body.endsAt
+      ? toSaoPauloIso(body.endsAt)
+      : toSaoPauloIso(new Date(new Date(startsIso).getTime() + durationMin * 60 * 1000));
 
-      let rawStarts = body.startsAt;
-      if (!rawStarts && body.date && body.time) {
-        rawStarts = `${String(body.date).trim()}T${String(body.time).trim()}:00-03:00`;
-      }
-      const startsIso = toSaoPauloIso(rawStarts);
-      if (!startsIso) {
-        return res.status(400).json({
-          error: "Informe data e horario validos (startsAt).",
-          code: "INVALID_START_TIME",
-        });
-      }
+    if (!endsIso || new Date(endsIso).getTime() <= new Date(startsIso).getTime()) {
+      throw falha(400, "Horario final deve ser posterior ao horario inicial.", "INVALID_END_TIME");
+    }
 
-      let service = null;
-      if (body.serviceId && kind !== "block") {
-        service = db
-          .prepare("SELECT * FROM services WHERE id = ? AND clinic_id = ? LIMIT 1")
-          .get(String(body.serviceId).trim(), clinic.id);
-        if (!service) {
-          return res.status(404).json({
-            error: "Servico nao encontrado nesta clinica.",
-            code: "SERVICE_NOT_FOUND",
-          });
-        }
-      }
+    const recursos = kind === "block" ? { roomId: null, equipmentId: null } : lerRecursos(db, clinic.id, body, recursosDe(service));
+    return { body, kind, professional, service, startsIso, endsIso, durationMin, recursos };
+  }
 
-      const durationMin = Math.min(
-        480,
-        Math.max(10, Number(body.durationMin || service?.duration_min || (kind === "block" ? 60 : 45))),
+  function conferirHorario(req, p) {
+    const uso = recursoOcupado(db, req.clinic.id, p.recursos, p.startsIso, p.endsIso);
+    if (uso) {
+      throw falha(409, `${uso.recurso} já está em uso das ${formatTimeFromIso(uso.startsAt)} às ${formatTimeFromIso(uso.endsAt)}. Escolha outro horário ou outro recurso.`, "RESOURCE_CONFLICT");
+    }
+    const { conflict } = findAppointmentConflict(db, req.clinic.id, p.professional.id, p.startsIso, p.endsIso);
+    if (conflict) {
+      const quem = [conflict.patient_name, conflict.title].filter(Boolean).join(", ") || "outro agendamento";
+      throw Object.assign(
+        falha(409, `${p.professional.name} já tem ${quem} das ${formatTimeFromIso(conflict.starts_at)} às ${formatTimeFromIso(conflict.ends_at)}.`, "SLOT_CONFLICT"),
+        { conflict },
       );
-      const endsIso = body.endsAt
-        ? toSaoPauloIso(body.endsAt)
-        : toSaoPauloIso(new Date(new Date(startsIso).getTime() + durationMin * 60 * 1000));
+    }
+  }
 
-      if (!endsIso || new Date(endsIso).getTime() <= new Date(startsIso).getTime()) {
-        return res.status(400).json({
-          error: "Horario final deve ser posterior ao horario inicial.",
-          code: "INVALID_END_TIME",
-        });
+  function pacienteDoPedido(req, body, service) {
+    const clinic = req.clinic;
+    const nowIso = new Date().toISOString();
+    let patient = null;
+    if (body.patientId) {
+      patient = db
+        .prepare("SELECT * FROM patients WHERE id = ? AND clinic_id = ? LIMIT 1")
+        .get(String(body.patientId).trim(), clinic.id);
+      if (!patient) {
+        throw falha(404, "Paciente nao encontrado nesta clinica.", "PATIENT_NOT_FOUND");
+      }
+    } else {
+      const pName = String(body.patientName || "").trim();
+      const pPhone = normalizePhoneDigits(body.patientPhone || "");
+      const pEmail = String(body.patientEmail || "").trim().toLowerCase();
+      if (pName.length < 2 || !telefoneServe(clinic, pPhone)) {
+        throw falha(400, "Selecione um paciente existente ou informe patientName e patientPhone.", "MISSING_PATIENT");
       }
 
-      if (!allowOverlap) {
-        const check = findAppointmentConflict(db, clinic.id, professional.id, startsIso, endsIso);
-        if (check.conflict) {
-          return res.status(409).json({
-            error: `Conflito de horario com "${check.conflict.title || check.conflict.patient_name || "outro agendamento"}" (${formatTimeFromIso(check.conflict.starts_at)} - ${formatTimeFromIso(check.conflict.ends_at)}). Use allowOverlap para forcar encaixe.`,
-            code: "SLOT_CONFLICT",
-            conflict: check.conflict,
-          });
-        }
-      }
-
-      const nowIso = new Date().toISOString();
-      const apptId = makeId("apt");
-
-      if (kind === "block") {
-        const title = String(body.title || "Bloqueio de agenda").trim().slice(0, 140);
-        const notes = String(body.notes || "").trim().slice(0, 500);
-        db.prepare(`
-          INSERT INTO appointments (
-            id, clinic_id, patient_id, professional_id, service_id,
-            kind, title, starts_at, ends_at, duration_min, status,
-            price_cents, deposit_cents, deposit_status, channel, notes,
-            created_at, updated_at
-          ) VALUES (?, ?, NULL, ?, NULL, 'block', ?, ?, ?, ?, 'blocked', 0, 0, 'none', 'admin', ?, ?, ?)
-        `).run(apptId, clinic.id, professional.id, title, startsIso, endsIso, durationMin, notes, nowIso, nowIso);
-
-        const created = db
-          .prepare(`
-            SELECT a.*, pr.name AS professional_name, pr.role AS professional_role,
-              pr.room_name AS professional_room_name, pr.avatar_url AS professional_avatar_url
-            FROM appointments a
-            LEFT JOIN professionals pr ON pr.id = a.professional_id
-            WHERE a.id = ?
-          `)
-          .get(apptId);
-
-        return res.status(201).json({
-          appointment: formatAppointmentRow(created, baseOrigin, clinic.name),
-        });
-      }
-
-      let patient = null;
-      if (body.patientId) {
-        patient = db
-          .prepare("SELECT * FROM patients WHERE id = ? AND clinic_id = ? LIMIT 1")
-          .get(String(body.patientId).trim(), clinic.id);
-        if (!patient) {
-          return res.status(404).json({
-            error: "Paciente nao encontrado nesta clinica.",
-            code: "PATIENT_NOT_FOUND",
-          });
-        }
+      const existing = pPhone
+        ? db.prepare("SELECT * FROM patients WHERE clinic_id = ? AND phone = ? LIMIT 1").get(clinic.id, pPhone)
+        : null;
+      if (existing) {
+        patient = existing;
       } else {
-        const pName = String(body.patientName || "").trim();
-        const pPhone = normalizePhoneDigits(body.patientPhone || "");
-        const pEmail = String(body.patientEmail || "").trim().toLowerCase();
-        if (pName.length < 2 || pPhone.length < 10) {
-          return res.status(400).json({
-            error: "Selecione um paciente existente ou informe patientName e patientPhone.",
-            code: "MISSING_PATIENT",
-          });
-        }
-
-        const existing = db
-          .prepare("SELECT * FROM patients WHERE clinic_id = ? AND phone = ? LIMIT 1")
-          .get(clinic.id, pPhone);
-        if (existing) {
-          patient = existing;
-        } else {
-          const newPatId = makeId("pat");
-          const initialHistory = JSON.stringify([
-            {
-              from: null,
-              stage: "agendado",
-              at: nowIso,
-              note: "Criado via agenda interna",
-              by: req.user?.name || "admin",
-            },
-          ]);
-          db.prepare(`
-            INSERT INTO patients (
-              id, clinic_id, name, phone, email, stage, estimated_value_cents,
-              source, stage_history_json, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, 'agendado', ?, 'recepcao', ?, ?, ?)
-          `).run(
-            newPatId,
-            clinic.id,
-            pName.slice(0, 140),
-            pPhone,
-            pEmail.slice(0, 140),
-            Number(body.priceCents ?? service?.price_cents ?? clinic.avg_ticket_cents ?? 0),
-            initialHistory,
-            nowIso,
-            nowIso,
-          );
-          patient = db.prepare("SELECT * FROM patients WHERE id = ?").get(newPatId);
-        }
+        const newPatId = makeId("pat");
+        const initialHistory = JSON.stringify([
+          {
+            from: null,
+            stage: "agendado",
+            at: nowIso,
+            note: "Criado via agenda interna",
+            by: req.user?.name || "admin",
+          },
+        ]);
+        db.prepare(`
+          INSERT INTO patients (
+            id, clinic_id, name, phone, email, stage, estimated_value_cents,
+            source, stage_history_json, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, 'agendado', ?, 'recepcao', ?, ?, ?)
+        `).run(
+          newPatId,
+          clinic.id,
+          pName.slice(0, 140),
+          pPhone,
+          pEmail.slice(0, 140),
+          Number(body.priceCents ?? service?.price_cents ?? clinic.avg_ticket_cents ?? 0),
+          initialHistory,
+          nowIso,
+          nowIso,
+        );
+        patient = db.prepare("SELECT * FROM patients WHERE id = ?").get(newPatId);
       }
+    }
 
-      const priceCents = Math.max(0, Number(body.priceCents ?? service?.price_cents ?? clinic.avg_ticket_cents ?? 0));
-      const depositCents = Math.max(
-        0,
-        Number(
-          body.depositCents ??
-            (clinic.deposit_required ? service?.deposit_cents ?? 0 : 0),
-        ),
-      );
-      const depositPaid = Boolean(body.depositPaid);
-      const depositStatus =
-        depositCents <= 0 ? "none" : depositPaid ? "paid" : "pending";
-      const requestedStatus = APPOINTMENT_STATUSES.has(body.status)
-        ? body.status
-        : depositPaid
-          ? "confirmed"
-          : "scheduled";
+    return patient;
+  }
 
-      const title = String(body.title || service?.name || "Consulta").trim().slice(0, 140);
-      const chiefComplaint = String(body.chiefComplaint || "").trim().slice(0, 400);
-      const notes = String(body.notes || "").trim().slice(0, 1000);
-      const channel = String(body.channel || "admin").trim().slice(0, 40);
-      const confirmToken = `cnf_${makeToken(12)}`;
-      const triageToken = `trg_${makeToken(12)}`;
+  function sinalDoPedido(clinic, { body, service }) {
+    const depositCents = Math.max(
+      0,
+      Number(
+        body.depositCents ??
+          (clinic.deposit_required ? service?.deposit_cents ?? 0 : 0),
+      ),
+    );
+    return depositCents;
+  }
 
-      let pixTxid = "";
-      let pixPayload = "";
-      let pixQrDataUrl = null;
-      if (depositCents > 0 && clinic.pix_key && clinic.pix_key.trim()) {
-        const pix = await generatePixQr({
-          key: clinic.pix_key,
-          keyType: clinic.pix_key_type,
-          merchantName: clinic.pix_merchant_name || clinic.name,
-          merchantCity: clinic.pix_merchant_city || clinic.city || "Sao Paulo",
-          amountCents: depositCents,
-          description: `Sinal ${title}`.slice(0, 45),
-        });
-        pixTxid = pix.txid;
-        pixPayload = pix.payload;
-        pixQrDataUrl = pix.qrDataUrl;
-      }
+  async function pixDoSinal(clinic, p) {
+    const depositCents = p.kind === "block" ? 0 : sinalDoPedido(clinic, p);
+    if (!(depositCents > 0) || !String(clinic.pix_key || "").trim()) return null;
+    return generatePixQr({
+      key: clinic.pix_key,
+      keyType: clinic.pix_key_type,
+      merchantName: clinic.pix_merchant_name || clinic.name,
+      merchantCity: clinic.pix_merchant_city || clinic.city || "Sao Paulo",
+      amountCents: depositCents,
+      description: `Sinal ${String(p.body.title || p.service?.name || "Consulta").trim()}`.slice(0, 45),
+    });
+  }
 
+  /** Grava dentro da transação de quem chama. Devolve o agendamento formatado e o aviso para os webhooks. */
+  function gravarHorario(req, p, patient, pix, { visitId = null, seriesId = null } = {}) {
+    const clinic = req.clinic;
+    const baseOrigin = getBaseOrigin(req);
+    const { body, kind, professional, service, startsIso, endsIso, durationMin, recursos } = p;
+    const nowIso = new Date().toISOString();
+    const apptId = makeId("apt");
+    const ligar = () => {
+      if (visitId || seriesId) db.prepare("UPDATE appointments SET visit_id = ?, series_id = ? WHERE id = ?").run(visitId, seriesId, apptId);
+    };
+
+    if (kind === "block") {
+      const title = String(body.title || "Bloqueio de agenda").trim().slice(0, 140);
+      const notes = String(body.notes || "").trim().slice(0, 500);
       db.prepare(`
         INSERT INTO appointments (
           id, clinic_id, patient_id, professional_id, service_id,
           kind, title, starts_at, ends_at, duration_min, status,
-          price_cents, deposit_cents, deposit_status, deposit_paid_at,
-          pix_txid, pix_payload, confirm_token, triage_token,
-          confirmed_at, chief_complaint, channel, notes, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(
-        apptId,
-        clinic.id,
-        patient.id,
-        professional.id,
-        service?.id || null,
-        kind,
-        title,
-        startsIso,
-        endsIso,
-        durationMin,
-        requestedStatus,
-        priceCents,
-        depositCents,
-        depositStatus,
-        depositPaid ? nowIso : null,
-        pixTxid,
-        pixPayload,
-        confirmToken,
-        triageToken,
-        requestedStatus === "confirmed" ? nowIso : null,
-        chiefComplaint,
-        channel,
-        notes,
-        nowIso,
-        nowIso,
-      );
+          price_cents, deposit_cents, deposit_status, channel, notes,
+          created_at, updated_at
+        ) VALUES (?, ?, NULL, ?, NULL, 'block', ?, ?, ?, ?, 'blocked', 0, 0, 'none', 'admin', ?, ?, ?)
+      `).run(apptId, clinic.id, professional.id, title, startsIso, endsIso, durationMin, notes, nowIso, nowIso);
 
-      // Quem paga: o convênio escolhido ou, sem escolha, a prefeitura padrão do paciente
-      // (paciente encaminhado pela prefeitura já entra no BPA dela). A recepção troca em "Pago por".
-      {
-        const day = startsIso.slice(0, 10);
-        let contractId = null;
-        if (body.contractId) {
-          const c = db.prepare("SELECT id, starts_on, ends_on FROM contracts WHERE id = ? AND clinic_id = ? AND kind = 'convenio' AND status = 'ativo'").get(String(body.contractId), clinic.id);
-          if (c && !(c.starts_on && day < c.starts_on) && !(c.ends_on && day > c.ends_on)) contractId = c.id;
-        } else if (body.contractId === undefined) {
-          contractId = contratoPadraoDoPaciente(db, clinic.id, patient.id, day);
-        }
-        if (contractId) db.prepare("UPDATE appointments SET contract_id = ? WHERE id = ?").run(contractId, apptId);
-      }
+      ligar();
 
-      if (depositCents > 0) {
-        db.prepare(`
-          INSERT INTO transactions (
-            id, clinic_id, patient_id, appointment_id, professional_id,
-            type, category, description, amount_cents, method, status,
-            pix_txid, pix_payload, due_date, paid_at, created_at
-          ) VALUES (?, ?, ?, ?, ?, 'income', 'sinal_pix', ?, ?, 'pix', ?, ?, ?, ?, ?, ?)
-        `).run(
-          makeId("tx"),
-          clinic.id,
-          patient.id,
-          apptId,
-          professional.id,
-          `Sinal Pix · ${title} · ${patient.name}`,
-          depositCents,
-          depositPaid ? "paid" : "pending",
-          pixTxid,
-          pixPayload,
-          formatDateFromIso(startsIso),
-          depositPaid ? nowIso : null,
-          nowIso,
-        );
-      }
-
-      promotePatientStage(
-        db,
-        patient.id,
-        requestedStatus === "confirmed" ? "confirmado" : "agendado",
-        `Agendamento criado (${title})`,
-        req.user?.name || "admin",
-      );
-
-      const createdRow = db
+      const created = db
         .prepare(`
-          SELECT
-            a.*,
-            p.name AS patient_name, p.phone AS patient_phone, p.email AS patient_email,
-            p.stage AS patient_stage, p.allergies AS patient_allergies,
-            pr.name AS professional_name, pr.role AS professional_role,
-            pr.room_name AS professional_room_name, pr.avatar_url AS professional_avatar_url,
-            s.name AS service_name, s.category AS service_category,
-            s.duration_min AS service_duration_min, s.price_cents AS service_price_cents,
-            s.deposit_cents AS service_deposit_cents
+          SELECT a.*, pr.name AS professional_name, pr.role AS professional_role,
+            pr.room_name AS professional_room_name, pr.avatar_url AS professional_avatar_url
           FROM appointments a
-          LEFT JOIN patients p ON p.id = a.patient_id
           LEFT JOIN professionals pr ON pr.id = a.professional_id
-          LEFT JOIN services s ON s.id = a.service_id
           WHERE a.id = ?
         `)
         .get(apptId);
 
-      const formatted = formatAppointmentRow(createdRow, baseOrigin, clinic.name);
+      return { appointment: formatAppointmentRow(created, baseOrigin, clinic.name), evento: null };
+    }
 
-      dispatchWebhookEvent(db, clinic.id, "appointment.created", {
+    const priceCents = Math.max(0, Number(body.priceCents ?? service?.price_cents ?? clinic.avg_ticket_cents ?? 0));
+    const depositCents = sinalDoPedido(clinic, p);
+    const depositPaid = Boolean(body.depositPaid);
+    const depositStatus =
+      depositCents <= 0 ? "none" : depositPaid ? "paid" : "pending";
+    const requestedStatus = APPOINTMENT_STATUSES.has(body.status)
+      ? body.status
+      : depositPaid
+        ? "confirmed"
+        : "scheduled";
+
+    const title = String(body.title || service?.name || "Consulta").trim().slice(0, 140);
+    const chiefComplaint = String(body.chiefComplaint || "").trim().slice(0, 400);
+    const notes = String(body.notes || "").trim().slice(0, 1000);
+    const channel = String(body.channel || "admin").trim().slice(0, 40);
+    const confirmToken = `cnf_${makeToken(12)}`;
+    const triageToken = `trg_${makeToken(12)}`;
+
+    const pixTxid = pix?.txid || "";
+    const pixPayload = pix?.payload || "";
+
+    db.prepare(`
+      INSERT INTO appointments (
+        id, clinic_id, patient_id, professional_id, service_id,
+        kind, title, starts_at, ends_at, duration_min, status,
+        price_cents, deposit_cents, deposit_status, deposit_paid_at,
+        pix_txid, pix_payload, confirm_token, triage_token,
+        confirmed_at, chief_complaint, channel, notes, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      apptId,
+      clinic.id,
+      patient.id,
+      professional.id,
+      service?.id || null,
+      kind,
+      title,
+      startsIso,
+      endsIso,
+      durationMin,
+      requestedStatus,
+      priceCents,
+      depositCents,
+      depositStatus,
+      depositPaid ? nowIso : null,
+      pixTxid,
+      pixPayload,
+      confirmToken,
+      triageToken,
+      requestedStatus === "confirmed" ? nowIso : null,
+      chiefComplaint,
+      channel,
+      notes,
+      nowIso,
+      nowIso,
+    );
+
+    gravarRecursos(db, apptId, recursos);
+    ligar();
+
+    // Quem paga: o convênio escolhido ou, sem escolha, o convênio padrão do paciente.
+    // A recepção troca em "Pago por".
+    {
+      const day = startsIso.slice(0, 10);
+      let contractId = null;
+      if (body.contractId) {
+        const c = db.prepare("SELECT id, starts_on, ends_on FROM contracts WHERE id = ? AND clinic_id = ? AND kind = 'convenio' AND status = 'ativo'").get(String(body.contractId), clinic.id);
+        if (c && !(c.starts_on && day < c.starts_on) && !(c.ends_on && day > c.ends_on)) contractId = c.id;
+      } else if (body.contractId === undefined) {
+        contractId = contratoPadraoDoPaciente(db, clinic.id, patient.id, day);
+      }
+      if (contractId) db.prepare("UPDATE appointments SET contract_id = ? WHERE id = ?").run(contractId, apptId);
+    }
+
+    if (depositCents > 0) {
+      db.prepare(`
+        INSERT INTO transactions (
+          id, clinic_id, patient_id, appointment_id, professional_id,
+          type, category, description, amount_cents, method, status,
+          pix_txid, pix_payload, due_date, paid_at, created_at
+        ) VALUES (?, ?, ?, ?, ?, 'income', 'sinal_pix', ?, ?, 'pix', ?, ?, ?, ?, ?, ?)
+      `).run(
+        makeId("tx"),
+        clinic.id,
+        patient.id,
+        apptId,
+        professional.id,
+        `Sinal Pix · ${title} · ${patient.name}`,
+        depositCents,
+        depositPaid ? "paid" : "pending",
+        pixTxid,
+        pixPayload,
+        formatDateFromIso(startsIso),
+        depositPaid ? nowIso : null,
+        nowIso,
+      );
+    }
+
+    promotePatientStage(
+      db,
+      patient.id,
+      requestedStatus === "confirmed" ? "confirmado" : "agendado",
+      `Agendamento criado (${title})`,
+      req.user?.name || "admin",
+    );
+
+    const createdRow = db
+      .prepare(`
+        SELECT
+          a.*,
+          p.name AS patient_name, p.phone AS patient_phone, p.email AS patient_email,
+          p.stage AS patient_stage, p.allergies AS patient_allergies,
+          pr.name AS professional_name, pr.role AS professional_role,
+          pr.room_name AS professional_room_name, pr.avatar_url AS professional_avatar_url,
+          s.name AS service_name, s.category AS service_category,
+          s.duration_min AS service_duration_min, s.price_cents AS service_price_cents,
+          s.deposit_cents AS service_deposit_cents
+        FROM appointments a
+        LEFT JOIN patients p ON p.id = a.patient_id
+        LEFT JOIN professionals pr ON pr.id = a.professional_id
+        LEFT JOIN services s ON s.id = a.service_id
+        WHERE a.id = ?
+      `)
+      .get(apptId);
+
+    const formatted = formatAppointmentRow(createdRow, baseOrigin, clinic.name);
+    return {
+      appointment: formatted,
+      evento: {
         appointmentId: formatted.id,
         patientId: patient.id,
         patientName: patient.name,
@@ -1886,16 +1669,146 @@ export function createAdminRouter(db) {
         status: formatted.status,
         depositCents,
         depositStatus,
-      });
+      },
+    };
+  }
 
-      return res.status(201).json({
-        appointment: formatted,
-        pix: pixPayload ? { txid: pixTxid, payload: pixPayload, qrDataUrl: pixQrDataUrl } : null,
-      });
-    } catch (err) {
-      return next(err);
+  const respostaPix = (pix) => (pix ? { txid: pix.txid, payload: pix.payload, qrDataUrl: pix.qrDataUrl } : null);
+
+  /** Erro com `status` vira resposta; o resto segue para o tratamento geral. */
+  const rotaAgenda = (fn) => async (req, res, next) => {
+    try {
+      await fn(req, res);
+    } catch (e) {
+      if (!e.status || e.status >= 500) return next(e);
+      res.status(e.status).json({ error: e.message, code: e.code, ...(e.conflict ? { conflict: e.conflict } : {}) });
     }
-  });
+  };
+
+  /**
+   * POST /api/admin/appointments
+   * Cria consulta, retorno, encaixe ou bloqueio na agenda.
+   */
+  router.post("/appointments", rotaAgenda(async (req, res) => {
+    const body = req.body || {};
+    const p = prepararHorario(req, body);
+    if (!body.allowOverlap) conferirHorario(req, p);
+    const pix = await pixDoSinal(req.clinic, p);
+    const { appointment, evento } = transacao(db, () => {
+      // De novo, dentro da transação: gerar o Pix demora e outra pessoa pode ter marcado.
+      if (!body.allowOverlap) conferirHorario(req, p);
+      return gravarHorario(req, p, p.kind === "block" ? null : pacienteDoPedido(req, body, p.service), pix);
+    });
+    if (evento) dispatchWebhookEvent(db, req.clinic.id, "appointment.created", evento);
+    return res.status(201).json(evento ? { appointment, pix: respostaPix(pix) } : { appointment });
+  }));
+
+  /**
+   * POST /api/admin/appointments/serie
+   * Vários serviços seguidos e/ou várias datas. Com `simular`, só confere cada data e sugere outro horário.
+   * Grava tudo ou nada.
+   */
+  router.post("/appointments/serie", rotaAgenda(async (req, res) => {
+    const { ocorrencias, servicos, ...comum } = req.body || {};
+    const pedido = lerPedido(req.body || {});
+    const montar = (o, i) => encadear(o, pedido.servicos.map((s, j) => ({
+      ...comum,
+      startsAt: undefined,
+      endsAt: undefined,
+      title: j ? undefined : comum.title,
+      ...s,
+      // Sinal e presença confirmada são da primeira visita; o sinal fica no primeiro serviço dela.
+      ...(i || j ? { depositCents: 0 } : {}),
+      ...(i ? { depositPaid: false, status: undefined } : {}),
+      ...(!i && j && comum.depositPaid ? { depositPaid: false, status: "confirmed" } : {}),
+    })), (b) => prepararHorario(req, b));
+    const visitas = pedido.ocorrencias.map(montar);
+    const janela = (v) => [Date.parse(v[0].startsIso), Date.parse(v[v.length - 1].endsIso)];
+    const motivoDe = (v) => {
+      try {
+        for (const p of v) conferirHorario(req, p);
+        return "";
+      } catch (e) {
+        if (e.status !== 409) throw e;
+        return e.message;
+      }
+    };
+    const cruza = (i) => {
+      const [ini, fim] = janela(visitas[i]);
+      return visitas.slice(0, i).some((v) => janela(v)[0] < fim && ini < janela(v)[1]);
+    };
+
+    if (comum.simular) {
+      const datas = visitas.map((v, i) => {
+        const motivo = cruza(i) ? "Repete um horário desta mesma lista." : motivoDe(v);
+        const aviso = v.map((p) => avisoDoHorario(db, req.clinic, p)).find(Boolean) || "";
+        let sugestao = null;
+        if (motivo || aviso) {
+          const { date, time } = pedido.ocorrencias[i];
+          const perto = (h) => Math.abs(Date.parse(`${date}T${h}:00Z`) - Date.parse(`${date}T${time}:00Z`));
+          const { slots } = computeAvailableSlots(db, req.clinic, { date, professionalId: v[0].professional.id, durationMin: v[0].durationMin, recursos: v[0].recursos });
+          sugestao = slots.map((x) => x.time).sort((a, b) => perto(a) - perto(b)).slice(0, 30).find((h) => {
+            const outra = montar({ date, time: h }, 1);
+            return !motivoDe(outra) && !outra.some((p) => avisoDoHorario(db, req.clinic, p));
+          }) || null;
+        }
+        return { ...pedido.ocorrencias[i], livre: !motivo, motivo, aviso, sugestao };
+      });
+      return res.json({ datas });
+    }
+
+    const primeiro = visitas[0][0];
+    if (primeiro.kind !== "block" && visitas[0].length > 1) {
+      const preco = Number(primeiro.body.priceCents ?? primeiro.service?.price_cents ?? 0);
+      if (preco > 0 && sinalDoPedido(req.clinic, primeiro) > preco) throw falha(400, "O sinal não pode passar do valor do primeiro serviço.", "INVALID_DEPOSIT");
+    }
+    const conferirTudo = (i) => {
+      if (comum.allowOverlap) return;
+      const motivo = motivoDe(visitas[i]);
+      if (motivo) throw falha(409, visitas.length > 1 ? `${formatDateBrShort(pedido.ocorrencias[i].date)}: ${motivo}` : motivo, "SLOT_CONFLICT");
+    };
+    visitas.forEach((_, i) => conferirTudo(i));
+    const pix = await pixDoSinal(req.clinic, primeiro);
+    const seriesId = visitas.length > 1 ? makeId("ser") : null;
+    const criados = transacao(db, () => {
+      const patient = primeiro.kind === "block" ? null : pacienteDoPedido(req, comum, primeiro.service);
+      return visitas.flatMap((v, i) => {
+        // Dentro da transação, a data já enxerga as anteriores da mesma lista.
+        conferirTudo(i);
+        const visitId = v.length > 1 ? makeId("vis") : null;
+        return v.map((p) => gravarHorario(req, p, patient, p === primeiro ? pix : null, { visitId, seriesId }));
+      });
+    });
+    for (const c of criados) if (c.evento) dispatchWebhookEvent(db, req.clinic.id, "appointment.created", c.evento);
+    audit(db, req, "appointment.series_created", { meta: { datas: visitas.length, servicos: pedido.servicos.length } });
+    return res.status(201).json({ appointment: criados[0].appointment, pix: respostaPix(pix), criados: criados.length, datas: visitas.length });
+  }));
+
+  const horarioDaClinica = (req) => {
+    const a = db.prepare("SELECT * FROM appointments WHERE id = ? AND clinic_id = ?").get(req.params.id, req.clinic.id);
+    if (!a) throw falha(404, "Agendamento não encontrado.", "NOT_FOUND");
+    if (isRestrictedToOwnProfessional(req) && a.professional_id !== req.professionalId) throw falha(403, "Esta agenda não é sua.", "ROLE_FORBIDDEN");
+    return a;
+  };
+
+  /** Outros serviços da visita e posição na repetição. */
+  router.get("/appointments/:id/grupo", rotaAgenda((req, res) => res.json(grupoDe(db, horarioDaClinica(req)))));
+
+  /** Cancela a visita toda, ou este horário e os próximos da repetição. Bloqueio é apagado, como no cancelamento de um só. */
+  router.post("/appointments/:id/cancelar", rotaAgenda((req, res) => {
+    const alvos = transacao(db, () => {
+      const lista = alcanceDoCancelamento(db, horarioDaClinica(req), req.body?.alcance);
+      const nowIso = new Date().toISOString();
+      for (const a of lista) {
+        if (a.kind === "block") db.prepare("DELETE FROM appointments WHERE id = ?").run(a.id);
+        else db.prepare("UPDATE appointments SET status = 'cancelled', updated_at = ? WHERE id = ?").run(nowIso, a.id);
+      }
+      return lista;
+    });
+    for (const a of alvos) if (a.kind !== "block") dispatchWebhookEvent(db, req.clinic.id, "appointment.cancelled", { appointmentId: a.id, patientId: a.patient_id });
+    audit(db, req, "appointment.group_cancelled", { meta: { alcance: String(req.body?.alcance), quantos: alvos.length } });
+    return res.json({ ok: true, cancelados: alvos.length });
+  }));
 
   /**
    * PATCH /api/admin/appointments/:id
@@ -1950,6 +1863,22 @@ export function createAdminRouter(db) {
       nextEndsIso !== current.ends_at ||
       nextProfessionalId !== current.professional_id;
 
+    const antes = recursosDe(current);
+    let recursos;
+    try {
+      recursos = lerRecursos(db, clinic.id, body, antes);
+    } catch (e) {
+      return res.status(e.status || 500).json({ error: e.message, code: e.code });
+    }
+    if ((timeChanged || recursos.roomId !== antes.roomId || recursos.equipmentId !== antes.equipmentId) && !body.allowOverlap) {
+      const uso = recursoOcupado(db, clinic.id, recursos, nextStartsIso, nextEndsIso, current.id);
+      if (uso) {
+        return res.status(409).json({
+          error: `${uso.recurso} já está em uso das ${formatTimeFromIso(uso.startsAt)} às ${formatTimeFromIso(uso.endsAt)}.`,
+          code: "RESOURCE_CONFLICT",
+        });
+      }
+    }
     if (timeChanged && !body.allowOverlap) {
       const check = findAppointmentConflict(
         db,
@@ -1987,14 +1916,11 @@ export function createAdminRouter(db) {
       body.priceCents !== undefined ? Math.max(0, Number(body.priceCents)) : current.price_cents;
     const nextDepositCents =
       body.depositCents !== undefined ? Math.max(0, Number(body.depositCents)) : current.deposit_cents;
-    const nextCalledRoom =
-      body.calledRoom !== undefined ? String(body.calledRoom).trim().slice(0, 80) : current.called_room;
 
     const confirmedAt =
       nextStatus === "confirmed" && !current.confirmed_at ? nowIso : current.confirmed_at;
     const checkedInAt =
       nextStatus === "waiting" && !current.checked_in_at ? nowIso : current.checked_in_at;
-    const calledAt = nextStatus === "called" && !current.called_at ? nowIso : current.called_at;
 
     db.prepare(`
       UPDATE appointments
@@ -2009,8 +1935,6 @@ export function createAdminRouter(db) {
         deposit_cents = ?,
         confirmed_at = ?,
         checked_in_at = ?,
-        called_at = ?,
-        called_room = ?,
         chief_complaint = ?,
         notes = ?,
         updated_at = ?
@@ -2026,14 +1950,14 @@ export function createAdminRouter(db) {
       nextDepositCents,
       confirmedAt,
       checkedInAt,
-      calledAt,
-      nextCalledRoom,
       nextComplaint,
       nextNotes,
       nowIso,
       current.id,
       clinic.id,
     );
+    gravarRecursos(db, current.id, recursos);
+    if (nextStatus !== current.status) acertarMateriais(db, req, current.id);
 
     if (current.patient_id) {
       if (nextStatus === "completed") {
@@ -2060,6 +1984,7 @@ export function createAdminRouter(db) {
       }
     }
 
+    if (body.status !== undefined) segurarSemSinal(db, current.id, body.status);
     const updatedRow = db
       .prepare(`
         SELECT
@@ -2117,6 +2042,7 @@ export function createAdminRouter(db) {
       nowIso,
       current.id,
     );
+    acertarMateriais(db, req, current.id);
     dispatchWebhookEvent(db, clinic.id, "appointment.cancelled", {
       appointmentId: current.id,
       patientId: current.patient_id,
@@ -2143,23 +2069,16 @@ export function createAdminRouter(db) {
     }
 
     const nowIso = new Date().toISOString();
-    const prof = db
-      .prepare("SELECT room_name FROM professionals WHERE id = ?")
-      .get(current.professional_id);
-
     const confirmedAt = status === "confirmed" ? current.confirmed_at || nowIso : current.confirmed_at;
     const checkedInAt = status === "waiting" ? current.checked_in_at || nowIso : current.checked_in_at;
-    const calledAt = status === "called" ? nowIso : current.called_at;
-    const calledRoom =
-      status === "called"
-        ? String(req.body?.roomName || current.called_room || prof?.room_name || "Consultorio 01").slice(0, 80)
-        : current.called_room;
 
     db.prepare(`
       UPDATE appointments
-      SET status = ?, confirmed_at = ?, checked_in_at = ?, called_at = ?, called_room = ?, updated_at = ?
+      SET status = ?, confirmed_at = ?, checked_in_at = ?, updated_at = ?
       WHERE id = ?
-    `).run(status, confirmedAt, checkedInAt, calledAt, calledRoom, nowIso, current.id);
+    `).run(status, confirmedAt, checkedInAt, nowIso, current.id);
+    segurarSemSinal(db, current.id, status);
+    if (status !== current.status) acertarMateriais(db, req, current.id);
 
     if (current.patient_id) {
       if (status === "completed") {
@@ -2196,7 +2115,6 @@ export function createAdminRouter(db) {
     dispatchWebhookEvent(db, clinic.id, `appointment.${status}`, {
       appointmentId: current.id,
       status,
-      calledRoom,
     });
 
     return res.json({ appointment: formatAppointmentRow(updatedRow, baseOrigin, clinic.name) });
@@ -2224,6 +2142,7 @@ export function createAdminRouter(db) {
       SET status = 'waiting', checked_in_at = ?, confirmed_at = COALESCE(confirmed_at, ?), updated_at = ?
       WHERE id = ?
     `).run(nowIso, nowIso, nowIso, current.id);
+    acertarMateriais(db, req, current.id);
 
     if (current.patient_id) {
       promotePatientStage(db, current.patient_id, "confirmado", "Check-in na recepcao", req.user?.name || "admin");
@@ -2255,81 +2174,6 @@ export function createAdminRouter(db) {
     });
 
     return res.json({ appointment: formatAppointmentRow(updatedRow, baseOrigin, clinic.name) });
-  });
-
-  /**
-   * POST /api/admin/appointments/:id/call-tv
-   */
-  router.post("/appointments/:id/call-tv", (req, res) => {
-    const clinic = req.clinic;
-    const baseOrigin = getBaseOrigin(req);
-    const current = db
-      .prepare("SELECT * FROM appointments WHERE id = ? AND clinic_id = ? LIMIT 1")
-      .get(req.params.id, clinic.id);
-    if (!current) {
-      return res.status(404).json({ error: "Agendamento nao encontrado.", code: "NOT_FOUND" });
-    }
-    if (current.kind === "block") {
-      return res.status(400).json({ error: "Bloqueios nao podem ser chamados na TV.", code: "IS_BLOCK" });
-    }
-
-    const prof = db
-      .prepare("SELECT name, room_name FROM professionals WHERE id = ?")
-      .get(current.professional_id);
-    const roomName = String(req.body?.roomName || prof?.room_name || current.called_room || "Consultorio 01")
-      .trim()
-      .slice(0, 80);
-    const nowIso = new Date().toISOString();
-
-    db.prepare(`
-      UPDATE appointments
-      SET
-        status = 'called',
-        called_at = ?,
-        called_room = ?,
-        checked_in_at = COALESCE(checked_in_at, ?),
-        updated_at = ?
-      WHERE id = ?
-    `).run(nowIso, roomName, nowIso, nowIso, current.id);
-
-    const updatedRow = db
-      .prepare(`
-        SELECT
-          a.*,
-          p.name AS patient_name, p.phone AS patient_phone, p.email AS patient_email,
-          p.stage AS patient_stage, p.allergies AS patient_allergies,
-          pr.name AS professional_name, pr.role AS professional_role,
-          pr.room_name AS professional_room_name, pr.avatar_url AS professional_avatar_url,
-          s.name AS service_name, s.category AS service_category,
-          s.duration_min AS service_duration_min, s.price_cents AS service_price_cents,
-          s.deposit_cents AS service_deposit_cents
-        FROM appointments a
-        LEFT JOIN patients p ON p.id = a.patient_id
-        LEFT JOIN professionals pr ON pr.id = a.professional_id
-        LEFT JOIN services s ON s.id = a.service_id
-        WHERE a.id = ?
-      `)
-      .get(current.id);
-
-    const formatted = formatAppointmentRow(updatedRow, baseOrigin, clinic.name);
-
-    dispatchWebhookEvent(db, clinic.id, "tv.patient_called", {
-      appointmentId: current.id,
-      patientName: formatted.patient?.name || "Paciente",
-      roomName,
-      professionalName: prof?.name || "",
-      calledAt: nowIso,
-    });
-
-    return res.json({
-      appointment: formatted,
-      tvCall: {
-        appointmentId: current.id,
-        roomName,
-        professionalName: prof?.name || "",
-        calledAt: nowIso,
-      },
-    });
   });
 
   /**
@@ -2460,7 +2304,7 @@ export function createAdminRouter(db) {
     const stageFilter = String(req.query.stage || "").trim();
     const sourceFilter = String(req.query.source || "").trim().toLowerCase();
     const tagFilter = String(req.query.tag || "").trim().toLowerCase();
-    const search = String(req.query.search || "").trim().toLowerCase();
+    const search = String(req.query.search || req.query.q || "").trim().toLowerCase();
     const sort = String(req.query.sort || "updated").trim();
 
     const rows = db
@@ -2497,8 +2341,11 @@ export function createAdminRouter(db) {
 
     // Atendente nao ve dado clinico (alergia, remedio, queixa, observacoes).
     const hideClinical = !hasClinicalAccess(req);
+    const sinais = sinaisDosPacientes?.(clinic.id);
+    const veDinheiro = hasAccess(req, "recepcao");
     const allFormatted = rows.map((r) => {
       const tags = safeJsonParse(r.tags_json, []);
+      const endereco = safeJsonParse(r.address_json, {});
       if (hideClinical) {
         r.allergies = null;
         r.medications = null;
@@ -2538,6 +2385,11 @@ export function createAdminRouter(db) {
         totalPaidCents: r.total_paid_cents || 0,
         waContactId: r.wa_contact_id || null,
         waLastMessageAt: r.wa_last_message_at || null,
+        neighborhood: endereco.neighborhood || "",
+        city: endereco.city || "",
+        hasActivePlan: sinais?.comPlano.has(r.id) || false,
+        hasSigned: sinais?.assinou.has(r.id) || false,
+        openCents: veDinheiro ? sinais?.emAberto.get(r.id) || 0 : 0,
         whatsappUrl: buildWhatsAppUrl(
           r.phone,
           `Ola ${firstName}! Aqui e da equipe ${clinic.name}. Tudo bem?`,
@@ -2610,16 +2462,16 @@ export function createAdminRouter(db) {
     if (name.length < 2) {
       return res.status(400).json({ error: "Informe o nome do paciente.", code: "INVALID_NAME" });
     }
-    if (phone.length < 10) {
+    if (!telefoneServe(clinic, phone)) {
       return res.status(400).json({
         error: "Informe um WhatsApp/telefone valido com DDD.",
         code: "INVALID_PHONE",
       });
     }
 
-    const duplicate = db
-      .prepare("SELECT id, name, phone, stage FROM patients WHERE clinic_id = ? AND phone = ? LIMIT 1")
-      .get(clinic.id, phone);
+    const duplicate = phone
+      ? db.prepare("SELECT id, name, phone, stage FROM patients WHERE clinic_id = ? AND phone = ? LIMIT 1").get(clinic.id, phone)
+      : null;
     if (duplicate) {
       return res.status(409).json({
         error: `Ja existe um paciente cadastrado com este telefone (${duplicate.name}).`,
@@ -2645,23 +2497,19 @@ export function createAdminRouter(db) {
     const sexVal = ["M", "F", "O", "I"].includes(String(body.sex || "").trim().toUpperCase())
       ? String(body.sex || "").trim().toUpperCase()
       : "";
-    const cnsVal = normalizeCns(body.cns ?? "");
-    if (cnsVal === null) {
-      return res.status(400).json({ error: "Informe um CNS com 15 dígitos ou deixe o campo vazio.", code: "INVALID_CNS" });
-    }
     const raceColorVal = sanitizeRaceColor(body.raceColor);
     const nationalityVal = sanitizeNationality(body.nationality);
     const addressObj = sanitizeAddress(body.address);
     const emergencyObj = sanitizeEmergencyContact(body.emergencyContact);
     db.prepare(`
       INSERT INTO patients (
-        id, clinic_id, name, phone, email, cpf, cns, sex, mother_name, social_name,
+        id, clinic_id, name, phone, email, cpf, sex, mother_name, social_name,
         race_color, nationality, address_json, emergency_contact_json,
         birth_date, stage,
         estimated_value_cents, source, utm_source, utm_campaign,
         allergies, medications, blood_type, chief_complaint,
         tags_json, stage_history_json, notes, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       patientId,
       clinic.id,
@@ -2669,7 +2517,6 @@ export function createAdminRouter(db) {
       phone,
       String(body.email || "").trim().toLowerCase().slice(0, 140),
       String(body.cpf || "").replace(/\D/g, "").slice(0, 14),
-      cnsVal,
       sexVal,
       String(body.motherName || "").trim().slice(0, 140),
       String(body.socialName || "").trim().slice(0, 140),
@@ -2713,7 +2560,6 @@ export function createAdminRouter(db) {
         phone: row.phone,
         email: row.email,
         cpf: row.cpf,
-        cns: row.cns || "",
         sex: row.sex || "",
         motherName: row.mother_name || "",
         socialName: row.social_name || "",
@@ -2932,7 +2778,6 @@ export function createAdminRouter(db) {
         cpf: pat.cpf,
         birthDate: pat.birth_date,
         sex: pat.sex || "",
-        cns: pat.cns || "",
         contractId: pat.contract_id || null,
         motherName: pat.mother_name || "",
         socialName: pat.social_name || "",
@@ -2954,6 +2799,8 @@ export function createAdminRouter(db) {
         tags: safeJsonParse(pat.tags_json, []),
         stageHistory: safeJsonParse(pat.stage_history_json, []),
         notes: pat.notes,
+        autoMessages: !pat.auto_msgs_off_at,
+        onlineBooking: !pat.online_off_at,
         lastVisitAt: pat.last_visit_at || null,
         createdAt: pat.created_at,
         updatedAt: pat.updated_at,
@@ -2996,12 +2843,11 @@ export function createAdminRouter(db) {
     if (!current) {
       return res.status(404).json({ error: "Paciente nao encontrado.", code: "NOT_FOUND" });
     }
-    // Prefeitura/convênio padrão do paciente: as consultas dele já nascem com esse "Pago por".
+    // Convênio padrão do paciente: as consultas dele já nascem com esse "Pago por".
     if (body.contractId !== undefined) {
-      ensurePrefeiturasSchema(db);
       let cid = body.contractId ? String(body.contractId) : null;
       if (cid && !db.prepare("SELECT 1 FROM contracts WHERE id = ? AND clinic_id = ? AND kind = 'convenio' AND status = 'ativo'").get(cid, clinic.id)) {
-        return res.status(400).json({ error: "Escolha um convênio ou prefeitura com contrato ativo.", code: "INVALID_PAYER" });
+        return res.status(400).json({ error: "Escolha um convênio com contrato ativo.", code: "INVALID_PAYER" });
       }
       db.prepare("UPDATE patients SET contract_id = ? WHERE id = ?").run(cid, current.id);
       current.contract_id = cid;
@@ -3015,11 +2861,12 @@ export function createAdminRouter(db) {
 
     const nextPhone =
       body.phone !== undefined ? normalizePhoneDigits(body.phone) : current.phone;
-    if (nextPhone.length < 10) {
+    // Cadastro importado pode vir sem telefone: dá para salvar o resto mesmo assim.
+    if (!telefoneServe(clinic, nextPhone) && (nextPhone || current.phone)) {
       return res.status(400).json({ error: "Telefone do paciente invalido.", code: "INVALID_PHONE" });
     }
 
-    if (nextPhone !== current.phone) {
+    if (nextPhone && nextPhone !== current.phone) {
       const clash = db
         .prepare("SELECT id, name FROM patients WHERE clinic_id = ? AND phone = ? AND id != ? LIMIT 1")
         .get(clinic.id, nextPhone, current.id);
@@ -3054,11 +2901,6 @@ export function createAdminRouter(db) {
     const nextNationality = body.nationality !== undefined ? sanitizeNationality(body.nationality) : (current.nationality || "010");
     const nextAddressJson = body.address !== undefined ? JSON.stringify(sanitizeAddress(body.address)) : (current.address_json || "{}");
     const nextEmergencyJson = body.emergencyContact !== undefined ? JSON.stringify(sanitizeEmergencyContact(body.emergencyContact)) : (current.emergency_contact_json || "{}");
-    const nextCns = body.cns !== undefined ? normalizeCns(body.cns) : (current.cns || "");
-    if (nextCns === null) {
-      return res.status(400).json({ error: "Informe um CNS com 15 dígitos ou deixe o campo vazio.", code: "INVALID_CNS" });
-    }
-
     db.prepare(`
       UPDATE patients
       SET
@@ -3068,7 +2910,6 @@ export function createAdminRouter(db) {
         cpf = ?,
         birth_date = ?,
         sex = ?,
-        cns = ?,
         mother_name = ?,
         social_name = ?,
         race_color = ?,
@@ -3094,7 +2935,6 @@ export function createAdminRouter(db) {
       body.cpf !== undefined ? String(body.cpf).replace(/\D/g, "").slice(0, 14) : current.cpf,
       body.birthDate !== undefined ? String(body.birthDate).trim().slice(0, 20) : current.birth_date,
       body.sex !== undefined ? (["F", "M", "O", "I"].includes(String(body.sex).trim().toUpperCase()) ? String(body.sex).trim().toUpperCase() : "") : (current.sex || ""),
-      nextCns,
       body.motherName !== undefined ? String(body.motherName).trim().slice(0, 140) : (current.mother_name || ""),
       body.socialName !== undefined ? String(body.socialName).trim().slice(0, 140) : (current.social_name || ""),
       nextRaceColor,
@@ -3106,15 +2946,15 @@ export function createAdminRouter(db) {
         ? Math.max(0, Number(body.estimatedValueCents))
         : current.estimated_value_cents,
       body.source !== undefined ? String(body.source).trim().slice(0, 60) : current.source,
-      body.allergies !== undefined ? String(body.allergies).trim().slice(0, 400) : current.allergies,
-      body.medications !== undefined ? String(body.medications).trim().slice(0, 400) : current.medications,
+      body.allergies !== undefined ? String(body.allergies).trim().slice(0, 1000) : current.allergies,
+      body.medications !== undefined ? String(body.medications).trim().slice(0, 1000) : current.medications,
       body.bloodType !== undefined ? String(body.bloodType).trim().slice(0, 10) : current.blood_type,
       body.chiefComplaint !== undefined
-        ? String(body.chiefComplaint).trim().slice(0, 500)
+        ? String(body.chiefComplaint).trim().slice(0, 1000)
         : current.chief_complaint,
       nextTagsJson,
       nextStageHistory,
-      body.notes !== undefined ? String(body.notes).trim().slice(0, 2000) : current.notes,
+      body.notes !== undefined ? String(body.notes).trim().slice(0, 6000) : current.notes,
       nowIso,
       current.id,
       clinic.id,
@@ -3131,7 +2971,6 @@ export function createAdminRouter(db) {
         cpf: updated.cpf,
         birthDate: updated.birth_date,
         sex: updated.sex || "",
-        cns: updated.cns || "",
         contractId: updated.contract_id || null,
         motherName: updated.mother_name || "",
         socialName: updated.social_name || "",
@@ -3163,7 +3002,7 @@ export function createAdminRouter(db) {
   /**
    * DELETE /api/admin/patients/:id (só gestão)
    * LGPD + Lei 13.787/2018: prontuário se guarda por 20 anos. Se o paciente tem atendimento,
-   * prontuário, exame, anexo ou problema registrado, a ficha é ARQUIVADA: some das listas e do
+   * prontuário, exame, anexo, anamnese, foto, mapa de injetáveis ou plano, a ficha é ARQUIVADA: some das listas e do
    * CRM, perde os dados de marketing, e o prontuário fica guardado. Se é só um contato (nunca foi
    * atendido), os dados são apagados de verdade. As duas coisas ficam no registro de auditoria.
    */
@@ -3189,13 +3028,20 @@ export function createAdminRouter(db) {
       conta("SELECT COUNT(*) AS n FROM clinical_notes WHERE patient_id = ?") +
         conta("SELECT COUNT(*) AS n FROM exames WHERE patient_id = ?") +
         conta("SELECT COUNT(*) AS n FROM anexos WHERE patient_id = ?") +
+        // Lista de problemas da versão antiga: não existe mais na tela, mas é prontuário guardado.
         conta("SELECT COUNT(*) AS n FROM patient_problems WHERE patient_id = ?") +
+        
+        conta("SELECT COUNT(*) AS n FROM patient_anamneses WHERE patient_id = ?") +
+        conta("SELECT COUNT(*) AS n FROM patient_photos WHERE patient_id = ?") +
+        conta("SELECT COUNT(*) AS n FROM injectable_maps WHERE patient_id = ?") +
+        conta("SELECT COUNT(*) AS n FROM patient_plans WHERE patient_id = ?") +
+        conta("SELECT COUNT(*) AS n FROM signature_requests WHERE patient_id = ? AND status = 'assinado'") +
         conta("SELECT COUNT(*) AS n FROM appointments WHERE patient_id = ? AND (status IN ('completed', 'in_progress', 'waiting') OR checked_in_at IS NOT NULL)") >
       0;
     const now = new Date().toISOString();
     if (temProntuario) {
       db.prepare(`
-        UPDATE patients SET archived_at = COALESCE(archived_at, ?), utm_source = '', utm_campaign = '', tags_json = '[]',
+        UPDATE patients SET archived_at = COALESCE(archived_at, ?), utm_source = '', utm_campaign = '', referral_id = NULL, referral_name = '', referral_by = '', tags_json = '[]',
           estimated_value_cents = 0, stage_history_json = '[]', updated_at = ?
         WHERE id = ? AND clinic_id = ?
       `).run(now, now, current.id, clinic.id);
@@ -3203,6 +3049,7 @@ export function createAdminRouter(db) {
       return res.json({ ok: true, id: current.id, archived: true, message: "Paciente arquivado. O prontuário fica guardado por 20 anos, como manda a lei." });
     }
     db.prepare("UPDATE wa_contacts SET patient_id = NULL WHERE patient_id = ? AND clinic_id = ?").run(current.id, clinic.id);
+    aoApagarPaciente?.(clinic.id, current.id);
     db.prepare("DELETE FROM patients WHERE id = ? AND clinic_id = ?").run(current.id, clinic.id);
     audit(db, req, "patient.delete", { userId: req.user.id, clinicId: clinic.id, status: 200, meta: { patientId: current.id } });
     return res.json({ ok: true, id: current.id, archived: false, message: "Dados do paciente apagados." });
@@ -3584,17 +3431,28 @@ export function createAdminRouter(db) {
     const dados = {
       geradoEm: new Date().toISOString(),
       clinica: { nome: clinic.name, slug: clinic.slug },
-      aviso: "Cópia dos dados pessoais que a clínica guarda sobre você (LGPD, art. 18). Arquivos anexados (exames, imagens) são listados; peça a cópia deles à clínica.",
+      aviso: "Cópia dos dados pessoais que a clínica guarda sobre você (LGPD, art. 18). Arquivos anexados (exames, fotos, imagens) são listados; peça a cópia deles à clínica.",
       paciente: limpa(patient),
       consultas: todos("SELECT * FROM appointments WHERE patient_id = ? AND clinic_id = ? ORDER BY starts_at", patient.id, clinic.id),
+      vendas: todos("SELECT * FROM sales WHERE patient_id = ? AND clinic_id = ? ORDER BY created_at", patient.id, clinic.id),
+      itensDasVendas: todos("SELECT i.* FROM sale_items i JOIN sales s ON s.id = i.sale_id WHERE s.patient_id = ? AND s.clinic_id = ? ORDER BY s.created_at, i.rowid", patient.id, clinic.id),
       prontuario: todos("SELECT * FROM clinical_notes WHERE patient_id = ? ORDER BY created_at", patient.id),
       problemas: todos("SELECT * FROM patient_problems WHERE patient_id = ?", patient.id),
       alergias_estruturadas: todos("SELECT * FROM patient_allergies WHERE patient_id = ?", patient.id),
       medicamentos_estruturados: todos("SELECT * FROM patient_medications WHERE patient_id = ?", patient.id),
       exames: todos("SELECT * FROM exames WHERE patient_id = ?", patient.id).map(({ file_path, ...resto }) => resto),
       anexos: todos("SELECT * FROM anexos WHERE patient_id = ?", patient.id).map(({ file_path, ...resto }) => resto),
+      anamneses: todos("SELECT * FROM patient_anamneses WHERE patient_id = ? AND clinic_id = ? ORDER BY created_at", patient.id, clinic.id),
+      fotos: todos("SELECT * FROM patient_photos WHERE patient_id = ? AND clinic_id = ? ORDER BY taken_on", patient.id, clinic.id).map(({ sha256, ...resto }) => resto),
+      injetaveis: todos("SELECT * FROM injectable_maps WHERE patient_id = ? AND clinic_id = ? ORDER BY created_at", patient.id, clinic.id),
+      planos: todos("SELECT * FROM patient_plans WHERE patient_id = ? AND clinic_id = ? ORDER BY created_at", patient.id, clinic.id),
+      sessoes_de_planos: todos("SELECT u.* FROM plan_sessions u JOIN patient_plans v ON v.id = u.patient_plan_id WHERE v.patient_id = ? AND v.clinic_id = ?", patient.id, clinic.id),
+      vouchers_usados: todos("SELECT u.created_at, u.amount_cents, u.undone_at, v.title FROM voucher_uses u JOIN vouchers v ON v.id = u.voucher_id WHERE u.patient_id = ? AND u.clinic_id = ?", patient.id, clinic.id),
+      mensagens_automaticas: todos("SELECT kind, status, created_at, sent_at FROM automation_sends WHERE patient_id = ? AND clinic_id = ? ORDER BY created_at", patient.id, clinic.id),
       consentimentos: todos("SELECT * FROM patient_consents WHERE patient_id = ? AND clinic_id = ? ORDER BY recorded_at DESC", patient.id, clinic.id),
+      documentos_para_assinar: todos("SELECT * FROM signature_requests WHERE patient_id = ? AND clinic_id = ? ORDER BY created_at", patient.id, clinic.id),
       propostas: todos("SELECT * FROM proposals WHERE patient_id = ?", patient.id),
+      compras_de_produtos: todos("SELECT s.created_at, i.name, i.qty, i.net_cents, s.undone_at FROM sale_items i JOIN sales s ON s.id = i.sale_id WHERE s.patient_id = ? AND s.clinic_id = ? ORDER BY s.created_at", patient.id, clinic.id),
       pagamentos: todos("SELECT * FROM transactions WHERE patient_id = ? AND clinic_id = ?", patient.id, clinic.id),
       whatsapp: contatos.map((c) => ({
         contato: c,
@@ -3680,7 +3538,7 @@ export function createAdminRouter(db) {
 
   /**
    * POST /api/admin/patients/:id/notes
-   * Evolucao clinica SOAP, anamnese, receita A4 ou atestado com CID-10 e SIGTAP.
+   * Evolucao clinica SOAP, anamnese, receita A4 ou atestado.
    */
   router.post("/patients/:id/notes", (req, res) => {
     const clinic = req.clinic;
@@ -3710,19 +3568,10 @@ export function createAdminRouter(db) {
     const assessment = String(body.assessment || "").trim().slice(0, 4000);
     const plan = String(body.plan || "").trim().slice(0, 4000);
     const content = String(body.content || "").trim().slice(0, 8000);
-    const cidCode = String(body.cidCode || "").trim().toUpperCase().slice(0, 16);
-    const cidLabel = String(body.cidLabel || "").trim().slice(0, 200);
-    const ciap2Code = String(body.ciap2Code || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
-    const ciap2Label = String(body.ciap2Label || "").trim().slice(0, 200);
-    const sigtapCode = String(body.sigtapCode || "").replace(/\D/g, "").slice(0, 16);
-    const sigtapLabel = String(body.sigtapLabel || "").trim().slice(0, 240);
     const prescription = sanitizePrescriptionItems(body.prescription);
     const bodyMarks = sanitizeBodyMarks(body.bodyMarks);
-    const specialtyKey = sanitizeSpecialtyKey(body.specialtyKey);
-    const specialtyData = sanitizeSpecialtyData(body.specialtyData);
-    const hasSpecialtyData = Object.keys(specialtyData).length > 0;
 
-    if (!title && !subjective && !objective && !assessment && !plan && !content && prescription.length === 0 && bodyMarks.length === 0 && !hasSpecialtyData) {
+    if (!title && !subjective && !objective && !assessment && !plan && !content && prescription.length === 0 && bodyMarks.length === 0) {
       return res.status(400).json({
         error: "Preencha ao menos um campo clinico (SOAP, conteudo ou prescricao).",
         code: "EMPTY_NOTE",
@@ -3732,8 +3581,6 @@ export function createAdminRouter(db) {
     const professionalId = actorProfessional?.id || null;
     const signedByRegistry = "";
     const authorName = String(actorProfessional?.name || req.user?.name || "").trim().slice(0, 120);
-    const cboFailure = validateNoteSigtapCbo(sigtapCode, actorProfessional);
-    if (cboFailure) return res.status(cboFailure.status).json(cboFailure.body);
     const noteStatus = body.status === "draft" ? "draft" : "finalized";
     const encounter = clinicalEncounter(body);
 
@@ -3764,10 +3611,10 @@ export function createAdminRouter(db) {
       INSERT INTO clinical_notes (
         id, clinic_id, patient_id, appointment_id, professional_id,
         author_name, note_type, title, subjective, objective,
-        assessment, plan, content, cid_code, cid_label, ciap2_code, ciap2_label,
-        sigtap_code, sigtap_label, prescription_json, body_marks_json, specialty_key, specialty_data_json, status, signed_at, signed_by_registry, finalized_at, finalized_by_user_id, created_at,
+        assessment, plan, content,
+        prescription_json, body_marks_json, status, signed_at, signed_by_registry, finalized_at, finalized_by_user_id, created_at,
         encounter_at, encounter_modality, telemedicine_acknowledged_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       noteId,
       clinic.id,
@@ -3782,16 +3629,8 @@ export function createAdminRouter(db) {
       assessment,
       plan,
       content,
-      cidCode,
-      cidLabel,
-      ciap2Code,
-      ciap2Label,
-      sigtapCode,
-      sigtapLabel,
       JSON.stringify(prescription),
       JSON.stringify(bodyMarks),
-      specialtyKey,
-      JSON.stringify(specialtyData),
       noteStatus,
       null,
       "",
@@ -3813,12 +3652,6 @@ export function createAdminRouter(db) {
       });
     }
     db.prepare("UPDATE patients SET updated_at = ? WHERE id = ?").run(nowIso, patient.id);
-    try {
-      touchProblemFromNote(db, { clinicId: clinic.id, patientId: patient.id, cidCode, cidLabel, by: authorName, at: nowIso });
-    } catch {
-      /* lista de problemas e um extra: nao derruba a evolucao */
-    }
-
     const resolvedPatientAddress =
       String(body.patientAddress || "").trim() ||
       formatAddressOneLine(safeJsonParse(patient.address_json, {}));
@@ -4083,7 +3916,6 @@ export function createAdminRouter(db) {
       assessment: note.assessment,
       plan: note.plan,
       cidCode: note.cid_code,
-      sigtapCode: note.sigtap_code,
       prescription: note.prescription_json,
       issuedAt,
       signerName,
@@ -4263,12 +4095,6 @@ export function createAdminRouter(db) {
     }
 
     const encounter = clinicalEncounter(body, current);
-    const nextSigtapCode = body.sigtapCode !== undefined ? String(body.sigtapCode).replace(/\D/g, "").slice(0, 16) : current.sigtap_code;
-    const noteProfessional = current.professional_id
-      ? db.prepare("SELECT id, cbo_code FROM professionals WHERE id = ? AND clinic_id = ? LIMIT 1").get(current.professional_id, clinic.id)
-      : null;
-    const cboFailure = validateNoteSigtapCbo(nextSigtapCode, noteProfessional);
-    if (cboFailure) return res.status(cboFailure.status).json(cboFailure.body);
     const nextPrescriptionJson =
       body.prescription !== undefined
         ? JSON.stringify(sanitizePrescriptionItems(body.prescription))
@@ -4284,16 +4110,8 @@ export function createAdminRouter(db) {
         assessment = ?,
         plan = ?,
         content = ?,
-        cid_code = ?,
-        cid_label = ?,
-        ciap2_code = ?,
-        ciap2_label = ?,
-        sigtap_code = ?,
-        sigtap_label = ?,
         prescription_json = ?,
         body_marks_json = ?,
-        specialty_key = ?,
-        specialty_data_json = ?,
         status = ?,
         signed_at = NULL,
         finalized_at = ?,
@@ -4310,16 +4128,8 @@ export function createAdminRouter(db) {
       body.assessment !== undefined ? String(body.assessment).trim().slice(0, 4000) : current.assessment,
       body.plan !== undefined ? String(body.plan).trim().slice(0, 4000) : current.plan,
       body.content !== undefined ? String(body.content).trim().slice(0, 8000) : current.content,
-      body.cidCode !== undefined ? String(body.cidCode).trim().toUpperCase().slice(0, 16) : current.cid_code,
-      body.cidLabel !== undefined ? String(body.cidLabel).trim().slice(0, 200) : current.cid_label,
-      body.ciap2Code !== undefined ? String(body.ciap2Code).trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6) : (current.ciap2_code || ""),
-      body.ciap2Label !== undefined ? String(body.ciap2Label).trim().slice(0, 200) : (current.ciap2_label || ""),
-      nextSigtapCode,
-      body.sigtapLabel !== undefined ? String(body.sigtapLabel).trim().slice(0, 240) : current.sigtap_label,
       nextPrescriptionJson,
       body.bodyMarks !== undefined ? JSON.stringify(sanitizeBodyMarks(body.bodyMarks)) : current.body_marks_json,
-      body.specialtyKey !== undefined ? sanitizeSpecialtyKey(body.specialtyKey) : (current.specialty_key || "geral"),
-      body.specialtyData !== undefined ? JSON.stringify(sanitizeSpecialtyData(body.specialtyData)) : (current.specialty_data_json || "{}"),
       body.status === "draft" ? "draft" : "finalized",
       body.status === "draft" ? null : current.finalized_at || new Date().toISOString(),
       body.status === "draft" ? null : current.finalized_by_user_id || req.user?.id || null,
@@ -4389,21 +4199,6 @@ export function createAdminRouter(db) {
         code: "INVALID_AMENDMENT",
       });
     }
-    // Retificação do faturamento SUS (opcional): o original não muda; o BPA usa o adendo mais novo.
-    const retSigtap = String(body.sigtapCode || "").replace(/\D/g, "");
-    const retCid = String(body.cidCode || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
-    if (retSigtap && retSigtap.length !== 10) {
-      return res.status(400).json({ error: "Procedimento SIGTAP da retificação precisa ter 10 números.", code: "INVALID_SIGTAP" });
-    }
-    if (retCid && !/^[A-Z]\d{2}[0-9A-Z]?$/.test(retCid)) {
-      return res.status(400).json({ error: "CID da retificação inválido (ex.: I10, M545).", code: "INVALID_CID" });
-    }
-    if (retCid && !req.professionalId) {
-      // CID é diagnóstico: só quem atende retifica. O faturamento corrige o procedimento.
-      return res.status(403).json({ error: "Só o profissional pode retificar o CID (é diagnóstico). O faturamento pode corrigir o procedimento.", code: "CID_SO_PROFISSIONAL" });
-    }
-    const retSigtapLabel = retSigtap ? String(body.sigtapLabel || "").trim().slice(0, 250) : "";
-    const retCidLabel = retCid ? String(body.cidLabel || "").trim().slice(0, 250) : "";
     const noteId = makeId("note");
     const nowIso = new Date().toISOString();
     const professionalId = req.professionalId || null;
@@ -4416,12 +4211,11 @@ export function createAdminRouter(db) {
       INSERT INTO clinical_notes (
         id, clinic_id, patient_id, appointment_id, professional_id,
         author_name, note_type, title, subjective, objective,
-        assessment, plan, content, cid_code, cid_label,
-        sigtap_code, sigtap_label, prescription_json, body_marks_json,
-        specialty_key, specialty_data_json, status, signed_at, signed_by_registry,
+        assessment, plan, content,
+        prescription_json, body_marks_json, status, signed_at, signed_by_registry,
         finalized_at, finalized_by_user_id, parent_note_id, amendment_reason, created_at,
         encounter_at, encounter_modality, telemedicine_acknowledged_at
-      ) VALUES (?, ?, ?, ?, ?, ?, 'amendment', ?, '', '', '', '', ?, ?, ?, ?, ?, '[]', '[]', ?, '{}', 'finalized', NULL, '', ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, 'amendment', ?, '', '', '', '', ?, '[]', '[]', 'finalized', NULL, '', ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       noteId,
       clinic.id,
@@ -4431,11 +4225,6 @@ export function createAdminRouter(db) {
       authorName,
       `Adendo / Retificação`,
       content,
-      retCid,
-      retCidLabel,
-      retSigtap,
-      retSigtapLabel,
-      parent.specialty_key || "geral",
       nowIso,
       req.user?.id || null,
       parent.id,
@@ -4452,8 +4241,6 @@ export function createAdminRouter(db) {
       meta: {
         parentNoteId: parent.id,
         amendmentId: noteId,
-        ...(retSigtap ? { sigtapDe: parent.sigtap_code || "", sigtapPara: retSigtap } : {}),
-        ...(retCid ? { cidDe: parent.cid_code || "", cidPara: retCid } : {}),
       },
     });
     const created = db
@@ -4825,6 +4612,9 @@ export function createAdminRouter(db) {
         return res.status(400).json({ error: "Status de proposta invalido.", code: "INVALID_STATUS" });
       }
       nextStatus = body.status;
+    }
+    if (current.sale_id && nextStatus !== "accepted") {
+      return res.status(409).json({ error: "Este orçamento já virou venda. Desfaça a venda no Caixa antes de mudar a situação.", code: "ALREADY_SOLD" });
     }
 
     const nowIso = new Date().toISOString();

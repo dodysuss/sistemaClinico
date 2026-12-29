@@ -1,7 +1,7 @@
 import { readVerComo } from "./ver-como";
 import type { AdminSection } from "./router";
 
-/** Acessos por equipe (lotacoes no espirito do PEC). O espaco escolhido so muda o menu. */
+/** Acessos por equipe. O espaco escolhido so muda o menu. */
 export type Access = "recepcao" | "enfermagem" | "profissional" | "gestao";
 
 export interface SpaceDef {
@@ -17,25 +17,25 @@ export const SPACES: Record<Access, SpaceDef> = {
   recepcao: {
     id: "recepcao",
     label: "Recepção",
-    hint: "Fila, agenda, conversas, contratos e Pix",
+    hint: "Agenda, chegada, planos, vouchers e Pix",
     color: "menta",
-    sections: ["atendimentos", "agenda", "conversas", "pacientes", "contratos", "crm", "perfil"],
+    sections: ["atendimentos", "agenda", "caixa", "conversas", "pacientes", "planos", "vouchers", "estoque", "contratos", "crm", "perfil"],
     home: "atendimentos",
   },
   enfermagem: {
     id: "enfermagem",
     label: "Enfermagem",
-    hint: "Escuta inicial e fila",
+    hint: "Anamnese, fotos e apoio ao atendimento",
     color: "sol",
-    sections: ["atendimentos", "pacientes", "agenda", "consulta", "perfil"],
+    sections: ["atendimentos", "pacientes", "agenda", "estoque", "perfil"],
     home: "atendimentos",
   },
   profissional: {
     id: "profissional",
     label: "Consultório",
-    hint: "Minha fila, prontuário e exames",
+    hint: "Meus atendimentos, prontuário e injetáveis",
     color: "azul",
-    sections: ["atendimentos", "agenda", "pacientes", "consulta", "perfil"],
+    sections: ["atendimentos", "agenda", "pacientes", "estoque", "perfil"],
     home: "atendimentos",
   },
   gestao: {
@@ -50,11 +50,15 @@ export const SPACES: Record<Access, SpaceDef> = {
       "crm",
       "pacientes",
       "conversas",
+      "automacoes",
       "radar",
-      "sus",
-      "bpa",
+      "caixa",
       "financeiro",
       "servicos",
+      "planos",
+      "vouchers",
+      "estoque",
+      "modelos",
       "contratos",
       "relatorios",
       "site",

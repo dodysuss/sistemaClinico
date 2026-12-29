@@ -1,0 +1,17 @@
+{
+  "id": "/admin",
+  "name": "Sistema de Atendimento em Estética",
+  "short_name": "Estética",
+  "description": "Agenda, pacientes e caixa da clínica.",
+  "lang": "pt-BR",
+  "start_url": "/admin/agenda",
+  "scope": "/admin",
+  "display": "standalone",
+  "background_color": "#edf0f5",
+  "theme_color": "#edf0f5",
+  "icons": [
+    { "src": "/icone-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icone-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icone-512-recorte.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

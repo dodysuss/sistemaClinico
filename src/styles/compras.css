@@ -1,0 +1,60 @@
+/* Estoque: abas, compras e fornecedores */
+.fin-abas.et-abas { grid-template-columns: repeat(3, minmax(0, 170px)); }
+.et-usar { min-height: 32px; padding: 0 4px; border: 0; background: none; color: var(--acao); font: inherit; font-weight: 650; text-decoration: underline; cursor: pointer; }
+.cp-nova { display: grid; gap: 16px; min-width: 0; }
+.cp-topo { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
+.panel.cp-bloco { display: grid; gap: 14px; padding: 18px 20px; min-width: 0; }
+.cp-bloco h2 { margin: 0; font-size: 17px; }
+.cp-alerta { margin: 0; padding: 12px 16px; border-radius: 14px; background: var(--alerta-suave); color: var(--tinta-1); font-size: 14px; font-weight: 600; }
+.cp-com-botao { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.cp-com-botao > :only-child { grid-column: 1 / -1; }
+.cp-itens, .cp-parcelas, .cp-precos, .cp-lista { list-style: none; margin: 0; padding: 0; }
+.cp-itens > li { display: grid; gap: 8px; padding: 14px 0; border-top: 1px solid var(--linha); }
+.cp-itens > li:first-child { border-top: 0; padding-top: 0; }
+.cp-danota { margin: 0; font-size: 13px; color: var(--tinta-2); overflow-wrap: anywhere; }
+.cp-item { display: grid; grid-template-columns: minmax(220px, 2.2fr) repeat(auto-fit, minmax(118px, 1fr)) 44px; gap: 10px; align-items: start; }
+.cp-item .es-campo { min-width: 0; }
+.cp-item .input, .cp-item .select { width: 100%; min-width: 0; }
+.cp-item .field-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cp-tirar { width: 44px; height: 44px; margin-top: 24px; }
+.btn.cp-mais { justify-self: start; }
+.cp-total { margin: 0; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: baseline; gap: 6px 22px; font-size: 14px; color: var(--tinta-2); }
+.cp-total strong { font-size: 20px; color: var(--tinta-1); }
+.cx-tipos.cp-modos { grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 460px; }
+.cp-parcelas { display: grid; gap: 8px; max-width: 460px; }
+.cp-parcelas li { display: grid; grid-template-columns: 34px minmax(0, 1fr) minmax(0, 130px); align-items: center; gap: 8px; font-size: 14px; color: var(--tinta-2); }
+.cp-parcelas .input { width: 100%; min-width: 0; }
+.cp-fim { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px 16px; font-size: 14px; color: var(--tinta-2); }
+.cp-barra { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 12px; }
+.la-filtros:is(.cp-barra *) { flex: 1 1 420px; max-width: 640px; }
+.cp-lista li { border-top: 1px solid var(--linha); }
+.cp-lista button { width: 100%; min-height: 62px; display: grid; grid-template-columns: 96px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 8px 6px; border: 0; background: none; color: var(--tinta-1); font: inherit; text-align: left; cursor: pointer; }
+.cp-lista button:hover { background: var(--hover); }
+.cp-lista button.is-off { color: var(--tinta-2); }
+.cp-lista button.is-off .cp-custo > b { text-decoration: line-through; }
+.cp-lista time, .cp-lista small { font-size: 12.5px; color: var(--tinta-2); }
+.cp-lista button > span:nth-child(2) { display: grid; min-width: 0; }
+.cp-lista strong { font-size: 14.5px; overflow-wrap: anywhere; }
+.cp-custo { display: grid; justify-items: end; gap: 3px; white-space: nowrap; }
+.cp-custo small { font-size: 12.5px; color: var(--tinta-2); }
+.cp-linha { display: block; overflow-wrap: anywhere; }
+.cp-precos li { display: grid; grid-template-columns: minmax(0, 1fr) 120px; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--linha); }
+.cp-precos label span { display: grid; min-width: 0; }
+.cp-precos small { font-size: 12.5px; color: var(--tinta-2); }
+.cp-precos .input { width: 100%; min-width: 0; }
+@media (max-width: 720px) {
+  .fin-abas.et-abas { width: 100%; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .panel.cp-bloco { padding: 16px 14px; }
+  .cp-topo .btn, .cp-barra .btn, .cp-fim .btn { min-height: 46px; flex: 1 1 auto; }
+  .cp-barra .asp-linha { width: 100%; }
+  .cp-item { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cp-item > .es-campo:first-child { grid-column: 1 / -1; }
+  .cp-tirar { grid-column: 2; justify-self: end; margin-top: 0; }
+  .cp-item .field-label { white-space: normal; }
+  .cp-lista button { grid-template-columns: minmax(0, 1fr) auto; }
+  .cp-lista time { grid-column: 1 / -1; margin-bottom: -10px; }
+  .cp-modos { width: 100%; }
+  .cp-fim .btn { width: 100%; }
+}
+.es-linhas > li:has(> .cp-custo) { flex-wrap: nowrap; }
+.es-linhas > li:has(> .cp-custo) > :first-child { min-width: 0; overflow-wrap: anywhere; }

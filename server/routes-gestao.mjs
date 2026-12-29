@@ -1,16 +1,16 @@
+import { nomeadorDeCategorias } from "./lancamentos.mjs";
+import { comissoes, configDoRepasse, custoDeEstoque } from "./repasses.mjs";
 import express from "express";
 import { createActiveClinicMiddleware, createRequireAuth } from "./auth.mjs";
 import { makeId, safeJsonParse } from "./db.mjs";
 import { audit } from "./security.mjs";
-import { createProblemasRouter } from "./problemas.mjs";
 import { generatePixQr, makePixTxid } from "./pix.mjs";
 import { hasAccess } from "./auth.mjs";
-import { ensurePrefeiturasSchema } from "./prefeituras.mjs";
 
 /*
  * Gestão do dono: relatório do mês e contratos.
  * - Contrato de paciente: pacote ou plano. Ao ativar, as parcelas entram no Financeiro.
- * - Contrato com convênio, prefeitura ou empresa: tabela de preço por serviço, teto e
+ * - Contrato com convênio ou empresa: tabela de preço por serviço, teto e
  *   produção do mês (atendimentos marcados "pago por" este contrato).
  */
 
@@ -50,6 +50,7 @@ export function ensureGestaoSchema(db) {
   `);
   addColumn(db, "transactions", "contract_id", "TEXT DEFAULT NULL");
   addColumn(db, "appointments", "contract_id", "TEXT DEFAULT NULL");
+  addColumn(db, "patients", "contract_id", "TEXT DEFAULT NULL");
 }
 
 function addColumn(db, table, col, def) {
@@ -59,7 +60,9 @@ function addColumn(db, table, col, def) {
 }
 
 const KINDS = new Set(["paciente", "convenio"]);
-const CLIENT_TYPES = new Set(["convenio", "prefeitura", "empresa"]);
+const CLIENT_TYPES = new Set(["convenio", "empresa"]);
+/** Contratos antigos podem ter um tipo que saiu da lista: aparecem como empresa. */
+const tipoCliente = (t) => (!t || CLIENT_TYPES.has(t) ? t : "empresa");
 const STATUSES = new Set(["rascunho", "ativo", "encerrado", "cancelado"]);
 const METHODS = new Set(["pix", "cartao_credito", "cartao_debito", "boleto", "dinheiro", "transferencia"]);
 
@@ -103,7 +106,7 @@ export function buildMonthReport(db, clinicId, month) {
   const appts = db
     .prepare(`
       SELECT a.id, a.status, a.kind, a.starts_at, a.price_cents, a.professional_id, a.service_id, a.patient_id, a.contract_id,
-             s.name AS service_name, ct.client_name AS contract_title, ct.items_json AS contract_items
+             s.name AS service_name, s.cost_cents AS service_cost, s.commission_pct AS service_pct, ct.client_name AS contract_title, ct.items_json AS contract_items
       FROM appointments a
       LEFT JOIN services s ON s.id = a.service_id
       LEFT JOIN contracts ct ON ct.id = a.contract_id
@@ -113,10 +116,10 @@ export function buildMonthReport(db, clinicId, month) {
 
   const tx = db
     .prepare(`
-      SELECT type, status, category, amount_cents, professional_id, due_date, paid_at
-      FROM transactions
-      WHERE clinic_id = ? AND status != 'cancelled'
-        AND (substr(COALESCE(paid_at, due_date), 1, 7) = ? OR (status = 'pending' AND substr(due_date, 1, 7) <= ?))
+      SELECT t.type, t.status, t.category, t.amount_cents, t.professional_id, t.due_date, t.paid_at, t.id, t.fee_cents
+      FROM transactions t
+      WHERE t.clinic_id = ? AND t.status != 'cancelled'
+        AND (substr(COALESCE(t.paid_at, t.due_date), 1, 7) = ? OR (t.status = 'pending' AND substr(t.due_date, 1, 7) <= ?))
     `)
     .all(clinicId, month, month);
 
@@ -135,12 +138,18 @@ export function buildMonthReport(db, clinicId, month) {
     expensesCents: 0,
     expensesPendingCents: 0,
     payoutCents: 0,
+    feesCents: 0,
     newPatients: 0,
     patientsSeen: 0,
   };
 
   const byProf = new Map(profs.map((p) => [p.id, { professionalId: p.id, name: p.name, role: p.role, active: Boolean(p.active), commissionPct: Number(p.commission_pct || 0), scheduled: 0, completed: 0, noShow: 0, cancelled: 0, producedCents: 0, receivedCents: 0, payoutCents: 0 }]));
   const byService = new Map();
+  const byExpense = new Map();
+  const nomeDaCategoria = nomeadorDeCategorias(db, clinicId);
+  const comissao = new Map(comissoes(db, clinicId).map((c) => [c.id, c]));
+  const gasto = custoDeEstoque(db, clinicId);
+  const cfg = configDoRepasse(db, clinicId);
   const byPayer = new Map();
   const days = new Map();
   const seen = new Set();
@@ -169,9 +178,14 @@ export function buildMonthReport(db, clinicId, month) {
         p.producedCents += value;
       }
       const sk = a.service_id || "_";
-      const sv = byService.get(sk) || { serviceId: a.service_id, name: a.service_name || "Sem serviço", completed: 0, producedCents: 0 };
+      const sv = byService.get(sk) || { serviceId: a.service_id, name: a.service_name || "Sem serviço", completed: 0, producedCents: 0, costCents: 0, commissionCents: 0 };
+      // Custo real do estoque quando houve baixa; senão, o custo cadastrado no serviço.
+      const custo = gasto.get(a.id) || a.service_cost || 0;
+      const desconto = cfg.custo === "estoque" ? gasto.get(a.id) || 0 : cfg.custo === "cadastro" ? a.service_cost || 0 : 0;
       sv.completed += 1;
       sv.producedCents += value;
+      sv.costCents += custo;
+      sv.commissionCents += Math.round((Math.max(0, value - desconto) * (a.service_pct ?? p?.commissionPct ?? 0)) / 100);
       byService.set(sk, sv);
       const pk = a.contract_id || "_particular";
       const py = byPayer.get(pk) || { contractId: a.contract_id || null, name: a.contract_id ? a.contract_title : "Particular", completed: 0, producedCents: 0 };
@@ -199,21 +213,31 @@ export function buildMonthReport(db, clinicId, month) {
     if (t.type === "income") {
       if (t.status === "paid" && when === month) {
         s.receivedCents += amt;
+        s.feesCents += t.fee_cents;
         const p = t.professional_id && byProf.get(t.professional_id);
-        if (p) p.receivedCents += amt;
+        if (p) {
+          p.receivedCents += amt;
+          const c = comissao.get(t.id);
+          p.payoutCents += c?.repasse || 0;
+          if (c?.varia) p.commissionVaries = true;
+        }
       } else if (t.status === "pending") {
         const due = String(t.due_date || "").slice(0, 10);
         if (due.slice(0, 7) === month) s.receivablePendingCents += amt;
         if (due < now && due < endOfMonth) s.overdueCents += amt;
       }
     } else if (t.type === "expense") {
-      if (t.status === "paid" && when === month) s.expensesCents += amt;
+      // Repasse pago não entra aqui: a comissão do mês já é descontada em payoutCents.
+      if (t.category === "repasse") continue;
+      if (t.status === "paid" && when === month) {
+        s.expensesCents += amt;
+        byExpense.set(t.category, (byExpense.get(t.category) || 0) + amt);
+      }
       else if (t.status === "pending" && String(t.due_date || "").slice(0, 7) === month) s.expensesPendingCents += amt;
     }
   }
 
   for (const p of byProf.values()) {
-    p.payoutCents = Math.round((p.receivedCents * p.commissionPct) / 100);
     s.payoutCents += p.payoutCents;
   }
 
@@ -231,13 +255,14 @@ export function buildMonthReport(db, clinicId, month) {
       ...s,
       noShowRate: decided ? Math.round((s.noShow / decided) * 1000) / 10 : 0,
       avgTicketCents: s.completed ? Math.round(s.producedCents / s.completed) : 0,
-      resultCents: s.receivedCents - s.expensesCents - s.payoutCents,
+      resultCents: s.receivedCents - s.feesCents - s.expensesCents - s.payoutCents,
     },
     byProfessional: [...byProf.values()]
       .filter((p) => p.active || p.scheduled || p.receivedCents)
       .map((p) => ({ ...p, noShowRate: p.completed + p.noShow ? Math.round((p.noShow / (p.completed + p.noShow)) * 1000) / 10 : 0 }))
       .sort((a, b) => b.completed - a.completed || a.name.localeCompare(b.name)),
     byService: [...byService.values()].sort((a, b) => b.producedCents - a.producedCents),
+    byExpense: [...byExpense].map(([category, cents]) => ({ category, name: nomeDaCategoria(category).name, cents })).sort((a, b) => b.cents - a.cents),
     byPayer: [...byPayer.values()].sort((a, b) => b.producedCents - a.producedCents),
     daily: [...days.values()].sort((a, b) => a.date.localeCompare(b.date)),
   };
@@ -254,7 +279,7 @@ function nextNumber(db, clinicId) {
 
 function cleanItems(db, clinicId, raw, kind) {
   const list = Array.isArray(raw) ? raw : [];
-  const services = new Map(db.prepare("SELECT id, name, price_cents, sigtap_code FROM services WHERE clinic_id = ?").all(clinicId).map((s) => [s.id, s]));
+  const services = new Map(db.prepare("SELECT id, name, price_cents FROM services WHERE clinic_id = ?").all(clinicId).map((s) => [s.id, s]));
   const out = [];
   for (const it of list.slice(0, 60)) {
     const sid = clip(it?.serviceId, 80);
@@ -265,7 +290,6 @@ function cleanItems(db, clinicId, raw, kind) {
     out.push({
       serviceId: svc ? svc.id : null,
       name,
-      sigtapCode: svc?.sigtap_code || "",
       qty: kind === "paciente" ? Math.min(999, Math.max(1, Math.round(Number(it?.qty) || 1))) : 1,
       unitCents: cents(it?.unitCents ?? svc?.price_cents ?? 0),
     });
@@ -322,7 +346,12 @@ function production(db, c, month) {
   const totalCents = done.reduce((n, r) => n + r.valueCents, 0);
   const billed = c.monthly_cap_cents > 0 ? Math.min(totalCents, c.monthly_cap_cents) : totalCents;
   const charge = db
-    .prepare("SELECT id, amount_cents, status FROM transactions WHERE contract_id = ? AND category = 'convenio' AND substr(due_date, 1, 7) = ? AND status != 'cancelled' LIMIT 1")
+    .prepare(`
+      WITH RECURSIVE c(id) AS (
+        SELECT id FROM (SELECT id FROM transactions WHERE contract_id = ? AND category = 'convenio' AND substr(due_date, 1, 7) = ? AND status != 'cancelled' AND split_from IS NULL LIMIT 1)
+        UNION SELECT t.id FROM transactions t JOIN c ON t.split_from = c.id WHERE t.status != 'cancelled'
+      )
+      SELECT MIN(CASE WHEN status = 'pending' THEN id END) AS aberta, MIN(id) AS id, SUM(amount_cents - extra_cents + abate_cents) AS amount_cents FROM transactions WHERE id IN (SELECT id FROM c) HAVING COUNT(*) > 0`)
     .get(c.id, addMonths(`${month}-01`, 1).slice(0, 7));
   return {
     month,
@@ -332,7 +361,8 @@ function production(db, c, month) {
     totalCents,
     billableCents: billed,
     overCapCents: totalCents - billed,
-    charge: charge ? { id: charge.id, amountCents: charge.amount_cents, status: charge.status } : null,
+    // Recebida em partes: só fica paga quando a última parte entra.
+    charge: charge ? { id: charge.aberta || charge.id, amountCents: charge.amount_cents, status: charge.aberta ? "pending" : "paid" } : null,
   };
 }
 
@@ -351,7 +381,7 @@ function formatContract(db, c, { month, detail = false } = {}) {
     patientId: c.patient_id,
     patientName: patient?.name || "",
     proposalId: c.proposal_id,
-    clientType: c.client_type,
+    clientType: tipoCliente(c.client_type),
     clientName: c.client_name,
     clientDoc: c.client_doc,
     clientContact: c.client_contact,
@@ -413,10 +443,10 @@ function readBody(db, clinic, body, current) {
     }
   }
 
-  const clientType = kind === "convenio" ? clip(pick("clientType", current?.client_type || "convenio"), 20) : "";
+  const clientType = kind === "convenio" ? clip(pick("clientType", tipoCliente(current?.client_type) || "convenio"), 20) : "";
   if (kind === "convenio" && !CLIENT_TYPES.has(clientType)) throw fail(400, "Tipo de cliente inválido.", "INVALID_CLIENT_TYPE");
   const clientName = kind === "convenio" ? clip(pick("clientName", current?.client_name), 160) : "";
-  if (kind === "convenio" && clientName.length < 2) throw fail(400, "Informe o nome do convênio, prefeitura ou empresa.", "INVALID_CLIENT");
+  if (kind === "convenio" && clientName.length < 2) throw fail(400, "Informe o nome do convênio ou da empresa.", "INVALID_CLIENT");
 
   const items = body.items !== undefined ? cleanItems(db, clinic.id, body.items, kind) : safeJsonParse(current?.items_json, []);
   if (kind === "convenio" && !items.length) throw fail(400, "Coloque ao menos um serviço na tabela de preços.", "INVALID_ITEMS");
@@ -506,11 +536,9 @@ function createInstallments(db, clinic, c) {
 
 export function createGestaoRouter(db) {
   ensureGestaoSchema(db);
-  ensurePrefeiturasSchema(db);
   const router = express.Router();
   router.use(createRequireAuth(db));
   router.use(createActiveClinicMiddleware(db));
-  router.use(createProblemasRouter(db));
 
   // ---------------------------------------------------------------------
   // Meu perfil: nome da pessoa e, se ela atende, o cadastro dela na agenda
@@ -584,7 +612,7 @@ export function createGestaoRouter(db) {
   const getContract = (req) => {
     const c = db.prepare("SELECT * FROM contracts WHERE id = ? AND clinic_id = ?").get(req.params.id, req.clinic.id);
     if (!c) throw fail(404, "Contrato não encontrado.", "NOT_FOUND");
-    // Recepção fecha contrato com paciente; convênio, prefeitura e empresa são da gestão.
+    // Recepção fecha contrato com paciente; convênio e empresa são da gestão.
     if (c.kind !== "paciente" && !hasAccess(req)) throw fail(403, "Contrato de convênio fica com a gestão.", "ROLE_FORBIDDEN");
     return c;
   };
@@ -626,7 +654,7 @@ export function createGestaoRouter(db) {
       return res.json({
         payers: rows
           .filter((r) => !r.ends_on || r.ends_on >= t)
-          .map((r) => ({ id: r.id, number: r.number, name: r.client_name, title: r.title, clientType: r.client_type, serviceIds: safeJsonParse(r.items_json, []).map((i) => i.serviceId).filter(Boolean) })),
+          .map((r) => ({ id: r.id, number: r.number, name: r.client_name, title: r.title, clientType: tipoCliente(r.client_type), serviceIds: safeJsonParse(r.items_json, []).map((i) => i.serviceId).filter(Boolean) })),
       });
     }),
   );
@@ -803,9 +831,6 @@ export function createGestaoRouter(db) {
       const a = db.prepare("SELECT id, service_id, starts_at FROM appointments WHERE id = ? AND clinic_id = ?").get(req.params.id, req.clinic.id);
       if (!a) throw fail(404, "Atendimento não encontrado.", "NOT_FOUND");
       const cid = req.body?.contractId ? clip(req.body.contractId, 80) : null;
-      // Nº da autorização/guia da prefeitura (vai no BPA-I, até 13 caracteres).
-      const autorizacao = req.body?.susAutorizacao !== undefined ? String(req.body.susAutorizacao || "").toUpperCase().replace(/[^0-9A-Z]/g, "") : undefined;
-      if (autorizacao !== undefined && autorizacao.length > 13) throw fail(400, "Nº da autorização: até 13 letras ou números.", "INVALID_AUTH");
       let name = "Particular";
       if (cid) {
         const c = db.prepare("SELECT id, client_name, status, starts_on, ends_on FROM contracts WHERE id = ? AND clinic_id = ? AND kind = 'convenio'").get(cid, req.clinic.id);
@@ -815,9 +840,7 @@ export function createGestaoRouter(db) {
         name = c.client_name;
       }
       db.prepare("UPDATE appointments SET contract_id = ?, updated_at = ? WHERE id = ?").run(cid, new Date().toISOString(), a.id);
-      if (autorizacao !== undefined) db.prepare("UPDATE appointments SET sus_autorizacao = ? WHERE id = ?").run(cid ? autorizacao : "", a.id);
-      const after = db.prepare("SELECT sus_autorizacao FROM appointments WHERE id = ?").get(a.id);
-      return res.json({ appointmentId: a.id, contractId: cid, payerName: name, susAutorizacao: after?.sus_autorizacao || "" });
+      return res.json({ appointmentId: a.id, contractId: cid, payerName: name });
     }),
   );
 

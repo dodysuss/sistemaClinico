@@ -1,545 +1,8 @@
 /* ==========================================================================
-   Pulso — Estilos dos Milestones M12 (TV), M13 (CRM + Ficha 360) e M14 (Radar)
+   Pulso — Estilos dos Milestones M13 (CRM + Ficha 360) e M14 (Radar)
    100% baseado nos tokens oficiais de src/styles/tokens.css.
    Zero cores hex/rgb hardcoded. Zero transition: all. Zero backdrop-filter.
    ========================================================================== */
-
-/* ==========================================================================
-   1. MODO TV DE RECEPCAO (/tv/:slug) — LEGIVEL A 5 METROS
-   ========================================================================== */
-
-.tv-page {
-  min-height: 100vh;
-  display: grid;
-  grid-template-rows: auto 1fr auto;
-  background-color: var(--tv-fundo);
-  color: var(--tv-tinta);
-  font-family: var(--fonte-texto);
-}
-
-.tv-page.tv-light {
-  background-color: var(--fundo);
-  color: var(--tinta-1);
-}
-
-.tv-topbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-4);
-  padding: var(--sp-4) var(--sp-6);
-  border-bottom: 1px solid var(--tv-linha);
-  background-color: var(--tv-superficie);
-  flex-wrap: wrap;
-}
-
-.tv-page.tv-light .tv-topbar {
-  border-bottom-color: var(--linha);
-  background-color: var(--superficie);
-}
-
-.tv-brand {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-3);
-  min-width: 0;
-}
-
-.tv-brand-mark {
-  width: 44px;
-  height: 44px;
-  border-radius: var(--raio-controle);
-  background-color: var(--tv-destaque);
-  color: var(--tv-destaque-texto);
-  display: grid;
-  place-items: center;
-  flex: none;
-}
-
-.tv-page.tv-light .tv-brand-mark {
-  background-color: var(--acao);
-  color: var(--acao-texto);
-}
-
-.tv-clinic-name {
-  font-family: var(--fonte-titulo);
-  font-size: clamp(18px, 1.8vw, 24px);
-  font-weight: 800;
-  letter-spacing: -0.025em;
-  line-height: 1.15;
-}
-
-.tv-clinic-sub {
-  font-size: var(--fs-sm);
-  color: var(--tv-tinta-2);
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  flex-wrap: wrap;
-}
-
-.tv-page.tv-light .tv-clinic-sub {
-  color: var(--tinta-2);
-}
-
-.tv-live-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: var(--raio-pilula);
-  background-color: var(--ok);
-  display: inline-block;
-  flex: none;
-}
-
-.tv-controls-wrap {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-3);
-  flex-wrap: wrap;
-}
-
-.tv-clock-box {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  padding-right: var(--sp-3);
-  border-right: 1px solid var(--tv-linha);
-}
-
-.tv-page.tv-light .tv-clock-box {
-  border-right-color: var(--linha);
-}
-
-.tv-clock-time {
-  font-family: var(--fonte-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: clamp(22px, 2.2vw, 31px);
-  font-weight: 700;
-  line-height: 1;
-  letter-spacing: -0.02em;
-}
-
-.tv-clock-date {
-  font-size: var(--fs-xs);
-  color: var(--tv-tinta-2);
-  text-transform: capitalize;
-  margin-top: var(--sp-1);
-}
-
-.tv-page.tv-light .tv-clock-date {
-  color: var(--tinta-2);
-}
-
-.tv-ctrl-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--sp-2);
-  min-height: 44px;
-  min-width: 44px;
-  padding: 0 var(--sp-3);
-  border-radius: var(--raio-controle);
-  border: 1px solid var(--tv-linha);
-  background-color: transparent;
-  color: var(--tv-tinta);
-  font-size: var(--fs-sm);
-  font-weight: 700;
-  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
-}
-
-.tv-ctrl-btn:hover {
-  background-color: var(--tv-linha);
-}
-
-.tv-ctrl-btn.is-active {
-  background-color: var(--tv-destaque);
-  border-color: var(--tv-destaque);
-  color: var(--tv-destaque-texto);
-}
-
-.tv-page.tv-light .tv-ctrl-btn {
-  border-color: var(--linha-forte);
-  color: var(--tinta-1);
-  background-color: var(--superficie);
-}
-
-.tv-page.tv-light .tv-ctrl-btn:hover {
-  background-color: var(--hover);
-}
-
-.tv-page.tv-light .tv-ctrl-btn.is-active {
-  background-color: var(--acao);
-  border-color: var(--acao);
-  color: var(--acao-texto);
-}
-
-.tv-main-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.55fr) minmax(320px, 1fr);
-  gap: var(--sp-6);
-  padding: var(--sp-6);
-  align-items: stretch;
-}
-
-.tv-hero-stage {
-  background-color: var(--tv-superficie);
-  border: 1px solid var(--tv-linha);
-  border-radius: var(--raio-gaveta);
-  padding: clamp(24px, 3.6vw, 48px);
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: var(--sp-6);
-  transition: border-color 220ms ease, transform 220ms ease;
-}
-
-.tv-page.tv-light .tv-hero-stage {
-  background-color: var(--superficie);
-  border-color: var(--linha);
-}
-
-.tv-hero-stage.is-pulsing {
-  border-color: var(--tv-destaque);
-}
-
-.tv-page.tv-light .tv-hero-stage.is-pulsing {
-  border-color: var(--acao);
-}
-
-.tv-stage-kicker {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-3);
-  flex-wrap: wrap;
-}
-
-.tv-stage-label {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-2);
-  font-size: var(--fs-sm);
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
-  color: var(--tv-destaque);
-}
-
-.tv-page.tv-light .tv-stage-label {
-  color: var(--tinta-2);
-}
-
-.tv-stage-time {
-  font-family: var(--fonte-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: var(--fs-md);
-  color: var(--tv-tinta-2);
-}
-
-.tv-page.tv-light .tv-stage-time {
-  color: var(--tinta-2);
-}
-
-.tv-call-body {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-4);
-}
-
-.tv-ticket-row {
-  display: flex;
-  align-items: baseline;
-  gap: var(--sp-4);
-  flex-wrap: wrap;
-}
-
-.tv-ticket-tag {
-  font-size: var(--fs-sm);
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
-  color: var(--tv-tinta-2);
-}
-
-.tv-page.tv-light .tv-ticket-tag {
-  color: var(--tinta-3);
-}
-
-.tv-ticket-giant {
-  font-family: var(--fonte-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: clamp(48px, 6.2vw, 92px);
-  font-weight: 700;
-  line-height: 0.96;
-  letter-spacing: -0.04em;
-  color: var(--tv-destaque);
-}
-
-.tv-page.tv-light .tv-ticket-giant {
-  color: var(--acao);
-}
-
-.tv-name-giant {
-  font-family: var(--fonte-titulo);
-  font-size: clamp(38px, 5.2vw, 76px);
-  font-weight: 800;
-  line-height: 1.04;
-  letter-spacing: -0.035em;
-  word-break: break-word;
-}
-
-.tv-room-strip {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-4);
-  padding: clamp(16px, 2vw, 28px);
-  border-radius: var(--raio-card);
-  background-color: var(--tv-destaque);
-  color: var(--tv-destaque-texto);
-  flex-wrap: wrap;
-}
-
-.tv-page.tv-light .tv-room-strip {
-  background-color: var(--acao);
-  color: var(--acao-texto);
-}
-
-.tv-room-kicker {
-  font-size: var(--fs-xs);
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
-  opacity: 0.78;
-}
-
-.tv-room-name {
-  font-family: var(--fonte-titulo);
-  font-size: clamp(26px, 3.2vw, 48px);
-  font-weight: 800;
-  letter-spacing: -0.03em;
-  line-height: 1.05;
-}
-
-.tv-prof-meta {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: var(--sp-1);
-  text-align: right;
-}
-
-.tv-prof-name {
-  font-size: clamp(16px, 1.6vw, 22px);
-  font-weight: 800;
-}
-
-.tv-service-name {
-  font-size: var(--fs-base);
-  opacity: 0.82;
-}
-
-.tv-stage-stats {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-6);
-  padding-top: var(--sp-4);
-  border-top: 1px solid var(--tv-linha);
-  flex-wrap: wrap;
-}
-
-.tv-page.tv-light .tv-stage-stats {
-  border-top-color: var(--linha);
-}
-
-.tv-stat-item {
-  display: flex;
-  align-items: baseline;
-  gap: var(--sp-2);
-}
-
-.tv-stat-val {
-  font-family: var(--fonte-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: var(--fs-xl);
-  font-weight: 700;
-}
-
-.tv-stat-lbl {
-  font-size: var(--fs-sm);
-  color: var(--tv-tinta-2);
-}
-
-.tv-page.tv-light .tv-stat-lbl {
-  color: var(--tinta-2);
-}
-
-.tv-side-col {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-4);
-  min-width: 0;
-}
-
-.tv-side-panel {
-  background-color: var(--tv-superficie);
-  border: 1px solid var(--tv-linha);
-  border-radius: var(--raio-card);
-  padding: var(--sp-5);
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-3);
-}
-
-.tv-page.tv-light .tv-side-panel {
-  background-color: var(--superficie);
-  border-color: var(--linha);
-}
-
-.tv-side-title {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-2);
-  font-size: var(--fs-sm);
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--tv-tinta-2);
-}
-
-.tv-page.tv-light .tv-side-title {
-  color: var(--tinta-2);
-}
-
-.tv-queue-list {
-  display: flex;
-  flex-direction: column;
-}
-
-.tv-queue-item {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--sp-3);
-  padding: var(--sp-3) 0;
-  border-bottom: 1px solid var(--tv-linha);
-}
-
-.tv-queue-item:last-child {
-  border-bottom: 0;
-  padding-bottom: 0;
-}
-
-.tv-page.tv-light .tv-queue-item {
-  border-bottom-color: var(--linha);
-}
-
-.tv-queue-ticket {
-  font-family: var(--fonte-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: var(--fs-lg);
-  font-weight: 700;
-  padding: var(--sp-1) var(--sp-3);
-  border-radius: var(--raio-controle);
-  background-color: var(--tv-fundo);
-  border: 1px solid var(--tv-linha);
-  color: var(--tv-destaque);
-}
-
-.tv-page.tv-light .tv-queue-ticket {
-  background-color: var(--rebaixo);
-  border-color: var(--linha);
-  color: var(--tinta-1);
-}
-
-.tv-queue-info {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.tv-queue-name {
-  font-size: var(--fs-lg);
-  font-weight: 800;
-  letter-spacing: -0.02em;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.tv-queue-sub {
-  font-size: var(--fs-sm);
-  color: var(--tv-tinta-2);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.tv-page.tv-light .tv-queue-sub {
-  color: var(--tinta-2);
-}
-
-.tv-queue-right {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: var(--sp-1);
-}
-
-.tv-queue-time {
-  font-family: var(--fonte-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: var(--fs-sm);
-  font-weight: 600;
-}
-
-.tv-pill {
-  font-size: var(--fs-xs);
-  font-weight: 700;
-  padding: 2px 8px;
-  border-radius: var(--raio-pilula);
-  border: 1px solid var(--tv-linha);
-  color: var(--tv-tinta-2);
-}
-
-.tv-pill.is-waiting {
-  border-color: var(--ok);
-  color: var(--ok);
-}
-
-.tv-page.tv-light .tv-pill {
-  border-color: var(--linha);
-  color: var(--tinta-2);
-}
-
-.tv-notice-bar {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-3);
-  padding: var(--sp-4) var(--sp-6);
-  border-top: 1px solid var(--tv-linha);
-  background-color: var(--tv-superficie);
-  font-size: var(--fs-md);
-  font-weight: 600;
-  color: var(--tv-tinta-2);
-}
-
-.tv-page.tv-light .tv-notice-bar {
-  border-top-color: var(--linha);
-  background-color: var(--superficie);
-  color: var(--tinta-2);
-}
-
-.tv-notice-icon {
-  color: var(--tv-destaque);
-  flex: none;
-}
-
-.tv-page.tv-light .tv-notice-icon {
-  color: var(--acao);
-}
 
 /* ==========================================================================
    2. CRM KANBAN (/admin/crm)
@@ -1053,15 +516,15 @@
   letter-spacing: 0.05em;
 }
 
-/* Autocomplete CID-10 & SIGTAP/SUS */
-.p360-sus-field {
+/* Autocomplete CID-10 e CIAP-2 */
+.p360-cod-field {
   position: relative;
   display: flex;
   flex-direction: column;
   gap: var(--sp-1);
 }
 
-.p360-sus-dropdown {
+.p360-cod-dropdown {
   position: absolute;
   top: 100%;
   left: 0;
@@ -1076,7 +539,7 @@
   overflow-y: auto;
 }
 
-.p360-sus-opt {
+.p360-cod-opt {
   width: 100%;
   min-height: 44px;
   padding: var(--sp-2) var(--sp-3);
@@ -1091,22 +554,22 @@
   transition: background-color 140ms ease;
 }
 
-.p360-sus-opt:last-child {
+.p360-cod-opt:last-child {
   border-bottom: 0;
 }
 
-.p360-sus-opt:hover {
+.p360-cod-opt:hover {
   background-color: var(--hover);
 }
 
-.p360-sus-opt-main {
+.p360-cod-opt-main {
   display: flex;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
 }
 
-.p360-sus-code {
+.p360-cod-code {
   font-family: var(--fonte-mono);
   font-variant-numeric: tabular-nums;
   font-size: var(--fs-xs);
@@ -1114,18 +577,9 @@
   color: var(--info);
 }
 
-.p360-sus-desc {
+.p360-cod-desc {
   font-size: var(--fs-sm);
   color: var(--tinta-1);
-}
-
-.p360-sus-price {
-  font-family: var(--fonte-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: var(--fs-xs);
-  font-weight: 700;
-  color: var(--ok);
-  white-space: nowrap;
 }
 
 .p360-selected-chip {
@@ -1683,7 +1137,7 @@
   .crm-card,
   .crm-mini-btn,
   .p360-tab,
-  .p360-sus-opt,
+  .p360-cod-opt,
   .radar-tab {
     transition: none;
   }
@@ -1725,20 +1179,6 @@
     padding: 0;
   }
 }
-
-/* Atalhos: serviços da clínica com código SUS, no campo SIGTAP do prontuário */
-.p360-svc-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
-.p360-svc-chip {
-  padding: 4px 10px;
-  border: 1px solid var(--linha);
-  border-radius: 999px;
-  background: var(--superficie);
-  font: inherit;
-  font-size: 12.5px;
-  color: var(--tinta-2);
-  cursor: pointer;
-}
-.p360-svc-chip:hover { border-color: var(--acao); color: var(--acao); }
 
 /* Avisos do Radar (envio pelo WhatsApp do Pulso) */
 .radar-notice {

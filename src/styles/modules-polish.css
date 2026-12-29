@@ -548,7 +548,7 @@ a {
 /* 4 KPIs leves estilo Medix */
 .bento-kpi-row {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 14px;
 }
 
@@ -1286,7 +1286,7 @@ a {
 }
 
 /* ============================================================================
-   3. HARMONIZACAO DE TODAS AS OUTRAS 8 TELAS (Agenda, CRM, SUS, Financeiro...)
+   3. HARMONIZACAO DE TODAS AS OUTRAS 8 TELAS (Agenda, CRM, Financeiro...)
    ============================================================================ */
 
 .page-head {
@@ -1755,17 +1755,6 @@ button.kpi-card:hover {
   transition: width 200ms ease;
 }
 
-.sus-basket-row {
-  display: grid;
-  grid-template-columns: 112px minmax(0, 1fr) 96px 86px 34px;
-  gap: 10px;
-  align-items: center;
-  padding: 10px 14px;
-  border: 1px solid var(--linha);
-  border-radius: 14px;
-  background: var(--rebaixo);
-}
-
 .verdict-banner {
   display: flex;
   align-items: center;
@@ -1818,6 +1807,9 @@ button.kpi-card:hover {
 @media (max-width: 1260px) {
   .bento-kpi-row {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .bento-kpi-row > :last-child:nth-child(odd) {
+    grid-column: 1 / -1;
   }
   .bento-grid-main {
     grid-template-columns: minmax(0, 1fr);
@@ -1876,9 +1868,6 @@ button.kpi-card:hover {
     width: 100%;
     justify-content: space-between;
   }
-  .sus-basket-row {
-    grid-template-columns: 1fr auto;
-  }
   .ag-wait-actions {
     flex-wrap: wrap;
   }
@@ -1892,7 +1881,7 @@ button.kpi-card:hover {
   }
 }
 
-/* -------- Impressao A4 limpa (Receita, Atestado, Recibo, Edital SUS) -------- */
+/* -------- Impressao A4 limpa (Receita, Atestado, Recibo) -------- */
 @media print {
   .no-print,
   .fx-sidebar-wrap,

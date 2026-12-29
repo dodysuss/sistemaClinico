@@ -252,10 +252,10 @@ export function resolveClinicForUser(db, req) {
 }
 
 /*
- * Acessos por equipe (no espirito das lotacoes do PEC/e-SUS APS). Uma pessoa pode ter varios.
- * - recepcao: agenda, fila, conversas, cadastro, tarefas, baixa do pagamento do dia. Nunca prontuario.
- * - enfermagem: fila, escuta inicial, prontuario.
- * - profissional: fila, atendimento, prontuario, exames.
+ * Acessos por equipe . Uma pessoa pode ter varios.
+ * - recepcao: agenda, dia, conversas, cadastro, tarefas, baixa do pagamento do dia. Nunca prontuario.
+ * - enfermagem: dia, prontuario.
+ * - profissional: dia, atendimento, prontuario, exames.
  * - gestao: tudo (dono e administrador).
  * O seletor de espaco do painel e so interface: aqui vale a soma dos acessos da pessoa.
  */
@@ -292,7 +292,7 @@ export function getMembership(db, userId, clinicId) {
   };
 }
 
-/** Quem pode ver dado clinico (prontuario, alergia, queixa, sinais vitais, resultado de exame). */
+/** Quem pode ver dado clinico (prontuario, anamnese, fotos, alergia, queixa, resultado de exame). */
 export function hasClinicalAccess(req) {
   const a = req.clinicAccesses;
   return Boolean(a && (a.has("gestao") || a.has("profissional") || a.has("enfermagem")));
@@ -313,8 +313,34 @@ export function isAllowedByAccess(req) {
   const clinical = a.has("profissional") || a.has("enfermagem");
 
   if (path === "/context") return m === "GET";
-  // Fila, tarefas, exames e anexos: o roteador de atendimento confere acesso por acao.
-  if (/^\/(fila|tarefas|exames|anexos)(\/|$)/.test(path)) return true;
+  // Dia, tarefas, exames e anexos: o roteador de atendimento confere acesso por acao.
+  if (/^\/(dia|tarefas|exames|anexos)(\/|$)/.test(path)) return true;
+  // Documentos para assinar: o roteador confere quem abre o documento e quem vê a selfie.
+  if (/^\/assinaturas(\/|$)/.test(path)) return R || clinical;
+  // Modelos: a equipe usa; o roteador deixa só a gestão mudar.
+  if (path === "/modelos/vendas") return m === "GET" && R;
+  if (path === "/modelos" || /^\/modelos\/[^/]+\/preparar$/.test(path)) return R || clinical;
+  // Anamnese, fotos e mapa de injetáveis são prontuário.
+  if (/^\/(anamneses|fotos|injetaveis)(\/|$)/.test(path)) return clinical;
+  // Estoque: a equipe vê o saldo e dá saída; o roteador guarda entrada, cadastros e custos.
+  if (path === "/estoque" || path === "/estoque/movimentos") return m === "GET" && (R || clinical);
+  if (path === "/recursos") return m === "GET" && (R || clinical);
+  if (path === "/estoque/saidas") return m === "POST" && (R || clinical);
+  if (path === "/estoque/entradas") return m === "POST" && R;
+  // Planos: a recepção vende e recebe; quem atende vê e usa a sessão. Vouchers são do balcão.
+  if (/^\/planos\/vendas\/[^/]+\/(usar|sessoes\/[^/]+\/desfazer)$/.test(path)) return R || clinical;
+  if (/^\/planos(\/|$)/.test(path)) return R || (m === "GET" && clinical);
+  if (/^\/vouchers(\/|$)/.test(path)) return R;
+  if (/^\/automacoes\/paciente\/[^/]+$/.test(path)) return R && m === "PUT";
+  if (/^\/clientes\/[^/]+\/link$/.test(path)) return R && m === "PUT";
+  // Como conheceu: a equipe responde na ficha; a lista e o relatório são da gestão.
+  if (path === "/origens" || /^\/origens\/paciente\/[^/]+$/.test(path)) return m === "GET" ? R || clinical : R && m === "PUT";
+  // Listas de categorias, marcas e etiquetas: a equipe escolhe; o roteador deixa só a gestão mudar.
+  if (/^\/cadastros\/[^/]+$/.test(path)) return m === "GET" && (R || clinical);
+  // Histórico comercial da ficha. Os outros relatórios são da gestão.
+  if (/^\/relatorios\/paciente\/[^/]+$/.test(path)) return R && m === "GET";
+  // Aviso de cadastro parecido: quem cadastra vê. O resto das configurações é da gestão.
+  if (path === "/configuracoes/parecidos") return m === "GET" && (R || clinical);
   if (path === "/patients") return m === "GET" || m === "POST";
   // Ficha: recepcao recebe a versao sem dado clinico e nao grava campo clinico (ver filtros).
   if (/^\/patients\/[^/]+$/.test(path)) return m === "GET" || m === "PATCH";
@@ -322,17 +348,12 @@ export function isAllowedByAccess(req) {
   if (/^\/patients\/[^/]+\/(notes|allergies|medications)(\/|$)/.test(path)) return clinical;
   if (/^\/certificates(\/|$)/.test(path)) return clinical;
   if (/^\/patients\/[^/]+\/break-glass$/.test(path)) return m === "POST" && clinical;
-  // Problemas do paciente: enfermagem vê; quem atende abre, resolve e reabre.
-  if (/^\/patients\/[^/]+\/problemas(\/|$)/.test(path)) return m === "GET" ? clinical : a.has("profissional");
   if (/^\/patients\/[^/]+\/proposals$/.test(path) || /^\/proposals(\/|$)/.test(path)) return R || a.has("profissional");
   if (path === "/appointments" || path.startsWith("/appointments/")) {
     if (R) return true;
     return m === "GET";
   }
   if (path.startsWith("/whatsapp/")) return R;
-  if (/^\/sus\/(search|procedures|cids)(\/|$)/.test(path)) return clinical;
-  // Conferir se o SUS aceita o procedimento (idade, sexo, CID, profissão) antes de faturar.
-  if (path === "/sus/validate") return m === "POST" && clinical;
   // Meu perfil: cada pessoa vê e ajusta os próprios dados.
   if (path === "/me/perfil") return m === "GET" || m === "PUT";
   // Minha foto: cada pessoa troca a própria (quem atende troca também a do site).
@@ -343,10 +364,8 @@ export function isAllowedByAccess(req) {
   if (/^\/contracts\/[^/]+$/.test(path) && path !== "/contracts/payers") return R && (m === "GET" || m === "PUT" || m === "DELETE");
   if (/^\/contracts\/[^/]+\/(status|parcelas\/[^/]+\/(pix|recebido))$/.test(path)) return R && m === "POST";
   if (path === "/finance/pix-charge") return R && m === "POST";
-  // Caixa de hoje da recepção (o que ela recebeu, por forma de pagamento).
-  if (path === "/caixa/hoje") return R && m === "GET";
-  // Link da TV com o código (a rota confere se a pessoa é da recepção/gestão daquela clínica).
-  if (path === "/tv/chave") return m === "GET";
+  // Caixa da recepção: o que entrou hoje, abertura, lançamentos e fechamento.
+  if (/^\/caixa(\/|$)/.test(path)) return R;
   // Preço dos serviços para montar o pacote do contrato (só leitura).
   if (path === "/studio/services") return R && m === "GET";
   // Agenda: lista de convênios ativos para escolher quem paga o atendimento.
@@ -617,11 +636,10 @@ export function createRequireApiKey(db, requiredScope = "read") {
 export const DEMO_TEAM = {
   recepcao: { id: "usr_demo_recepcao", email: "recepcao@demo.pulso.clinic", name: "Rita Souza", accesses: "recepcao", professionalId: null },
   enfermagem: { id: "usr_demo_enfermagem", email: "enfermagem@demo.pulso.clinic", name: "Enf. Lia Martins", accesses: "enfermagem", professionalId: null },
-  medico: { id: "usr_demo_medico", email: "medico@demo.pulso.clinic", name: "Dr. Rafael Nogueira", accesses: "profissional", professionalId: "prof_rafael", profSeed: { role: "Cardiologista", cbo: "2251-20", specialtyKey: "cardiologia", registry: "CRM-SP 164210", room: "Consultório 02" } },
-  clinico: { id: "usr_demo_clinico", email: "clinico@demo.pulso.clinic", name: "Dra. Helena Vilar", accesses: "profissional", professionalId: "prof_helena", profSeed: { role: "Médica Clínica", cbo: "2251-25", specialtyKey: "geral", registry: "CRM-SP 148920", room: "Consultório 01" } },
-  cardiologia: { id: "usr_demo_cardiologia", email: "cardiologia@demo.pulso.clinic", name: "Dr. Rafael Nogueira", accesses: "profissional", professionalId: "prof_rafael", profSeed: { role: "Cardiologista", cbo: "2251-20", specialtyKey: "cardiologia", registry: "CRM-SP 164210", room: "Consultório 02" } },
-  dentista: { id: "usr_demo_dentista", email: "dentista@demo.pulso.clinic", name: "Dra. Camila Duarte", accesses: "profissional", professionalId: "prof_camila", profSeed: { role: "Cirurgiã-Dentista", cbo: "2232-08", specialtyKey: "odontologia", registry: "CRO-SP 98421", room: "Consultório Odonto 03" } },
-  fisioterapia: { id: "usr_demo_fisioterapia", email: "fisioterapia@demo.pulso.clinic", name: "Dr. Lucas Andrade", accesses: "profissional", professionalId: "prof_lucas", profSeed: { role: "Fisioterapeuta", cbo: "2236-05", specialtyKey: "fisioterapia", registry: "CREFITO-3 142890-F", room: "Sala Fisio 04" } },
+  medico: { id: "usr_demo_medico", email: "medico@demo.pulso.clinic", name: "Dr. Rafael Nogueira", accesses: "profissional", professionalId: "prof_rafael", profSeed: { role: "Dermatologista", cbo: "2251-35", registry: "CRM-SP 164210", room: "Consultório 02" } },
+  clinico: { id: "usr_demo_clinico", email: "clinico@demo.pulso.clinic", name: "Dra. Helena Vilar", accesses: "profissional", professionalId: "prof_helena", profSeed: { role: "Médica Clínica", cbo: "2251-25", registry: "CRM-SP 148920", room: "Consultório 01" } },
+  dentista: { id: "usr_demo_dentista", email: "dentista@demo.pulso.clinic", name: "Dra. Camila Duarte", accesses: "profissional", professionalId: "prof_camila", profSeed: { role: "Dentista · harmonização orofacial", cbo: "2232-08", registry: "CRO-SP 98421", room: "Sala 03" } },
+  fisioterapia: { id: "usr_demo_fisioterapia", email: "fisioterapia@demo.pulso.clinic", name: "Dr. Lucas Andrade", accesses: "profissional", professionalId: "prof_lucas", profSeed: { role: "Fisioterapeuta dermatofuncional", cbo: "2236-05", registry: "CREFITO-3 142890-F", room: "Sala 04" } },
 };
 const DEMO_CLINIC_ID = "cli_helena";
 
@@ -634,13 +652,13 @@ function ensureDemoMember(db, key) {
     const nowProf = new Date().toISOString();
     if (!prof) {
       db.prepare(`
-        INSERT INTO professionals (id, clinic_id, name, role, cbo_code, specialty_key, registry, bio, avatar_url, room_name, commission_pct, slot_interval_min, schedule_json, active, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, '', '/clinica/medico-2.webp', ?, 45, 30, '{}', 1, ?)
-      `).run(p.professionalId, DEMO_CLINIC_ID, p.name, p.profSeed.role, p.profSeed.cbo, p.profSeed.specialtyKey, p.profSeed.registry, p.profSeed.room, nowProf);
+        INSERT INTO professionals (id, clinic_id, name, role, cbo_code, registry, bio, avatar_url, room_name, commission_pct, slot_interval_min, schedule_json, active, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, '', '/clinica/medico-2.webp', ?, 45, 30, '{}', 1, ?)
+      `).run(p.professionalId, DEMO_CLINIC_ID, p.name, p.profSeed.role, p.profSeed.cbo, p.profSeed.registry, p.profSeed.room, nowProf);
       prof = { id: p.professionalId };
     } else {
-      db.prepare("UPDATE professionals SET cbo_code = COALESCE(NULLIF(cbo_code, ''), ?), specialty_key = COALESCE(NULLIF(specialty_key, ''), ?) WHERE id = ?")
-        .run(p.profSeed.cbo, p.profSeed.specialtyKey, p.professionalId);
+      db.prepare("UPDATE professionals SET cbo_code = COALESCE(NULLIF(cbo_code, ''), ?) WHERE id = ?")
+        .run(p.profSeed.cbo, p.professionalId);
     }
   }
   const now = new Date().toISOString();
@@ -659,6 +677,20 @@ function ensureDemoMember(db, key) {
     ON CONFLICT(user_id, clinic_id) DO UPDATE SET accesses = excluded.accesses, professional_id = excluded.professional_id
   `).run(p.id, DEMO_CLINIC_ID, p.accesses, prof ? p.professionalId : null, now);
   return db.prepare("SELECT * FROM users WHERE id = ?").get(p.id);
+}
+
+/**
+ * Falta criar a conta dona? Sem demo, as contas de exemplo não contam: quem testou
+ * com `npm run demo` e depois usa `npm start` precisa conseguir criar a sua.
+ * Se já existe conta de exemplo, o código do terminal é sempre exigido, porque o
+ * banco pode ter dados de quem continuou usando a conta demo.
+ */
+function setupStatus(db) {
+  const users = db.prepare("SELECT id, lower(email) AS email FROM users").all();
+  const demoIds = new Set(Object.values(DEMO_TEAM).map((p) => p.id));
+  const soExemplo = users.length > 0 && !isDemoEnabled() && users.every((u) => u.email === DEMO_EMAIL || demoIds.has(u.id));
+  const needsSetup = users.length === 0 || soExemplo;
+  return { needsSetup, tokenRequired: needsSetup && (soExemplo || isSetupTokenRequired()), soExemplo };
 }
 
 export function hardenInstallation(db, { log = console } = {}) {
@@ -690,7 +722,7 @@ export function hardenInstallation(db, { log = console } = {}) {
   }
   const activeUsers = db.prepare("SELECT COUNT(*) AS n FROM users WHERE active = 1").get()?.n || 0;
   const totalUsers = db.prepare("SELECT COUNT(*) AS n FROM users").get()?.n || 0;
-  if (totalUsers === 0 && isSetupTokenRequired()) {
+  if (setupStatus(db).tokenRequired) {
     log.log?.(
       `\n[pulso] Instalacao sem administrador. Codigo de instalacao: ${getSetupToken()}\n` +
         "        Abra /admin e informe esse codigo para criar a conta dona.\n",
@@ -721,13 +753,14 @@ export function createAuthRouter(db, { rateLimiter = createRateLimiter() } = {})
   const ipLimiter = createRateLimiter({ maxAttempts: LOGIN_MAX_FAILS_PER_IP });
 
   function getAuthMeta() {
-    const userCount = db.prepare("SELECT COUNT(*) AS total FROM users").get()?.total || 0;
+    const setup = setupStatus(db);
     const demoUser = db
       .prepare("SELECT id FROM users WHERE lower(email) = ? AND active = 1 LIMIT 1")
       .get(DEMO_EMAIL);
     return {
-      needsSetup: userCount === 0,
-      setupTokenRequired: userCount === 0 && isSetupTokenRequired(),
+      needsSetup: setup.needsSetup,
+      setupTokenRequired: setup.tokenRequired,
+      contaExemplo: setup.soExemplo,
       demoAvailable: isDemoEnabled() && Boolean(demoUser),
       // Pessoas da equipe demo que dá para "ser" no login (só com a clínica demo).
       demoRoles:
@@ -781,15 +814,15 @@ export function createAuthRouter(db, { rateLimiter = createRateLimiter() } = {})
     const gate = ipLimiter.check(`setup:${ip}`);
     if (!gate.allowed) return tooMany(res, gate.retryAfterSec);
 
-    const existingCount = db.prepare("SELECT COUNT(*) AS total FROM users").get()?.total || 0;
-    if (existingCount > 0) {
+    const setup = setupStatus(db);
+    if (!setup.needsSetup) {
       return res.status(409).json({
         error: "O administrador inicial ja foi configurado. Use a tela de login.",
         code: "ALREADY_CONFIGURED",
       });
     }
 
-    if (!checkSetupToken(req.body?.setupToken)) {
+    if (!checkSetupToken(req.body?.setupToken, setup.tokenRequired)) {
       ipLimiter.hit(`setup:${ip}`);
       audit(db, req, "auth.setup_denied", { status: 403 });
       return res.status(403).json({
@@ -813,6 +846,10 @@ export function createAuthRouter(db, { rateLimiter = createRateLimiter() } = {})
         error: `A senha precisa ter pelo menos ${MIN_PASSWORD_LENGTH} caracteres.`,
         code: "WEAK_PASSWORD",
       });
+    }
+
+    if (db.prepare("SELECT 1 FROM users WHERE lower(email) = ?").get(email)) {
+      return res.status(409).json({ error: "Este e-mail é da conta de exemplo. Use o seu e-mail.", code: "EMAIL_IN_USE" });
     }
 
     const firstClinic = db.prepare("SELECT id FROM clinics ORDER BY created_at ASC LIMIT 1").get();
@@ -1015,6 +1052,37 @@ export function createAuthRouter(db, { rateLimiter = createRateLimiter() } = {})
     return res.json({ ok: true, authenticated: false });
   });
 
+  /** "Chrome no Windows", para a pessoa reconhecer o aparelho. */
+  const aparelhoDe = (ua) => {
+    const nav = /Edg\//.test(ua) ? "Edge" : /OPR\//.test(ua) ? "Opera" : /Firefox\//.test(ua) ? "Firefox" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "Navegador";
+    const onde = /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) ? "iPad" : /Android/.test(ua) ? "Android" : /Windows/.test(ua) ? "Windows" : /Mac OS X/.test(ua) ? "Mac" : /Linux/.test(ua) ? "Linux" : "";
+    return { nome: onde ? `${nav} no ${onde}` : nav, celular: /iPhone|iPad|Android/.test(ua) };
+  };
+
+  /** Onde a própria pessoa está com o Pulso aberto. */
+  router.get("/sessions", (req, res) => {
+    const session = getSessionUser(db, req);
+    if (!session || session.locked) return res.status(401).json({ error: "Faça login para continuar.", code: "UNAUTHORIZED" });
+    const agora = Date.now();
+    const { idleMs } = getSessionPolicy();
+    const rows = db.prepare("SELECT id, ip, user_agent, created_at, last_seen_at FROM sessions WHERE user_id = ? AND expires_at > ? ORDER BY last_seen_at DESC").all(session.user.id, new Date(agora).toISOString());
+    return res.json({
+      sessions: rows
+        .filter((s) => agora - Date.parse(s.last_seen_at || s.created_at) <= idleMs)
+        .map((s) => ({ id: s.id, ...aparelhoDe(s.user_agent || ""), ip: s.ip || "", entrouEm: s.created_at, vistoEm: s.last_seen_at || s.created_at, este: s.id === session.sessionId })),
+    });
+  });
+
+  router.delete("/sessions/:id", (req, res) => {
+    const session = getSessionUser(db, req);
+    if (!session || session.locked) return res.status(401).json({ error: "Faça login para continuar.", code: "UNAUTHORIZED" });
+    if (req.params.id === session.sessionId) return res.status(400).json({ error: "Este é o aparelho que você está usando. Para sair dele, use Sair.", code: "CURRENT_SESSION" });
+    const r = db.prepare("DELETE FROM sessions WHERE id = ? AND user_id = ?").run(req.params.id, session.user.id);
+    if (!r.changes) return res.status(404).json({ error: "Este aparelho já saiu.", code: "NOT_FOUND" });
+    audit(db, req, "auth.session_ended", { userId: session.user.id, status: 200 });
+    return res.json({ ok: true });
+  });
+
   router.post("/logout-all", (req, res) => {
     const session = getSessionUser(db, req);
     if (session) {
@@ -1066,8 +1134,8 @@ export function createAuthRouter(db, { rateLimiter = createRateLimiter() } = {})
     audit(db, req, "auth.totp_setup_started", { userId: row.id, status: 200 });
     return res.json({
       secret,
-      otpauthUrl: buildOtpAuthUri({ secret, accountName: row.email, issuer: "Pulso" }),
-      issuer: "Pulso",
+      otpauthUrl: buildOtpAuthUri({ secret, accountName: row.email, issuer: "Sistema de Atendimento em Estética" }),
+      issuer: "Sistema de Atendimento em Estética",
       accountName: row.email,
     });
   });

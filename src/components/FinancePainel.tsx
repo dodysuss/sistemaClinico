@@ -44,7 +44,7 @@ const Saldo: React.FC<{ icon: ClinicIconName; tone: ClinicTone; label: string; v
   sub,
 }) => <ClinicStat icon={icon} tone={tone} label={label} value={formatCurrency(valor)} sub={sub} badge={v !== undefined ? <Chip v={v} inverso={inverso} /> : undefined} className="fp-stat" />;
 
-export const FinancePainelView: React.FC<{ p: Painel; repasseCents?: number }> = ({ p, repasseCents }) => {
+export const FinancePainelView: React.FC<{ p: Painel }> = ({ p }) => {
   const [foco, setFoco] = useState<number>(11);
   const max = Math.max(1, ...p.meses.map((m) => m.receitaCents));
   const nomeMes = (k: string) => MES_CURTO[Number(k.slice(5, 7)) - 1];
@@ -65,11 +65,11 @@ export const FinancePainelView: React.FC<{ p: Painel; repasseCents?: number }> =
         <Saldo
           icon="receipt"
           tone="rosa"
-          label="Despesas pagas"
+          label={p.mesAteHoje.taxasCents ? "Despesas e taxas" : "Despesas pagas"}
           valor={p.mesAteHoje.despesaCents}
           v={p.variacao.despesa}
           inverso
-          sub={repasseCents ? `Repasse da equipe: ${formatCurrency(repasseCents)}` : comparacao}
+          sub={p.mesAteHoje.taxasCents ? `${formatCurrency(p.mesAteHoje.taxasCents)} são taxas de cartão` : comparacao}
         />
         <Saldo
           icon="piggy"

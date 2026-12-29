@@ -1,6 +1,6 @@
 import { Paginacao, usePaginacao } from "../components/Paginacao";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Download, Loader2, MessageCircle, Search, UserRound } from "lucide-react";
+import { Download, Loader2, Megaphone, Merge, Tags, MessageCircle, Search, Upload, UserRound } from "lucide-react";
 import {
   api,
   ApiError,
@@ -10,13 +10,18 @@ import {
   type PatientListItem,
 } from "../lib/api";
 import { navigate } from "../lib/router";
+import { Cadastros, Etiqueta, useLista } from "../components/Cadastros";
 import { ClinicStat, type ClinicTone } from "../components/ClinicStat";
 import type { ClinicIconName } from "../lib/clinic-icons";
+import { ImportarClientes, UnirCadastros } from "../components/ClientesFerramentas";
+import { ListaOrigens } from "../components/ComoConheceu";
+import { accessesOf } from "../lib/spaces";
 import { PatientDrawer360 } from "../components/PatientDrawer360";
 import { formatPhoneBr } from "./AdminConversas";
 import "../styles/whatsapp.css";
 
 type Segment = "todos" | "leads" | "recorrentes" | "em_risco" | "novos" | "whatsapp";
+type Extra = "" | "aniversario" | "plano" | "aberto" | "sem_assinatura";
 type SortKey = "recentes" | "nome" | "ultima_visita" | "valor" | "ultima_mensagem";
 
 const DAY = 86_400_000;
@@ -30,6 +35,8 @@ const SOURCE_LABEL: Record<string, string> = {
   whatsapp: "WhatsApp",
   facebook: "Facebook",
   balcao: "Balcão",
+  importacao: "Planilha importada",
+  manual: "Cadastro da equipe",
 };
 
 const sourceLabel = (s: string) => SOURCE_LABEL[String(s || "").toLowerCase()] || (s ? s[0].toUpperCase() + s.slice(1) : "—");
@@ -69,6 +76,14 @@ function csvCell(v: unknown): string {
   return /[";\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
+const mesDeHoje = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" }).slice(5, 7);
+const EXTRAS: Record<Exclude<Extra, "">, { label: string; vale: (p: PatientListItem) => boolean }> = {
+  aniversario: { label: "Aniversário neste mês", vale: (p) => String(p.birthDate || "").slice(5, 7) === mesDeHoje() },
+  plano: { label: "Com plano ativo", vale: (p) => Boolean(p.hasActivePlan) },
+  aberto: { label: "Com valor em aberto", vale: (p) => (p.openCents || 0) > 0 },
+  sem_assinatura: { label: "Sem documento assinado", vale: (p) => !p.hasSigned },
+};
+
 const SEGMENTS: { id: Segment; label: string; hint: string; icon: ClinicIconName; tone: ClinicTone }[] = [
   { id: "todos", label: "Todos", hint: "Base completa", icon: "usersThree", tone: "azul" },
   { id: "leads", label: "Leads", hint: "Ainda sem consulta", icon: "userPlus", tone: "lilas" },
@@ -90,6 +105,13 @@ export const AdminPacientes: React.FC<{ context: AdminContextResponse; onRefresh
   const [segment, setSegment] = useState<Segment>("todos");
   const [source, setSource] = useState("");
   const [sort, setSort] = useState<SortKey>("recentes");
+  const [extra, setExtra] = useState<Extra>("");
+  const [tag, setTag] = useState("");
+  const [janela, setJanela] = useState<"importar" | "unir" | "origens" | "etiquetas" | null>(null);
+  const [aviso, setAviso] = useState("");
+  const acessos = accessesOf(context?.clinics, context?.clinic?.id);
+  const isGestao = acessos.includes("gestao");
+  const veDinheiro = isGestao || acessos.includes("recepcao");
   const [openId, setOpenId] = useState<string | null>(initialOpenId);
   const [startingId, setStartingId] = useState<string | null>(null);
   // Atendente nao abre a ficha clinica (o servidor tambem barra).
@@ -129,6 +151,12 @@ export const AdminPacientes: React.FC<{ context: AdminContextResponse; onRefresh
     [patients],
   );
 
+  const listaEtiquetas = useLista("etiqueta", patients?.length);
+  const etiquetas = useMemo(
+    () => Array.from(new Set((patients || []).flatMap((p) => p.tags || []))).sort((a, b) => a.localeCompare(b, "pt-BR")),
+    [patients],
+  );
+
   const visible = useMemo(() => {
     const q = search
       .trim()
@@ -140,13 +168,15 @@ export const AdminPacientes: React.FC<{ context: AdminContextResponse; onRefresh
       .filter(({ p, seg }) => {
         if (!seg.has(segment)) return false;
         if (source && String(p.source || "").toLowerCase() !== source) return false;
+        if (extra && !EXTRAS[extra].vale(p)) return false;
+        if (tag && !(p.tags || []).includes(tag)) return false;
         if (!q) return true;
-        const hay = [p.name, p.email, ...(p.tags || [])]
+        const hay = [p.name, p.email, p.neighborhood, p.city, ...(p.tags || [])]
           .join(" ")
           .toLowerCase()
           .normalize("NFD")
           .replace(/[̀-ͯ]/g, "");
-        return hay.includes(q) || (qDigits.length >= 3 && String(p.phone || "").replace(/\D/g, "").includes(qDigits));
+        return hay.includes(q) || (qDigits.length >= 3 && [p.phone, p.cpf].some((v) => String(v || "").replace(/\D/g, "").includes(qDigits)));
       })
       .map(({ p }) => p);
     const by = (get: (p: PatientListItem) => string | number) => (a: PatientListItem, b: PatientListItem) => {
@@ -160,8 +190,8 @@ export const AdminPacientes: React.FC<{ context: AdminContextResponse; onRefresh
     else if (sort === "ultima_mensagem") list.sort(by((p) => p.waLastMessageAt || ""));
     else list.sort(by((p) => p.createdAt || ""));
     return list;
-  }, [withSegments, segment, source, search, sort]);
-  const pag = usePaginacao(visible, `${segment}|${source}|${search}|${sort}`);
+  }, [withSegments, segment, source, search, sort, extra, tag]);
+  const pag = usePaginacao(visible, `${segment}|${source}|${search}|${sort}|${extra}|${tag}`);
 
   function exportCsv() {
     const header = ["Nome", "Telefone", "E-mail", "Estágio", "Origem", "Consultas", "Última visita", "Próxima consulta", "Total pago (R$)", "Tags"];
@@ -217,8 +247,16 @@ export const AdminPacientes: React.FC<{ context: AdminContextResponse; onRefresh
           <p className="page-sub">Toda a base da clínica: quem é lead, quem volta, quem sumiu e quem já está no WhatsApp.</p>
         </div>
         <div className="page-actions">
+          {isGestao && (
+            <>
+              <button type="button" className="btn btn-secondary" onClick={() => setJanela("origens")}><Megaphone size={16} /> Como conheceu</button>
+              <button type="button" className="btn btn-secondary" onClick={() => setJanela("etiquetas")}><Tags size={16} /> Etiquetas</button>
+              <button type="button" className="btn btn-secondary" onClick={() => setJanela("unir")}><Merge size={16} /> Unir repetidos</button>
+              <button type="button" className="btn btn-secondary" onClick={() => setJanela("importar")}><Upload size={16} /> Importar</button>
+            </>
+          )}
           <button type="button" className="btn btn-secondary" onClick={exportCsv} disabled={!visible.length}>
-            <Download size={16} /> Exportar planilha
+            <Download size={16} /> Exportar
           </button>
         </div>
       </div>
@@ -228,6 +266,8 @@ export const AdminPacientes: React.FC<{ context: AdminContextResponse; onRefresh
           {error}
         </div>
       )}
+
+      {aviso && <div className="wa-notice wa-notice-ok" role="status">{aviso}</div>}
 
       <div className="pc-segments" role="tablist" aria-label="Segmentos">
         {SEGMENTS.map((s) => (
@@ -252,11 +292,23 @@ export const AdminPacientes: React.FC<{ context: AdminContextResponse; onRefresh
           <input
             className="input"
             type="search"
-            placeholder="Nome, telefone, e-mail, tag…"
+            placeholder="Nome, telefone, CPF, bairro, etiqueta…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
         </label>
+        <select className="input pc-select" value={extra} onChange={(e) => setExtra(e.target.value as Extra)} aria-label="Filtro">
+          <option value="">Todos os filtros</option>
+          {(Object.keys(EXTRAS) as Array<keyof typeof EXTRAS>).filter((k) => k !== "aberto" || veDinheiro).map((k) => (
+            <option key={k} value={k}>{EXTRAS[k].label}</option>
+          ))}
+        </select>
+        {etiquetas.length > 0 && (
+          <select className="input pc-select" value={tag} onChange={(e) => setTag(e.target.value)} aria-label="Etiqueta">
+            <option value="">Todas as etiquetas</option>
+            {etiquetas.map((t) => <option key={t} value={t}>{t}</option>)}
+          </select>
+        )}
         <select className="input pc-select" value={source} onChange={(e) => setSource(e.target.value)} aria-label="Origem">
           <option value="">Todas as origens</option>
           {sources.map((s) => (
@@ -309,6 +361,7 @@ export const AdminPacientes: React.FC<{ context: AdminContextResponse; onRefresh
                       <button type="button" className="pc-name" onClick={() => setOpenId(p.id)}>
                         <span className="data-table-title">{p.name}</span>
                         <span className="data-table-sub">{p.phone ? formatPhoneBr(p.phone) : p.email || "sem contato"}</span>
+                        {(p.tags || []).length > 0 && <span className="pc-etis">{(p.tags || []).slice(0, 3).map((t) => <Etiqueta key={t} nome={t} itens={listaEtiquetas} />)}</span>}
                       </button>
                     </td>
                     <td>
@@ -357,6 +410,11 @@ export const AdminPacientes: React.FC<{ context: AdminContextResponse; onRefresh
           rotulo={visible.length === patients.length ? "pacientes" : "pacientes neste filtro"}
         />
       )}
+
+      {janela === "etiquetas" && <Cadastros tipos={["etiqueta"]} onClose={() => { setJanela(null); void load(); }} />}
+      {janela === "origens" && <ListaOrigens onClose={() => setJanela(null)} />}
+      {janela === "importar" && <ImportarClientes onClose={() => setJanela(null)} onPronto={(m) => { setJanela(null); setAviso(m); void load(); }} />}
+      {janela === "unir" && <UnirCadastros pacientes={patients || []} onClose={() => setJanela(null)} onUnido={() => void load()} />}
 
       <PatientDrawer360
         patientId={openId}

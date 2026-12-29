@@ -32,9 +32,7 @@ const ProposalPage = lazy(() =>
 );
 // Novidades em tela cheia, antes do painel: só baixa quando aparece.
 const NovidadesTela = lazy(() => import("./components/novidades/NovidadesTela"));
-const TvPanelPage = lazy(() =>
-  import("./pages/TvPanelPage").then((m) => ({ default: m.TvPanelPage })),
-);
+const AssinarPage = lazy(() => import("./pages/AssinarPage").then((m) => ({ default: m.AssinarPage })));
 const AdminDashboard = lazy(() =>
   import("./pages/AdminDashboard").then((m) => ({ default: m.AdminDashboard })),
 );
@@ -47,9 +45,6 @@ const AdminCrm = lazy(() =>
 const AdminRadar = lazy(() =>
   import("./pages/AdminRadar").then((m) => ({ default: m.AdminRadar })),
 );
-const AdminSusRadar = lazy(() =>
-  import("./pages/AdminSusRadar").then((m) => ({ default: m.AdminSusRadar })),
-);
 const AdminFinance = lazy(() =>
   import("./pages/AdminFinance").then((m) => ({ default: m.AdminFinance })),
 );
@@ -59,7 +54,12 @@ const AdminSiteStudio = lazy(() =>
 const AdminAgency = lazy(() =>
   import("./pages/AdminAgency").then((m) => ({ default: m.AdminAgency })),
 );
-const ConsultaSus = lazy(() => import("./pages/ConsultaSus").then((m) => ({ default: m.ConsultaSus })));
+const AdminModelos = lazy(() => import("./pages/AdminModelos").then((m) => ({ default: m.AdminModelos })));
+const AdminPlanos = lazy(() => import("./pages/AdminPlanos").then((m) => ({ default: m.AdminPlanos })));
+const AdminCaixa = lazy(() => import("./pages/AdminCaixa").then((m) => ({ default: m.AdminCaixa })));
+const AdminEstoque = lazy(() => import("./pages/AdminEstoque").then((m) => ({ default: m.AdminEstoque })));
+const AdminVouchers = lazy(() => import("./pages/AdminVouchers").then((m) => ({ default: m.AdminVouchers })));
+const AdminAutomacoes = lazy(() => import("./pages/AdminAutomacoes").then((m) => ({ default: m.AdminAutomacoes })));
 const MeuPerfil = lazy(() => import("./pages/MeuPerfil").then((m) => ({ default: m.MeuPerfil })));
 const AdminPacientes = lazy(() =>
   import("./pages/AdminPacientes").then((m) => ({ default: m.AdminPacientes })),
@@ -71,7 +71,6 @@ const AdminConexoes = lazy(() =>
   import("./pages/AdminConexoes").then((m) => ({ default: m.AdminConexoes })),
 );
 const AdminServicos = lazy(() => import("./pages/AdminServicos").then((m) => ({ default: m.AdminServicos })));
-const AdminBpa = lazy(() => import("./pages/AdminBpa").then((m) => ({ default: m.AdminBpa })));
 const AdminRelatorios = lazy(() => import("./pages/AdminRelatorios").then((m) => ({ default: m.AdminRelatorios })));
 const AdminContratos = lazy(() => import("./pages/AdminContratos").then((m) => ({ default: m.AdminContratos })));
 const AdminAtendimentos = lazy(() =>
@@ -382,10 +381,10 @@ export const App: React.FC = () => {
       </Suspense>
     );
   }
-  if (route.kind === "tv") {
+  if (route.kind === "assinar") {
     return (
       <Suspense fallback={<ModuleFallback />}>
-        <TvPanelPage slug={route.slug} />
+        <AssinarPage token={route.token} />
       </Suspense>
     );
   }
@@ -397,7 +396,7 @@ export const App: React.FC = () => {
           <span className="pulso-brand-mark">
             <PulsoLogo size={22} />
           </span>
-          <p className="panel-title">Abrindo o Pulso...</p>
+          <p className="panel-title">Abrindo o sistema...</p>
           <p className="panel-sub">Verificando sessão e contexto da clínica ativa.</p>
         </div>
       </div>
@@ -409,6 +408,7 @@ export const App: React.FC = () => {
       <AuthGate
         needsSetup={auth.needsSetup}
         setupTokenRequired={Boolean(auth.setupTokenRequired)}
+        contaExemplo={Boolean(auth.contaExemplo)}
         demoAvailable={auth.demoAvailable}
         theme={theme}
         onToggleTheme={toggleTheme}
@@ -435,8 +435,6 @@ export const App: React.FC = () => {
 
   const badges: AdminShellBadges = {
     riskCount: overview?.immediateActions?.length || 0,
-    // Só o que pede ação na clínica (código revogado, preço caiu, regra mudou).
-    susChangesCount: overview?.susClinicAlerts || 0,
   };
 
   const refreshActive = () => {
@@ -483,12 +481,13 @@ export const App: React.FC = () => {
       onSelectClinic={handleSelectClinic}
       onToggleTheme={toggleTheme}
       onLogout={handleLogout}
+      ajudaSozinha={Boolean(adminCtx) && !verComo && paChecado && !primeiroAcesso?.mostrar}
     >
       {verComo && verComo.clinicId === adminCtx?.clinic?.id && (
         <div className="ver-como-bar" role="status">
           <Eye size={16} aria-hidden="true" />
           <span>
-            <strong>Modo visitante:</strong> você está vendo o Pulso como <strong>{SPACES[verComo.access].label}</strong>. Só para ver, nada é gravado.
+            <strong>Modo visitante:</strong> você está vendo o sistema como <strong>{SPACES[verComo.access].label}</strong>. Só para ver, nada é gravado.
           </span>
           <button
             type="button"
@@ -522,6 +521,7 @@ export const App: React.FC = () => {
             <AdminAgenda
               ctx={adminCtx}
               onRefreshGlobal={refreshActive}
+              abrir={route.id}
               initialProfessionalId={space === "profissional" ? professionalIdOf(adminCtx.clinics, adminCtx.clinic?.id) : null}
               consultorio={space === "profissional" || space === "enfermagem"}
             />
@@ -532,9 +532,8 @@ export const App: React.FC = () => {
           {route.section === "radar" && (
             <AdminRadar context={adminCtx} onRefreshContext={refreshActive} />
           )}
-          {route.section === "sus" && <AdminSusRadar context={adminCtx} />}
           {route.section === "financeiro" && (
-            <AdminFinance context={adminCtx} onRefreshContext={refreshActive} />
+            <AdminFinance context={adminCtx} aba={route.id} onRefreshContext={refreshActive} />
           )}
           {route.section === "site" && (
             <AdminSiteStudio context={adminCtx} onRefreshContext={refreshActive} />
@@ -549,22 +548,26 @@ export const App: React.FC = () => {
           {route.section === "pacientes" && (
             <AdminPacientes key={route.id || "lista"} context={adminCtx} onRefreshContext={refreshActive} initialOpenId={route.id || null} />
           )}
-          {route.section === "consulta" && <ConsultaSus code={route.id} />}
+          {route.section === "modelos" && <AdminModelos />}
+          {route.section === "planos" && <AdminPlanos context={adminCtx} accesses={accesses} />}
+          {route.section === "vouchers" && <AdminVouchers context={adminCtx} accesses={accesses} />}
+          {route.section === "estoque" && <AdminEstoque key={adminCtx.clinic?.id} accesses={accesses} />}
+          {route.section === "caixa" && <AdminCaixa clinicId={adminCtx.clinic?.id} cobrir={adminCtx.clinic?.preferencias?.esconderCaixa} abrir={route.id} />}
+          {route.section === "automacoes" && <AdminAutomacoes />}
           {route.section === "perfil" && <MeuPerfil theme={theme} onToggleTheme={toggleTheme} onSaved={refreshActive} />}
           {route.section === "conversas" && <AdminConversas context={adminCtx} />}
-          {route.section === "configuracoes" && <AdminConexoes context={adminCtx} />}
+          {route.section === "configuracoes" && <AdminConexoes context={adminCtx} onRefreshContext={refreshActive} />}
           {route.section === "pedagio" && <AdminPedagio />}
           {route.section === "ia" && <AdminIa />}
           {route.section === "servicos" && <AdminServicos context={adminCtx} />}
-          {route.section === "relatorios" && <AdminRelatorios context={adminCtx} />}
-          {route.section === "bpa" && <AdminBpa context={adminCtx} />}
+          {route.section === "relatorios" && <AdminRelatorios context={adminCtx} aba={route.id} />}
           {route.section === "contratos" && <AdminContratos context={adminCtx} soPaciente={space === "recepcao"} />}
           {route.section === "atendimentos" && <AdminAtendimentos context={adminCtx} space={space} accesses={accesses} />}
         </Suspense>
       ) : (
         <div className="panel">
           <p className="panel-title">Carregando clínica ativa...</p>
-          <p className="panel-sub">Sincronizando equipe, agenda, financeiro e inteligência SUS.</p>
+          <p className="panel-sub">Sincronizando equipe, agenda e financeiro.</p>
         </div>
       )}
 

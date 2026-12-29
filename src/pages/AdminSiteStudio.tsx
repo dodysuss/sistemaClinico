@@ -72,7 +72,6 @@ export const AdminSiteStudio: React.FC<{
     pixMerchantName: "",
     pixMerchantCity: "",
     depositPolicy: "",
-    tvNotice: "",
   });
 
   const [newProf, setNewProf] = useState({ name: "", role: "", councilCode: "", cboCode: "", roomName: "Consultorio 03" });
@@ -99,7 +98,6 @@ export const AdminSiteStudio: React.FC<{
       pixMerchantName: String(c.pixMerchantName || ""),
       pixMerchantCity: String(c.pixMerchantCity || ""),
       depositPolicy: String(c.depositPolicy || ""),
-      tvNotice: String(c.tvNotice || ""),
     });
     setFaqs(Array.isArray(res.faqs) ? res.faqs : []);
   }, []);
@@ -253,20 +251,9 @@ export const AdminSiteStudio: React.FC<{
                 />
               </div>
               <div>
-                <label className="field-label">Endereço completo</label>
-                <input
-                  className="input"
-                  value={clinicForm.address}
-                  onChange={(e) => setClinicForm({ ...clinicForm, address: e.target.value })}
-                />
-              </div>
-              <div>
-                <label className="field-label">Aviso do Modo TV</label>
-                <input
-                  className="input"
-                  value={clinicForm.tvNotice}
-                  onChange={(e) => setClinicForm({ ...clinicForm, tvNotice: e.target.value })}
-                />
+                <label className="field-label">Endereço</label>
+                <p className="field-hint">{clinicForm.address || "Ainda sem endereço."}</p>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => navigate("/admin/configuracoes#empresa")}>Mudar em Configurações</button>
               </div>
               <button type="submit" className="btn btn-primary" disabled={saving}>
                 <Save size={15} /> {saving ? "Salvando..." : "Salvar identidade"}
@@ -361,7 +348,7 @@ export const AdminSiteStudio: React.FC<{
             <div className="panel" style={{ display: "grid", gap: 10, padding: 14 }}>
               <p className="panel-title" style={{ margin: 0 }}>Os serviços agora têm tela própria</p>
               <p className="panel-sub" style={{ margin: 0 }}>
-                Preço, duração, sinal e código SUS ficam em <strong>Serviços</strong>. O site mostra os que estão marcados como
+                Preço, duração e sinal ficam em <strong>Serviços</strong>. O site mostra os que estão marcados como
                 &ldquo;Mostrar no site&rdquo;. {(data?.services || []).filter((x) => x.active !== false).length} ativos hoje.
               </p>
               <button type="button" className="btn btn-primary btn-sm" style={{ justifySelf: "start" }} onClick={() => navigate("/admin/servicos")}>
@@ -393,7 +380,7 @@ export const AdminSiteStudio: React.FC<{
                   />
                   <input
                     className="input mono"
-                    placeholder="CRM / CRO"
+                    placeholder="CRM, CRBM, COREN…"
                     value={newProf.councilCode}
                     onChange={(e) => setNewProf({ ...newProf, councilCode: e.target.value })}
                   />

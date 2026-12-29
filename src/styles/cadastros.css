@@ -1,0 +1,25 @@
+/* Listas da clínica e etiquetas de paciente */
+.eti { display: inline-flex; align-items: center; min-height: 24px; padding: 0 10px; border: 0; border-radius: 999px; background: var(--ts); color: var(--tinta-1); font: 600 12.5px/1.2 var(--fonte-texto); white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.eti::before { content: ""; flex: none; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--tc); }
+.eti-campo { display: grid; gap: 8px; }
+.eti-lista { display: flex; flex-wrap: wrap; gap: 6px; }
+.eti-lista .eti { min-height: 36px; padding: 0 12px; background: var(--rebaixo); cursor: pointer; }
+.eti-lista .eti.is-on { background: var(--ts); box-shadow: inset 0 0 0 1.5px var(--tc); }
+.eti-lista .eti:focus-visible, .eti-cores button:focus-visible { outline: 2px solid var(--foco); outline-offset: 2px; }
+.eti-cores { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 4px; }
+.og-novo .eti-cores { justify-content: flex-start; }
+.eti-cores button { width: 40px; height: 40px; border: 0; border-radius: 50%; background: none; display: grid; place-items: center; cursor: pointer; }
+.eti-cores button::before { content: ""; width: 24px; height: 24px; border-radius: 50%; background: var(--tc); }
+.eti-cores button.is-on { box-shadow: inset 0 0 0 2px var(--tc); }
+.cad-abas { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; padding: 4px; border-radius: 14px; background: var(--rebaixo); }
+.cad-abas button { min-height: 42px; border: 0; border-radius: 11px; background: none; color: var(--tinta-2); font: inherit; font-weight: 650; cursor: pointer; }
+.cad-abas button.is-on { background: var(--superficie); color: var(--tinta-1); box-shadow: var(--sombra-sm); }
+.pc-etis { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+
+/* Histórico comercial na ficha */
+.hc { display: grid; gap: 14px; }
+.hc-nums { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; margin: 0; }
+.hc-nums div { padding: 10px 12px; border: 1px solid var(--linha); border-radius: 12px; }
+.hc-nums dt { font-size: 12.5px; color: var(--tinta-2); }
+.hc-nums dd { margin: 2px 0 0; font-size: 16px; font-weight: 700; overflow-wrap: anywhere; }
+.hc p { margin: 0; font-size: 13.5px; color: var(--tinta-2); }

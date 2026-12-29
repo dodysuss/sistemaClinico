@@ -13,12 +13,10 @@ import {
   QrCode,
   RefreshCw,
   ShieldCheck,
-  Tv,
   Wallet,
 } from "lucide-react";
 import {
   api,
-  formatCompetencia,
   formatCurrency,
   formatCurrencyReais,
   formatNumberBr,
@@ -49,7 +47,6 @@ const APPT_STATUS_META: Record<string, { label: string; tone: string }> = {
   scheduled: { label: "A confirmar", tone: "warn" },
   confirmed: { label: "Confirmada", tone: "ok" },
   waiting: { label: "Na espera", tone: "info" },
-  called: { label: "Chamada TV", tone: "info" },
   in_progress: { label: "Em consulta", tone: "info" },
   completed: { label: "Concluída", tone: "ok" },
   no_show: { label: "Faltou", tone: "err" },
@@ -330,7 +327,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const clinic = overview?.clinic || ctx.clinic;
   const kpis = overview?.kpis;
   const today = overview?.today;
-  const sus = overview?.susSummary;
   const series = customSeries || overview?.series14d || [];
   const actions = overview?.immediateActions || [];
   const funnel = overview?.funnel || [];
@@ -365,8 +361,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         await api.admin.updateAppointment(act.appointmentId, { depositStatus: "paid" });
         setDoneActionIds((prev) => ({ ...prev, [act.id]: "Sinal baixado" }));
       } else if (act.kind === "waiting_room") {
-        await api.admin.updateAppointment(act.appointmentId, { status: "called" });
-        setDoneActionIds((prev) => ({ ...prev, [act.id]: "Chamado na TV" }));
+        await api.admin.updateAppointment(act.appointmentId, { status: "in_progress" });
+        setDoneActionIds((prev) => ({ ...prev, [act.id]: "Em atendimento" }));
       }
       onRefresh();
     } finally {
@@ -393,7 +389,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const weekStrip = useMemo(() => buildWeekStrip(today?.date), [today?.date]);
   const avgTicket = 440;
   const savedPerYear = Math.round(noShowsPerMonth * avgTicket * 0.75 * 12);
-  const susChanges = (sus?.revokedCount || 0) + (sus?.priceChangesCount || 0);
   const funnelMax = useMemo(
     () => Math.max(1, ...funnel.map((f) => f.estimatedValueCents || 0)),
     [funnel],
@@ -403,7 +398,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     return (
       <div className="bento-card" style={{ padding: 32 }}>
         <h2 className="panel-title">Carregando Raio-X do dia...</h2>
-        <p className="page-sub">Sincronizando caixa, agenda e inteligência DATASUS.</p>
+        <p className="page-sub">Sincronizando caixa e agenda.</p>
       </div>
     );
   }
@@ -437,7 +432,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       <div className="bento-grid-main">
         {/* ================= COLUNA ESQUERDA (PRINCIPAL) ================= */}
         <div className="bento-col-primary">
-          {/* 4 KPIs leves com icones circulares pasteis */}
+          {/* 3 KPIs leves com icones circulares pasteis */}
           <div className="bento-kpi-row">
             <ClinicStat
               icon="shieldCheck"
@@ -466,15 +461,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               value={formatCurrency(kpis.noShowAvoidedCents)}
               sub={`Sinais Pix: ${formatCurrency(kpis.depositsPaid30dCents)}`}
               onClick={() => navigate(adminPathFor("financeiro"))}
-            />
-            <ClinicStat
-              icon="hospital"
-              tone="lilas"
-              label={`Mudanças na tabela SUS ${sus?.latestCompetencia ? formatCompetencia(sus.latestCompetencia) : ""}`}
-              value={formatNumberBr(susChanges)}
-              sub={`${sus?.revokedCount || 0} revogados · ${sus?.priceChangesCount || 0} reajustes`}
-              badge={`+${sus?.newCount || 0} novos`}
-              onClick={() => navigate(adminPathFor("sus"))}
             />
           </div>
 
@@ -576,7 +562,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               disabled={isBusy}
                               onClick={() => handleQuickAction(act)}
                             >
-                              <Tv size={12} /> Chamar TV
+                              Iniciar
                             </button>
                           )}
                           {act.whatsappUrl && (
@@ -598,7 +584,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
               {filteredActions.length === 0 && (
                 <div className="bento-empty">
-                  Nenhuma pendência nesta fila agora.
+                  Nenhuma pendência aqui agora.
                 </div>
               )}
             </div>

@@ -1,4 +1,3 @@
-import { completarServicosSus } from "./datasus.mjs";
 import { createMidiaRouter, createMidiaStatic, ensureMidiaSchema } from "./midia.mjs";
 import { createGestaoRouter } from "./routes-gestao.mjs";
 import fs from "node:fs";
@@ -7,12 +6,29 @@ import { fileURLToPath } from "node:url";
 import cors from "cors";
 import express from "express";
 import { createActiveClinicMiddleware, createAuthRouter, createRateLimiter, createRequireAuth, hardenInstallation } from "./auth.mjs";
-import { createClinicalRedactor, createFilaRouter } from "./fila.mjs";
+import { createClinicalRedactor, createDiaRouter } from "./dia.mjs";
 import { backfillClinicMembers, getDb, openDatabase } from "./db.mjs";
 import { createAdminRouter } from "./routes-admin.mjs";
 import { createGrowthAdminRouter, createPublicApiV1Router } from "./routes-growth.mjs";
 import { createPublicRouter } from "./routes-public.mjs";
-import { createSusAdminRouter } from "./routes-sus.mjs";
+import { createAssinaturas } from "./assinaturas.mjs";
+import { createAutomacoes } from "./automacoes.mjs";
+import { createConfiguracoesRouter, soltarSemSinal } from "./configuracoes.mjs";
+import { createFotos } from "./fotos.mjs";
+import { createClientesRouter, sinaisDosPacientes } from "./clientes.mjs";
+import { createEstoqueRouter } from "./estoque.mjs";
+import { createRecursosRouter } from "./recursos.mjs";
+import { createInjetaveisRouter } from "./injetaveis.mjs";
+import { createModelosRouter } from "./modelos.mjs";
+import { createCaixaRouter } from "./caixa.mjs";
+import { createContasRouter } from "./contas.mjs";
+import { createCadastrosRouter } from "./cadastros.mjs";
+import { ensureHistorico, lembrarAutor } from "./historico.mjs";
+import { createRelatoriosRouter } from "./relatorios.mjs";
+import { createOrigensRouter } from "./origens.mjs";
+import { createRepassesRouter } from "./repasses.mjs";
+import { createLancamentosRouter } from "./lancamentos.mjs";
+import { createPlanosRouter } from "./planos.mjs";
 import { createWhatsAppAdminRouter, createWhatsAppWebhookRouter } from "./routes-whatsapp.mjs";
 import { createWhatsAppService } from "./whatsapp.mjs";
 import { createAiService } from "./ai.mjs";
@@ -39,13 +55,12 @@ const DIST_DIR = path.join(PROJECT_ROOT, "dist");
 export function createApp({
   db: providedDb = null,
   dbPath = process.env.PULSO_DB_PATH,
-  susDbPath = process.env.PULSO_SUS_DB_PATH,
-  datasusDir = process.env.PULSO_DATASUS_DIR,
   autoSeed = true,
   rateLimiter = createRateLimiter(),
   silent = false,
   whatsappDir = undefined,
   examesDir = process.env.PULSO_EXAMES_DIR || path.join(PROJECT_ROOT, "data", "exames"),
+  automacoesPausaMs = undefined,
   midiaDir = process.env.PULSO_MIDIA_DIR || path.join(PROJECT_ROOT, "data", "midia"),
 } = {}) {
   const db = providedDb || (dbPath ? openDatabase(dbPath) : getDb());
@@ -60,6 +75,11 @@ export function createApp({
   const wa = createWhatsAppService(db, { ...(whatsappDir ? { dataDir: whatsappDir } : {}), log: silent ? {} : console });
   const ai = createAiService(db, wa, { log: silent ? {} : console });
   const team = createAtendimentoService(db, wa, { ai });
+
+  // Mesma raiz dos exames: entra no mesmo backup e no mesmo volume.
+  const assinaturas = createAssinaturas(db, { dir: path.join(examesDir, "assinaturas"), wa, team });
+  const fotos = createFotos(db, { dir: path.join(examesDir, "fotos") });
+  const automacoes = createAutomacoes(db, { wa, log: silent ? {} : console, ...(automacoesPausaMs === undefined ? {} : { pausaMs: automacoesPausaMs }) });
 
   const app = express();
   app.disable("x-powered-by");
@@ -82,7 +102,10 @@ export function createApp({
   // Resultado de exame vem com o arquivo (ate 8 MB) dentro do JSON: limite proprio so nesta rota.
   app.use("/api/admin/exames", express.json({ limit: "12mb" }));
   app.use("/api/admin/anexos", express.json({ limit: "12mb" }));
+  app.use("/api/admin/assinaturas", express.json({ limit: "12mb" }));
+  app.use("/api/admin/fotos", express.json({ limit: "12mb" }));
   app.use("/api/admin/midia", express.json({ limit: "8mb" }));
+  app.use("/api/admin/clientes/importar", express.json({ limit: "12mb" }));
 
   // So JSON: sem parser de formulario, um <form> de outro site nao consegue postar na API.
   app.use(
@@ -94,6 +117,9 @@ export function createApp({
       },
     }),
   );
+
+  // O histórico de mudanças precisa saber de quem é o pedido.
+  app.use("/api", lembrarAutor);
 
   const csrfGuard = createCsrfGuard(extraOrigins);
   app.use("/api/auth", csrfGuard);
@@ -108,23 +134,43 @@ export function createApp({
   // Rotas de autenticacao e rotas publicas
   app.use("/api/auth", createAuthRouter(db, { rateLimiter }));
   app.use("/api/public/whatsapp", createWhatsAppWebhookRouter(db, wa));
+  app.use("/api/public/assinar", assinaturas.publico);
   app.use("/api/public", createPublicRouter(db));
   app.use("/api/admin", createClinicalRedactor());
   app.use(
     "/api/admin",
-    createFilaRouter(db, { requireAuth: createRequireAuth(db), activeClinic: createActiveClinicMiddleware(db), examesDir, ai }),
+    createDiaRouter(db, { requireAuth: createRequireAuth(db), activeClinic: createActiveClinicMiddleware(db), examesDir, ai }),
   );
+  app.use("/api/admin/assinaturas", assinaturas.admin);
+  app.use("/api/admin/fotos", fotos.router);
+  app.use("/api/admin/clientes", createClientesRouter(db));
+  app.use("/api/admin/estoque", createEstoqueRouter(db));
+  app.use("/api/admin/recursos", createRecursosRouter(db));
+  app.use("/api/admin/injetaveis", createInjetaveisRouter(db));
+  app.use("/api/admin/configuracoes", createConfiguracoesRouter(db));
+  app.use("/api/admin/automacoes", automacoes.router);
   app.use("/api/admin/primeiro-acesso", createPrimeiroAcessoRouter(db));
   app.use("/api/admin/whatsapp", createWhatsAppAdminRouter(db, wa, ai, team));
-  app.use("/api/admin", createAdminRouter(db));
+  app.use("/api/admin", createAdminRouter(db, {
+      sinaisDosPacientes: (clinicId) => sinaisDosPacientes(db, clinicId),
+      aoApagarPaciente(clinicId, patientId) {
+        assinaturas.apagarDoPaciente(clinicId, patientId);
+        fotos.apagarDoPaciente(clinicId, patientId);
+      },
+    }));
   app.use("/api/admin", createGrowthAdminRouter(db));
   app.use("/api/admin", createGestaoRouter(db));
+  app.use("/api/admin", createModelosRouter(db));
+  app.use("/api/admin", createPlanosRouter(db));
+  app.use("/api/admin", createCaixaRouter(db));
+  app.use("/api/admin", createContasRouter(db));
+  app.use("/api/admin", createRepassesRouter(db));
+  app.use("/api/admin", createLancamentosRouter(db));
+  app.use("/api/admin", createOrigensRouter(db));
+  app.use("/api/admin", createCadastrosRouter(db));
+  app.use("/api/admin", createRelatoriosRouter(db));
+  ensureHistorico(db);
   app.use("/api/admin/midia", createMidiaRouter(db, { midiaDir }));
-  app.use("/api/admin/sus", createSusAdminRouter(db, { susDbPath, packagesDir: datasusDir }));
-  // Base SUS indexada antes de serviço/classificação: completa uma vez, sem travar a subida.
-  setTimeout(() => {
-    try { completarServicosSus({ susDbPath, packagesDir: datasusDir, log: silent ? {} : console }); } catch (err) { if (!silent) console.warn("[pulso] Serviço/classificação SUS:", err.message); }
-  }, 1500).unref?.();
   app.use("/api/v1", createPublicApiV1Router(db));
 
   // 404 explicito para qualquer rota /api nao encontrada
@@ -194,9 +240,9 @@ export function createApp({
     app.get("/", (_req, res) => {
       res.status(200).type("text/html; charset=utf-8").send(`<!doctype html>
 <html lang="pt-BR">
-<head><meta charset="utf-8"><title>Pulso API</title></head>
+<head><meta charset="utf-8"><title>Sistema de Atendimento em Estética</title></head>
 <body style="font-family:system-ui,sans-serif;max-width:600px;margin:48px auto;padding:0 20px;color:#111318;">
-  <h1>Pulso · Servidor ativo</h1>
+  <h1>Sistema de Atendimento em Estética · Servidor ativo</h1>
   <p>A API esta rodando na porta 4320. Compile a interface com <code>npm run build</code> ou rode <code>npm run dev</code>.</p>
   <p><a href="/api/health">/api/health</a> · <a href="/api/public/clinic/dra-helena-vilar">/api/public/clinic/dra-helena-vilar</a></p>
 </body>
@@ -212,7 +258,7 @@ export function createApp({
         code: "INVALID_JSON",
       });
     }
-    if (err?.message === "DUPLICATE_PATIENT_CPF" || err?.message === "DUPLICATE_PATIENT_CNS") {
+    if (err?.message === "DUPLICATE_PATIENT_CPF") {
       return res.status(409).json({
         error: "Já existe um cadastro com este documento na clínica.",
         code: "DUPLICATE_PATIENT_IDENTIFIER",
@@ -229,16 +275,16 @@ export function createApp({
     return res.status(status).type("text/plain").send("Erro interno no servidor.");
   });
 
-  return { app, db, wa, ai, team };
+  return { app, db, wa, ai, team, automacoes };
 }
 
 const isDirectRun = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isDirectRun) {
   const port = Number(process.env.PORT || 4320);
   const host = process.env.HOST || "127.0.0.1";
-  const { app, wa } = createApp();
+  const { app, db, wa, automacoes } = createApp();
   app.listen(port, host, () => {
-    console.log(`Pulso rodando em http://${host}:${port}`);
+    console.log(`Sistema de Atendimento em Estética rodando em http://${host}:${port}`);
     // Avisos de configuração que mais pesam numa instalação de verdade.
     if (isProduction() && !String(process.env.PULSO_TRUST_PROXY || "").trim()) {
       console.warn("[pulso] Atenção: produção sem PULSO_TRUST_PROXY. Atrás de Traefik/Caddy/Dokploy, defina (ex.: PULSO_TRUST_PROXY=1) para o limite de login, a auditoria e o cookie Secure usarem o IP real.");
@@ -247,5 +293,14 @@ if (isDirectRun) {
       console.warn("[pulso] Atenção: aberto na rede sem NODE_ENV=production. Para uso real, rode com NODE_ENV=production.");
     }
     wa.resumeSavedSessions().catch(() => {});
+    automacoes.iniciar();
+    // Horário marcado pelo site sem o sinal no prazo volta a ficar livre.
+    setInterval(() => {
+      try {
+        soltarSemSinal(db);
+      } catch (e) {
+        console.error("[pulso] liberar horários sem sinal:", e?.message);
+      }
+    }, 60_000).unref();
   });
 }

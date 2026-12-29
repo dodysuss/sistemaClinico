@@ -3,20 +3,27 @@ import {
   AlertTriangle,
   ArrowLeft,
   Calendar,
+  Camera,
   Check,
+  ClipboardList,
   Copy,
   Download,
   FileText,
+  FileSignature,
   FlaskConical,
   LayoutDashboard,
   MessageCircle,
   Paperclip,
   Plus,
+  ShoppingBag,
+  Layers,
   Printer,
   Save,
   ShieldAlert,
   Stethoscope,
+  Syringe,
   Trash2,
+  UserRound,
   Wallet,
   X,
 } from "lucide-react";
@@ -27,36 +34,25 @@ import {
   formatDateBr,
   type AdminContextResponse,
 } from "../lib/api";
-import { BodyMap, bodyMarkSummary, type BodyMark, type BodyMarkHistory } from "./BodyMap";
+import { EscolherEtiquetas } from "./Cadastros";
+import { HistoricoComercial } from "./HistoricoComercial";
+import { navigate } from "../lib/router";
+import { ComoConheceu } from "./ComoConheceu";
 import { ExamesPanel } from "./ExamesPanel";
 import { AnexosPanel } from "./AnexosPanel";
-import { ProblemasPanel } from "./ProblemasPanel";
 import { FolhaDeRosto } from "./FolhaDeRosto";
+import { AssinaturasPanel } from "./AssinaturasPanel";
 import { ConsentimentosPanel } from "./ConsentimentosPanel";
 import { DocumentoClinico, type DocPrescriptionItem } from "./DocumentoClinico";
-import { OdontogramaPanel } from "./especialidades/OdontogramaPanel";
-import { CardioPanel, type CardioHistoryPoint } from "./especialidades/CardioPanel";
-import { FisioPanel } from "./especialidades/FisioPanel";
-import { SpecialtySummary } from "./especialidades/SpecialtySummary";
-import { SusTraceabilityBar, type SusValidationState } from "./especialidades/SusTraceabilityBar";
-import { ProtocolosPanel } from "./especialidades/ProtocolosPanel";
-import { ClinicalProvenancePanel } from "./especialidades/ClinicalProvenancePanel";
+import { ClinicalProvenancePanel } from "./ClinicalProvenancePanel";
 import type { ContractPayer, StructuredAllergy, StructuredMedication } from "../lib/api";
 import { checkPrescriptionCds, type PrescriptionType, type RxDraftItem } from "../lib/cds-farmaco";
-import {
-  SPECIALTIES,
-  detectSpecialtyKey,
-  hasSpecialtyContent,
-  type CardioData,
-  type FisioData,
-  type OdontoData,
-  type SpecialtyData,
-  type SpecialtyKey,
-  type ToothEntry,
-} from "../lib/especialidades";
+import { FichasPanel } from "./ficha/FichasPanel";
+import { FotosPanel } from "./ficha/FotosPanel";
+import { InjetaveisPanel } from "./ficha/InjetaveisPanel";
+import { PlanosPanel } from "./ficha/PlanosPanel";
+import { nomeDaForma } from "../lib/pagamento";
 import { accessesOf, canSeeClinical } from "../lib/spaces";
-import { SigtapPicker } from "./SigtapPicker";
-import { CidPicker } from "./CidPicker";
 
 interface PatientDetailPayload {
   clinic?: {
@@ -77,8 +73,7 @@ interface PatientDetailPayload {
     cpf?: string;
     birthDate?: string;
     sex?: string;
-    cns?: string;
-    /** Prefeitura/convênio padrão: as consultas já nascem com esse "Pago por". */
+    /** Convênio padrão: as consultas já nascem com esse "Pago por". */
     contractId?: string | null;
     motherName?: string;
     socialName?: string;
@@ -91,7 +86,6 @@ interface PatientDetailPayload {
       complement?: string;
       neighborhood?: string;
       city?: string;
-      cityIbge?: string;
       state?: string;
     };
     addressLine?: string;
@@ -112,6 +106,9 @@ interface PatientDetailPayload {
     tags?: string[];
     notes?: string;
     whatsappUrl?: string;
+    autoMessages?: boolean;
+    /** Pode agendar sozinho pelo link da clínica. */
+    onlineBooking?: boolean;
   };
   redacted?: boolean;
   structuredAllergies?: StructuredAllergy[];
@@ -120,10 +117,9 @@ interface PatientDetailPayload {
     id: string;
     startsAt: string;
     status: string;
-    risk?: string;
-    escuta?: import("../lib/api").Escuta;
-    serviceTitle?: string;
-    professionalName?: string;
+    kind?: string;
+    service?: { name?: string } | null;
+    professional?: { name?: string } | null;
     priceCents?: number;
     depositStatus?: string;
   }>;
@@ -138,16 +134,8 @@ interface PatientDetailPayload {
     objective?: string;
     assessment?: string;
     plan?: string;
-    cidCode?: string;
-    cidLabel?: string;
-    ciap2Code?: string;
-    ciap2Label?: string;
-    sigtapCode?: string;
-    sigtapLabel?: string;
     prescription?: DocPrescriptionItem[];
-    bodyMarks?: BodyMark[];
-    specialtyKey?: SpecialtyKey;
-    specialtyData?: SpecialtyData;
+    bodyMarks?: Array<{ label: string; note?: string }>;
     status?: "draft" | "finalized";
     finalizedAt?: string | null;
     finalizedByUserId?: string | null;
@@ -163,6 +151,7 @@ interface PatientDetailPayload {
     token: string;
     title: string;
     status: string;
+    saleId?: string | null;
     totalCents: number;
     createdAt: string;
     publicUrl?: string;
@@ -189,32 +178,56 @@ const STAGES = [
   { key: "retorno_vip", label: "Retorno VIP" },
 ];
 
-type DrawerTab = "folha" | "resumo" | "prontuario" | "exames" | "anexos" | "propostas" | "financeiro";
+const ORIGENS = [
+  ["site", "Site"], ["google", "Google"], ["instagram", "Instagram"], ["facebook", "Facebook"], ["whatsapp", "WhatsApp"],
+  ["indicacao", "Indicação"], ["balcao", "Passou na clínica"], ["manual", "Cadastro da equipe"], ["importacao", "Planilha importada"],
+];
+
+type DrawerTab =
+  | "folha"
+  | "resumo"
+  | "atendimentos"
+  | "anamnese"
+  | "prontuario"
+  | "fotos"
+  | "injetaveis"
+  | "planos"
+  | "propostas"
+  | "financeiro"
+  | "assinaturas"
+  | "exames"
+  | "anexos";
+
+const STATUS_ATENDIMENTO: Record<string, { l: string; c: string }> = {
+  scheduled: { l: "Agendado", c: "badge-neutral" },
+  confirmed: { l: "Confirmado", c: "badge-info" },
+  waiting: { l: "Na clínica", c: "badge-warn" },
+  in_progress: { l: "Em atendimento", c: "badge-warn" },
+  completed: { l: "Atendido", c: "badge-ok" },
+  no_show: { l: "Faltou", c: "badge-err" },
+  cancelled: { l: "Cancelado", c: "badge-neutral" },
+};
+const STATUS_ORCAMENTO: Record<string, string> = { draft: "Rascunho", sent: "Enviado", viewed: "Visto", accepted: "Aceito", paid: "Pago", declined: "Recusado", rejected: "Recusado", expired: "Vencido" };
 
 type DesfechoTipo = "liberar" | "retorno" | "encaminhar";
-
-interface SusMatch {
-  code: string;
-  formattedCode?: string;
-  label: string;
-  priceCents?: number;
-}
 
 export const PatientDrawer360: React.FC<{
   patientId: string | null;
   context: AdminContextResponse | null;
   onClose: () => void;
   onChanged: () => void;
-  /** Aberta pela fila: o profissional esta atendendo esta consulta e finaliza por aqui. */
+  /** Aberta pelos atendimentos do dia: o profissional esta atendendo esta consulta e finaliza por aqui. */
   atendimento?: { appointmentId: string; onFinished?: () => void } | null;
   /** Tela cheia (pagina do atendimento), em vez da gaveta por cima da lista. */
   asPage?: boolean;
-}> = ({ patientId, context, onClose, onChanged, atendimento = null, asPage = false }) => {
+  /** Aba em que a ficha abre. */
+  initialTab?: DrawerTab;
+}> = ({ patientId, context, onClose, onChanged, atendimento = null, asPage = false, initialTab }) => {
   const accesses = accessesOf(context?.clinics, context?.clinic?.id);
   const isGestao = accesses.includes("gestao");
   const canMoney = isGestao || accesses.includes("recepcao");
   const canPlans = canMoney || accesses.includes("profissional");
-  const canProblems = isGestao || accesses.includes("profissional");
+  const canProntuario = isGestao || accesses.includes("profissional");
   const myProfessionalId = context?.clinics?.find((c) => c.id === context?.clinic?.id)?.professionalId || "";
   const [data, setData] = useState<PatientDetailPayload | null>(null);
   const [payers, setPayers] = useState<ContractPayer[]>([]);
@@ -244,8 +257,9 @@ export const PatientDrawer360: React.FC<{
     cpf: "",
     birthDate: "",
     sex: "",
-    cns: "",
     contractId: "",
+    source: "",
+    tags: "",
     motherName: "",
     socialName: "",
     raceColor: "",
@@ -256,7 +270,6 @@ export const PatientDrawer360: React.FC<{
     addrComplement: "",
     addrNeighborhood: "",
     addrCity: "",
-    addrCityIbge: "",
     addrState: "",
     emergName: "",
     emergRelationship: "",
@@ -270,7 +283,9 @@ export const PatientDrawer360: React.FC<{
     notes: "",
   });
 
-  // Prontuário SOAP + CID-10 + SIGTAP
+  /** Veio do "Paciente responde" das fichas: abre o envio já no formulário. */
+  const [enviarFicha, setEnviarFicha] = useState(false);
+  // Evolução do prontuário
   const [soap, setSoap] = useState({
     type: "evolucao",
     professionalId: "",
@@ -302,29 +317,9 @@ export const PatientDrawer360: React.FC<{
       window.removeEventListener("pulso:soap-inserir", inserir);
     };
   }, []);
-  const [cidQuery, setCidQuery] = useState("");
-  const [cidMatches, setCidMatches] = useState<SusMatch[]>([]);
-  const [selectedCid, setSelectedCid] = useState<SusMatch | null>(null);
-  const [ciap2Query, setCiap2Query] = useState("");
-  const [ciap2Matches, setCiap2Matches] = useState<SusMatch[]>([]);
-  const [selectedCiap2, setSelectedCiap2] = useState<SusMatch | null>(null);
-  const [sigtapQuery, setSigtapQuery] = useState("");
-  const [sigtapMatches, setSigtapMatches] = useState<SusMatch[]>([]);
-  const [selectedSigtap, setSelectedSigtap] = useState<SusMatch | null>(null);
-  // Serviços da clínica que já têm código SUS: atalho para o procedimento mais comum.
-  const [clinicSvcs, setClinicSvcs] = useState<Array<{ name: string; code: string; label: string }>>([]);
-  const [bodyMarks, setBodyMarks] = useState<BodyMark[]>([]);
-  const [specialtyKey, setSpecialtyKey] = useState<SpecialtyKey>("geral");
-  const [activeCbo, setActiveCbo] = useState<string>("");
-  const [specialtyData, setSpecialtyData] = useState<SpecialtyData>({});
-  const [susValidation, setSusValidation] = useState<SusValidationState | null>(null);
   const [amendFor, setAmendFor] = useState<string | null>(null);
   const [amendReason, setAmendReason] = useState("");
   const [amendContent, setAmendContent] = useState("");
-  // Retificação do faturamento SUS no adendo (o BPA passa a usar estes valores).
-  const [amendSigtap, setAmendSigtap] = useState({ code: "", name: "" });
-  const [amendCid, setAmendCid] = useState({ code: "", name: "" });
-  const [amendSus, setAmendSus] = useState(false);
   const emptyRxItem = (): RxDraftItem => ({
     drug: "",
     dcbCode: "",
@@ -394,8 +389,9 @@ export const PatientDrawer360: React.FC<{
         cpf: p.cpf || "",
         birthDate: p.birthDate || "",
         sex: p.sex || "",
-        cns: p.cns || "",
         contractId: p.contractId || "",
+        source: p.source || "",
+        tags: (p.tags || []).join(", "),
         motherName: p.motherName || "",
         socialName: p.socialName || "",
         raceColor: p.raceColor || "",
@@ -406,7 +402,6 @@ export const PatientDrawer360: React.FC<{
         addrComplement: p.address?.complement || "",
         addrNeighborhood: p.address?.neighborhood || "",
         addrCity: p.address?.city || "",
-        addrCityIbge: p.address?.cityIbge || "",
         addrState: p.address?.state || "",
         emergName: p.emergencyContact?.name || "",
         emergRelationship: p.emergencyContact?.relationship || "",
@@ -422,25 +417,6 @@ export const PatientDrawer360: React.FC<{
       const activeProfId = soap.professionalId || myProfessionalId || context?.professionals?.[0]?.id || "";
       if (!soap.professionalId && activeProfId) {
         setSoap((prev) => ({ ...prev, professionalId: activeProfId }));
-      }
-      const activeProf = context?.professionals?.find((pr) => pr.id === activeProfId) as
-        | { id: string; role?: string; specialtyKey?: string; cboCode?: string }
-        | undefined;
-      const detected = detectSpecialtyKey(
-        activeProf?.specialtyKey,
-        activeProf?.role,
-        res.clinic?.specialty || context?.clinic?.specialty,
-        activeProf?.cboCode,
-      );
-      setSpecialtyKey(detected);
-      setActiveCbo(activeProf?.cboCode || SPECIALTIES[detected].cboDefault);
-      if (detected === "fisioterapia") {
-        const lastFisio = (res.notes || []).find((n) => n.specialtyKey === "fisioterapia")?.specialtyData as FisioData | undefined;
-        if (lastFisio?.sessaoAtual) {
-          setSpecialtyData((prev) =>
-            Object.keys(prev).length ? prev : { sessaoAtual: lastFisio.sessaoAtual! + 1, totalSessoes: lastFisio.totalSessoes },
-          );
-        }
       }
     } catch (err) {
       if (
@@ -494,101 +470,19 @@ export const PatientDrawer360: React.FC<{
 
   useEffect(() => {
     if (patientId) {
-      setTab(canSeeClinical(accesses) ? (atendimento ? "prontuario" : "folha") : "resumo");
+      setTab(initialTab ?? (canSeeClinical(accesses) ? (atendimento ? "prontuario" : "folha") : "resumo"));
       setDesfecho((d) => ({ ...d, open: false, tipo: "liberar", recado: "", encaminhamento: "" }));
       setFeedback(null);
       setEncounterAt("");
       setEncounterModality("");
       setTelemedicineAcknowledged(false);
-      loadPatient();
     }
+    // Só quando troca de paciente: recarregar os dados não pode tirar a pessoa da aba em que está.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [patientId]);
+  useEffect(() => {
+    if (patientId) void loadPatient();
   }, [patientId, loadPatient]);
-
-  // Autocomplete CID-10 real (15.615 códigos)
-  useEffect(() => {
-    const q = cidQuery.trim();
-    if (q.length < 2) {
-      setCidMatches([]);
-      return;
-    }
-    const timer = window.setTimeout(async () => {
-      try {
-        const res = await api.sus.search({ q, type: "cid", limit: 8 });
-        const rows = (res.cids || []) as Array<Record<string, unknown>>;
-        setCidMatches(
-          rows.map((r) => ({
-            code: String(r.codigo || r.code || ""),
-            label: String(r.descricao || r.label || ""),
-          })),
-        );
-      } catch {
-        setCidMatches([]);
-      }
-    }, 220);
-    return () => window.clearTimeout(timer);
-  }, [cidQuery]);
-
-  useEffect(() => {
-    // Só quem tem acesso clínico usa o campo SIGTAP (a recepção nem vê o prontuário).
-    if (!canSeeClinical(accesses) || !patientId) return;
-    let alive = true;
-    api.growth
-      .clinicServices()
-      .then((r) => {
-        if (!alive) return;
-        setClinicSvcs(r.services.filter((sv) => sv.sigtapCode).map((sv) => ({ name: sv.name, code: sv.sigtapCode, label: sv.sigtapName || sv.name })));
-      })
-      .catch(() => alive && setClinicSvcs([]));
-    return () => {
-      alive = false;
-    };
-  }, [accesses.join(), patientId]);
-
-  const fmtSigtap = (c: string) =>
-    c.length === 10 ? `${c.slice(0, 2)}.${c.slice(2, 4)}.${c.slice(4, 6)}.${c.slice(6, 9)}-${c.slice(9)}` : c;
-
-  // Autocomplete SIGTAP/SUS real (5.572 procedimentos)
-  useEffect(() => {
-    const q = sigtapQuery.trim();
-    if (q.length < 2) {
-      setSigtapMatches([]);
-      return;
-    }
-    const timer = window.setTimeout(async () => {
-      try {
-        const res = await api.sus.search({ q, type: "sigtap", limit: 8 });
-        const rows = ((res as unknown as { procedures?: Array<Record<string, unknown>> }).procedures || res.sigtap || []) as Array<Record<string, unknown>>;
-        setSigtapMatches(
-          rows.map((r) => ({
-            code: String(r.codigo || ""),
-            formattedCode: String(r.codigoFormatado || r.codigo || ""),
-            label: String(r.descricao || ""),
-            priceCents: Number(r.valorTotalCents || r.valorAmbCents || 0),
-          })),
-        );
-      } catch {
-        setSigtapMatches([]);
-      }
-    }, 220);
-    return () => window.clearTimeout(timer);
-  }, [sigtapQuery]);
-
-  useEffect(() => {
-    const q = ciap2Query.trim();
-    if (q.length < 2) {
-      setCiap2Matches([]);
-      return;
-    }
-    const timer = window.setTimeout(async () => {
-      try {
-        const res = await api.sus.searchCiap2(q, 8);
-        setCiap2Matches((res.items || []).map((i) => ({ code: i.code, label: i.label })));
-      } catch {
-        setCiap2Matches([]);
-      }
-    }, 220);
-    return () => window.clearTimeout(timer);
-  }, [ciap2Query]);
 
   if (!patientId) return null;
 
@@ -656,7 +550,8 @@ export const PatientDrawer360: React.FC<{
         cpf: form.cpf,
         birthDate: form.birthDate,
         sex: form.sex,
-        cns: form.cns,
+        source: form.source,
+        tags: form.tags.split(",").map((t) => t.trim()).filter(Boolean),
         ...(payers.length || form.contractId ? { contractId: form.contractId || null } : {}),
         motherName: form.motherName,
         socialName: form.socialName,
@@ -669,7 +564,6 @@ export const PatientDrawer360: React.FC<{
           complement: form.addrComplement,
           neighborhood: form.addrNeighborhood,
           city: form.addrCity,
-          cityIbge: form.addrCityIbge,
           state: form.addrState,
         },
         emergencyContact: {
@@ -701,18 +595,12 @@ export const PatientDrawer360: React.FC<{
   const handleAddNote = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!patient) return;
-    const hasEsp = hasSpecialtyContent(specialtyKey, specialtyData);
-    if (susValidation?.blocking) {
-      setFeedback({ kind: "err", msg: `Bloqueado pelo Validador SUS: ${susValidation.failMessages[0] || "CBO/CID incompatível com o procedimento SIGTAP."}` });
-      return;
-    }
-    if (!soap.subjective.trim() && !soap.objective.trim() && !soap.assessment.trim() && !soap.plan.trim() && bodyMarks.length === 0 && !hasEsp) {
-      setFeedback({ kind: "err", msg: "Preencha ao menos um campo da evolução, especialidade ou mapa do corpo." });
+    if (!soap.subjective.trim() && !soap.objective.trim() && !soap.assessment.trim() && !soap.plan.trim()) {
+      setFeedback({ kind: "err", msg: "Preencha ao menos um campo da evolução." });
       return;
     }
     try {
-      const qtcVal = specialtyKey === "cardiologia" ? (specialtyData as CardioData)?.ecg?.qtcMs : undefined;
-      const cdsFlagged = checkPrescriptionCds(rxItems, patient.allergies, patient.medications, qtcVal);
+      const cdsFlagged = checkPrescriptionCds(rxItems, patient.allergies, patient.medications);
       const cleanRx = rxItems
         .filter((r) => r.drug.trim() || (r.activeIngredient || "").trim())
         .map((r) => {
@@ -747,32 +635,15 @@ export const PatientDrawer360: React.FC<{
         objective: soap.objective,
         assessment: soap.assessment,
         plan: soap.plan,
-        cidCode: selectedCid?.code || "",
-        cidLabel: selectedCid?.label || "",
-        ciap2Code: selectedCiap2?.code || "",
-        ciap2Label: selectedCiap2?.label || "",
-        sigtapCode: selectedSigtap?.code || "",
-        sigtapLabel: selectedSigtap?.label || "",
         prescription: cleanRx,
-        bodyMarks,
-        specialtyKey,
-        specialtyData: hasEsp ? specialtyData : {},
       });
       setSoap((s) => ({ ...s, subjective: "", objective: "", assessment: "", plan: "" }));
       setEncounterAt("");
       setEncounterModality("");
       setTelemedicineAcknowledged(false);
-      setSelectedCid(null);
-      setSelectedCiap2(null);
-      setSelectedSigtap(null);
-      setCidQuery("");
-      setCiap2Query("");
-      setSigtapQuery("");
       setRxItems([emptyRxItem()]);
       setDcbSuggestions({});
       setCdsOverrideReason("");
-      setBodyMarks([]);
-      setSpecialtyData({});
       setFeedback({ kind: "ok", msg: "Evolução registrada no prontuário." });
       await loadPatient();
       onChanged();
@@ -792,7 +663,7 @@ export const PatientDrawer360: React.FC<{
         unitCents: Math.round((parseFloat(it.unitReais.replace(",", ".")) || 0) * 100),
       }));
     if (!propTitle.trim() || validItems.length === 0) {
-      setFeedback({ kind: "err", msg: "Informe o título e ao menos um item do plano." });
+      setFeedback({ kind: "err", msg: "Informe o título e ao menos um item do orçamento." });
       return;
     }
     try {
@@ -804,11 +675,11 @@ export const PatientDrawer360: React.FC<{
       setPropTitle("");
       setPropNotes("");
       setPropItems([{ title: "", qty: 1, unitReais: "" }]);
-      setFeedback({ kind: "ok", msg: "Proposta criada com link Pix pronto." });
+      setFeedback({ kind: "ok", msg: "Orçamento criado com link Pix pronto." });
       await loadPatient();
       onChanged();
     } catch (err) {
-      setFeedback({ kind: "err", msg: err instanceof Error ? err.message : "Erro ao criar proposta." });
+      setFeedback({ kind: "err", msg: err instanceof Error ? err.message : "Erro ao criar orçamento." });
     }
   };
 
@@ -827,7 +698,7 @@ export const PatientDrawer360: React.FC<{
     }
     setDesfecho((d) => ({ ...d, busy: true }));
     try {
-      await api.fila.finalizar(atendimento.appointmentId, {
+      await api.dia.finalizar(atendimento.appointmentId, {
         tipo: desfecho.tipo,
         retornoDias: desfecho.tipo === "retorno" ? Number(desfecho.retornoDias) || 30 : undefined,
         encaminhamento: desfecho.encaminhamento,
@@ -842,11 +713,26 @@ export const PatientDrawer360: React.FC<{
     }
   };
 
-  const markHistory: BodyMarkHistory[] = (data?.notes || []).flatMap((n) =>
-    (n.bodyMarks || []).map((m) => ({ ...m, date: n.createdAt })),
-  );
-
   const clinical = canSeeClinical(accesses) && !data?.redacted;
+
+  const n = (v?: unknown[]) => (v?.length ? ` (${v.length})` : "");
+  const abas = (
+    [
+      clinical && { id: "folha", label: "Resumo", Icon: LayoutDashboard },
+      { id: "resumo", label: "Cadastro", Icon: UserRound },
+      { id: "atendimentos", label: `Atendimentos${n(data?.appointments)}`, Icon: Calendar },
+      clinical && { id: "anamnese", label: "Fichas", Icon: ClipboardList },
+      clinical && { id: "prontuario", label: `Prontuário${n(data?.notes)}`, Icon: Stethoscope },
+      clinical && { id: "fotos", label: "Antes e depois", Icon: Camera },
+      clinical && { id: "injetaveis", label: "Injetáveis", Icon: Syringe },
+      { id: "planos", label: "Planos", Icon: Layers },
+      canPlans && { id: "propostas", label: `Orçamentos${n(data?.proposals)}`, Icon: FileText },
+      canMoney && { id: "financeiro", label: "Financeiro", Icon: Wallet },
+      { id: "assinaturas", label: "Contratos e termos", Icon: FileSignature },
+      { id: "exames", label: "Exames", Icon: FlaskConical },
+      clinical && { id: "anexos", label: "Anexos", Icon: Paperclip },
+    ] as Array<false | { id: DrawerTab; label: string; Icon: typeof Calendar }>
+  ).filter((x): x is { id: DrawerTab; label: string; Icon: typeof Calendar } => Boolean(x));
 
   const totalPaidCents = (data?.transactions || [])
     .filter((t) => t.type === "income" && t.status === "paid")
@@ -881,7 +767,7 @@ export const PatientDrawer360: React.FC<{
                 </div>
                 {asPage ? (
                   <button type="button" className="btn btn-secondary btn-sm p360-back" onClick={onClose}>
-                    <ArrowLeft size={15} /> Voltar para a fila
+                    <ArrowLeft size={15} /> Voltar para os atendimentos
                   </button>
                 ) : (
                   <button type="button" className="pulso-icon-btn" onClick={onClose} aria-label="Fechar ficha">
@@ -948,80 +834,19 @@ export const PatientDrawer360: React.FC<{
             </div>
           </div>
 
-          <div className="p360-tabs" role="tablist">
-            {clinical && (
+          <div className="p360-tabs" role="tablist" aria-label="Partes da ficha">
+            {abas.map(({ id, label, Icon }) => (
               <button
+                key={id}
                 type="button"
                 role="tab"
-                aria-selected={tab === "folha"}
-                className={`p360-tab${tab === "folha" ? " is-active" : ""}`}
-                onClick={() => setTab("folha")}
+                aria-selected={tab === id}
+                className={`p360-tab${tab === id ? " is-active" : ""}`}
+                onClick={() => { setEnviarFicha(false); setTab(id); }}
               >
-                <LayoutDashboard size={14} /> Folha de rosto
+                {Icon && <Icon size={14} />} {label}
               </button>
-            )}
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === "resumo"}
-              className={`p360-tab${tab === "resumo" ? " is-active" : ""}`}
-              onClick={() => setTab("resumo")}
-            >
-              {clinical ? "Cadastro & Triagem" : "Cadastro"}
-            </button>
-            {clinical && (
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tab === "prontuario"}
-                className={`p360-tab${tab === "prontuario" ? " is-active" : ""}`}
-                onClick={() => setTab("prontuario")}
-              >
-                <Stethoscope size={14} /> Prontuário ({data?.notes?.length || 0})
-              </button>
-            )}
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === "exames"}
-              className={`p360-tab${tab === "exames" ? " is-active" : ""}`}
-              onClick={() => setTab("exames")}
-            >
-              <FlaskConical size={14} /> Exames
-            </button>
-            {clinical && (
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tab === "anexos"}
-                className={`p360-tab${tab === "anexos" ? " is-active" : ""}`}
-                onClick={() => setTab("anexos")}
-              >
-                <Paperclip size={14} /> Anexos
-              </button>
-            )}
-            {canPlans && (
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === "propostas"}
-              className={`p360-tab${tab === "propostas" ? " is-active" : ""}`}
-              onClick={() => setTab("propostas")}
-            >
-              <FileText size={14} /> Planos ({data?.proposals?.length || 0})
-            </button>
-            )}
-            {canMoney && (
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === "financeiro"}
-              className={`p360-tab${tab === "financeiro" ? " is-active" : ""}`}
-              onClick={() => setTab("financeiro")}
-            >
-              <Wallet size={14} /> Financeiro
-            </button>
-            )}
+            ))}
           </div>
 
           <div className="drawer-body">
@@ -1113,7 +938,7 @@ export const PatientDrawer360: React.FC<{
                     <span className="p360-kpi-val mono">{formatCurrency(totalPaidCents)}</span>
                   </div>
                   <div className="p360-kpi-cell">
-                    <span className="p360-kpi-label">Consultas</span>
+                    <span className="p360-kpi-label">Atendimentos</span>
                     <span className="p360-kpi-val mono">{data?.appointments?.length || 0}</span>
                   </div>
                 </div>
@@ -1126,9 +951,50 @@ export const PatientDrawer360: React.FC<{
                     medications={patient.medications}
                     bloodType={patient.bloodType}
                     notes={data?.notes || []}
-                    appointments={(data?.appointments || []) as never}
                     onOpenTab={(t) => setTab(t)}
-                    canEditProblems={canProblems}
+                  />
+                )}
+
+                {tab === "atendimentos" && (
+                  <div className="p360-section">
+                    <h3 className="p360-section-title">Atendimentos</h3>
+                    {(data?.appointments || []).length === 0 && <p className="asp-vazio">Nenhum atendimento ainda.</p>}
+                    <div className="p360-list">
+                      {(data?.appointments || []).map((a) => {
+                        const st = STATUS_ATENDIMENTO[a.status] || { l: a.status, c: "badge-neutral" };
+                        return (
+                          <div key={a.id} className="p360-list-row">
+                            <div className="p360-row-top">
+                              <div>
+                                <strong>{a.service?.name || "Atendimento"}</strong>
+                                <div className="es-fraco">
+                                  {new Date(a.startsAt).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}
+                                  {a.professional?.name ? ` · ${a.professional.name}` : ""}
+                                  {canMoney && a.priceCents ? ` · ${formatCurrency(a.priceCents)}` : ""}
+                                </div>
+                              </div>
+                              <span className={`badge ${st.c}`}>{st.l}</span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {tab === "anamnese" && patient && clinical && <FichasPanel patientId={patient.id} appointmentId={atendimento?.appointmentId} onEnviar={() => { setEnviarFicha(true); setTab("assinaturas"); }} />}
+                {tab === "fotos" && patient && clinical && <FotosPanel patientId={patient.id} appointmentId={atendimento?.appointmentId} />}
+                {tab === "injetaveis" && patient && clinical && <InjetaveisPanel patientId={patient.id} appointmentId={atendimento?.appointmentId} />}
+                {tab === "planos" && patient && (
+                  <PlanosPanel
+                    patientId={patient.id}
+                    appointmentId={atendimento?.appointmentId}
+                    canMoney={canMoney}
+                    isGestao={isGestao}
+                    onChanged={() => {
+                      void loadPatient();
+                      onChanged();
+                    }}
                   />
                 )}
 
@@ -1192,7 +1058,7 @@ export const PatientDrawer360: React.FC<{
                         />
                       </div>
                       <div>
-                        <label className="field-label">Sexo biológico (SUS/JCI)</label>
+                        <label className="field-label">Sexo biológico </label>
                         <select
                           className="select"
                           value={form.sex}
@@ -1204,19 +1070,9 @@ export const PatientDrawer360: React.FC<{
                           <option value="I">Indeterminado / Outro</option>
                         </select>
                       </div>
-                      <div>
-                        <label className="field-label">CNS (Cartão Nacional de Saúde)</label>
-                        <input
-                          className="input"
-                          placeholder="15 dígitos"
-                          maxLength={15}
-                          value={form.cns}
-                          onChange={(e) => setForm({ ...form, cns: e.target.value.replace(/\D/g, "") })}
-                        />
-                      </div>
                       {(payers.length > 0 || form.contractId) && (
                         <div>
-                          <label className="field-label">Encaminhado por (prefeitura/convênio)</label>
+                          <label className="field-label">Convênio</label>
                           <select className="select" value={form.contractId} onChange={(e) => setForm({ ...form, contractId: e.target.value })}>
                             <option value="">Particular</option>
                             {payers.map((pg) => (
@@ -1224,14 +1080,27 @@ export const PatientDrawer360: React.FC<{
                             ))}
                             {form.contractId && !payers.some((pg) => pg.id === form.contractId) && <option value={form.contractId}>Contrato encerrado</option>}
                           </select>
-                          <span className="field-hint">As próximas consultas já saem com este "Pago por" e entram no BPA da prefeitura.</span>
+                          <span className="field-hint">As próximas consultas já saem com este "Pago por".</span>
                         </div>
                       )}
+                      <div>
+                        <label className="field-label" htmlFor="p360-origem">Canal de chegada</label>
+                        <select id="p360-origem" className="select" value={form.source} onChange={(e) => setForm({ ...form, source: e.target.value })}>
+                          {!ORIGENS.some(([k]) => k === form.source) && <option value={form.source}>{form.source || "Não informado"}</option>}
+                          {ORIGENS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                        </select>
+                      </div>
+                      <ComoConheceu patientId={patientId} />
+                      <div>
+                        <label className="field-label" htmlFor="p360-etiquetas">Etiquetas</label>
+                        <EscolherEtiquetas id="p360-etiquetas" valor={form.tags} onChange={(tags) => setForm((f) => ({ ...f, tags }))} />
+                        <span className="field-hint">Toque para pôr ou tirar e salve o cadastro. A recepção vê: não use para informação de saúde.</span>
+                      </div>
                       <div>
                         <label className="field-label">Nome da mãe</label>
                         <input
                           className="input"
-                          placeholder="Identificador secundário JCI/SUS"
+                          placeholder="Ajuda a diferenciar homônimos"
                           value={form.motherName}
                           onChange={(e) => setForm({ ...form, motherName: e.target.value })}
                         />
@@ -1245,7 +1114,7 @@ export const PatientDrawer360: React.FC<{
                         />
                       </div>
                       <div>
-                        <label className="field-label">Raça / Cor (IBGE/SUS)</label>
+                        <label className="field-label">Raça / Cor</label>
                         <select
                           className="select"
                           value={form.raceColor}
@@ -1261,7 +1130,7 @@ export const PatientDrawer360: React.FC<{
                         </select>
                       </div>
                       <div>
-                        <label className="field-label">Nacionalidade (SUS)</label>
+                        <label className="field-label">Nacionalidade</label>
                         <select
                           className="select"
                           value={form.nationality}
@@ -1275,7 +1144,7 @@ export const PatientDrawer360: React.FC<{
 
                       <div className="p360-span-2" style={{ marginTop: 8, paddingTop: 10, borderTop: "1px solid var(--border, #e5e7eb)" }}>
                         <strong style={{ fontSize: 12, color: "var(--muted, #64748b)", textTransform: "uppercase", letterSpacing: 0.4 }}>
-                          Endereço do paciente (Receita Controlada · BPA-I)
+                          Endereço do paciente (usado na receita controlada)
                         </strong>
                       </div>
                       <div>
@@ -1344,17 +1213,6 @@ export const PatientDrawer360: React.FC<{
                           ))}
                         </select>
                       </div>
-                      <div>
-                        <label className="field-label">Código IBGE (opcional · 7 dígitos)</label>
-                        <input
-                          className="input mono"
-                          placeholder="Ex: 3550308"
-                          maxLength={7}
-                          value={form.addrCityIbge}
-                          onChange={(e) => setForm({ ...form, addrCityIbge: e.target.value.replace(/\D/g, "") })}
-                        />
-                      </div>
-
                       <div className="p360-span-2" style={{ marginTop: 8, paddingTop: 10, borderTop: "1px solid var(--border, #e5e7eb)" }}>
                         <strong style={{ fontSize: 12, color: "var(--muted, #64748b)", textTransform: "uppercase", letterSpacing: 0.4 }}>
                           Contato de emergência / Responsável legal
@@ -1461,6 +1319,45 @@ export const PatientDrawer360: React.FC<{
                   </form>
                 )}
 
+                {tab === "assinaturas" && patient?.id && <AssinaturasPanel patientId={patient.id} clinical={clinical} aberto={enviarFicha} />}
+
+                {tab === "resumo" && patient && canMoney && (
+                  <label className="es-caixa es-check">
+                    <input
+                      type="checkbox"
+                      checked={patient.autoMessages !== false}
+                      onChange={async (e) => {
+                        try {
+                          await api.automacoes.paciente(patient.id, e.target.checked);
+                          setFeedback({ kind: "ok", msg: e.target.checked ? "O paciente volta a receber as mensagens automáticas." : "O paciente não recebe mais mensagens automáticas." });
+                          await loadPatient();
+                        } catch (err) {
+                          setFeedback({ kind: "err", msg: err instanceof Error ? err.message : "Não deu certo." });
+                        }
+                      }}
+                    />
+                    Recebe mensagens automáticas no WhatsApp
+                  </label>
+                )}
+                {tab === "resumo" && patient && canMoney && (
+                  <label className="es-caixa es-check">
+                    <input
+                      type="checkbox"
+                      checked={patient.onlineBooking !== false}
+                      onChange={async (e) => {
+                        try {
+                          await api.clientes.link(patient.id, e.target.checked);
+                          setFeedback({ kind: "ok", msg: e.target.checked ? "O paciente pode agendar pelo link." : "O paciente não agenda mais pelo link. A equipe continua podendo agendar." });
+                          await loadPatient();
+                        } catch (err) {
+                          setFeedback({ kind: "err", msg: err instanceof Error ? err.message : "Não deu certo." });
+                        }
+                      }}
+                    />
+                    Pode agendar sozinho pelo link da clínica
+                  </label>
+                )}
+
                 {tab === "resumo" && patient?.id && (
                   <ConsentimentosPanel patientId={patient.id} />
                 )}
@@ -1474,130 +1371,22 @@ export const PatientDrawer360: React.FC<{
                         medications={data?.structuredMedications || []}
                         legacyAllergies={patient.allergies}
                         legacyMedications={patient.medications}
-                        canEdit={canProblems}
+                        canEdit={canProntuario}
                         onChanged={() => {
                           void loadPatient();
                         }}
                       />
                     )}
-                    <section className="p360-section p360-problemas">
-                      <div className="p360-section-head">
-                        <h3 className="p360-section-title">Problemas do paciente</h3>
-                        <span className="p360-hint">Marque “Resolvido” quando a queixa acabar. O histórico fica guardado.</span>
-                      </div>
-                      {patient && <ProblemasPanel patientId={patient.id} canEdit={canProblems} refreshKey={data?.notes?.length || 0} />}
-                    </section>
                     <form onSubmit={handleAddNote} className="p360-section">
                       <div className="p360-section-head">
                         <h3 className="p360-section-title">Nova evolução</h3>
-                        <button type="submit" className="btn btn-primary btn-sm">
-                          <Plus size={14} /> Registrar evolução
-                        </button>
-                      </div>
-
-                      <div className="esp-cbo-banner">
-                        <div className="esp-cbo-badge">
-                          <span className="esp-cbo-code">CBO {activeCbo || SPECIALTIES[specialtyKey].cboDefault}</span>
-                          <span>Prontuário de {SPECIALTIES[specialtyKey].label} ({SPECIALTIES[specialtyKey].council})</span>
+                        <div className="asp-linha">
+                          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setTab("anamnese")}><ClipboardList size={14} /> Usar uma ficha</button>
+                          <button type="submit" className="btn btn-primary btn-sm">
+                            <Plus size={14} /> Registrar evolução
+                          </button>
                         </div>
-                        <span className="esp-card-sub">
-                          Ficha exclusiva do seu CBO · resumos de outros profissionais na Folha de rosto
-                        </span>
                       </div>
-
-                      {specialtyKey === "odontologia" && (
-                        <OdontogramaPanel
-                          value={specialtyData as OdontoData}
-                          onChange={(next) => setSpecialtyData(next)}
-                          historyTeeth={(() => {
-                            const lastOd = (data?.notes || []).find((n) => n.specialtyKey === "odontologia")?.specialtyData as OdontoData | undefined;
-                            return lastOd?.teeth as Record<string, ToothEntry> | undefined;
-                          })()}
-                          onCreateProposalFromTeeth={(items) => {
-                            setPropTitle(`Plano Odontológico — ${patient?.name || "Paciente"}`);
-                            setPropItems(items);
-                            setTab("propostas");
-                            setFeedback({ kind: "ok", msg: `${items.length} procedimento(s) enviados para Planos. Revise os valores e salve.` });
-                          }}
-                        />
-                      )}
-
-                      {specialtyKey === "cardiologia" && (
-                        <CardioPanel
-                          value={specialtyData as CardioData}
-                          onChange={(next) => setSpecialtyData(next)}
-                          lastEscuta={(() => {
-                            const withEscuta = (data?.appointments || []).find((a) => a.escuta && (a.escuta.pa || a.escuta.fc));
-                            return withEscuta?.escuta ? { pa: withEscuta.escuta.pa, fc: withEscuta.escuta.fc } : null;
-                          })()}
-                          bodyMarks={bodyMarks}
-                          onBodyMarksChange={setBodyMarks}
-                          bodyMarkHistory={(data?.notes || []).flatMap((n) =>
-                            (n.bodyMarks || []).map((m) => ({ ...m, date: formatDateBr(n.createdAt) })),
-                          )}
-                          onApplyCid={(code, label) => {
-                            setSelectedCid({ code, label });
-                            setCidQuery("");
-                            setCidMatches([]);
-                          }}
-                          onAppendSoap={(field, text) => {
-                            setSoap((prev) => ({
-                              ...prev,
-                              [field]: prev[field] ? `${prev[field].trimEnd()}\n${text}` : text,
-                            }));
-                          }}
-                          history={(data?.notes || [])
-                            .filter((n) => n.specialtyKey === "cardiologia" && n.specialtyData)
-                            .map((n): CardioHistoryPoint => {
-                              const cd = n.specialtyData as CardioData;
-                              return {
-                                date: formatDateBr(n.createdAt),
-                                paDir: cd.paDir,
-                                fc: cd.fc,
-                                fevePct: cd.eco?.fevePct,
-                                ldl: cd.lipidios?.ldl,
-                              };
-                            })
-                            .filter((h) => h.paDir || h.fc || h.fevePct || h.ldl)}
-                        />
-                      )}
-
-                      {specialtyKey === "fisioterapia" && (
-                        <FisioPanel
-                          value={specialtyData as FisioData}
-                          onChange={(next) => setSpecialtyData(next)}
-                          firstSessionEva={(() => {
-                            const fisioNotes = (data?.notes || []).filter((n) => n.specialtyKey === "fisioterapia");
-                            const oldest = fisioNotes[fisioNotes.length - 1]?.specialtyData as FisioData | undefined;
-                            return typeof oldest?.evaDor === "number" ? oldest.evaDor : null;
-                          })()}
-                        />
-                      )}
-
-                      {SPECIALTIES[specialtyKey].usesBodyMap && (
-                      <div className="p360-bodymap">
-                        <div className="p360-bodymap-head">
-                          <span className="field-label">Mapa do corpo</span>
-                          {bodyMarks.length > 0 && (
-                            <span className="badge badge-info">
-                              {bodyMarks.length} {bodyMarks.length === 1 ? "região" : "regiões"}
-                            </span>
-                          )}
-                        </div>
-                        <BodyMap marks={bodyMarks} onChange={setBodyMarks} history={markHistory} />
-                      </div>
-                      )}
-
-                      {(specialtyKey === "geral" || specialtyKey === "cardiologia") && (
-                        <ProtocolosPanel
-                          onInsertPlan={(txt) =>
-                            setSoap((prev) => ({
-                              ...prev,
-                              plan: prev.plan ? `${prev.plan.trimEnd()}\n${txt}` : txt,
-                            }))
-                          }
-                        />
-                      )}
 
                       <div className="p360-form-grid">
                         <label className="field">
@@ -1642,181 +1431,9 @@ export const PatientDrawer360: React.FC<{
                         </label>
                       )}
 
-                      <SusTraceabilityBar
-                        specialtyKey={specialtyKey}
-                        cboCode={activeCbo || SPECIALTIES[specialtyKey].cboDefault}
-                        sigtapCode={selectedSigtap?.code}
-                        cidCode={selectedCid?.code}
-                        patientBirthDate={patient?.birthDate}
-                        patientSex={patient?.sex}
-                        patientCpf={patient?.cpf}
-                        soap={soap}
-                        specialtyData={specialtyData}
-                        onValidationChange={setSusValidation}
-                      />
-
                       <div className="p360-form-grid">
-                        <div className="p360-sus-field">
-                          <label className="field-label">CID-10 Oficial (15.615 códigos)</label>
-                          {selectedCid ? (
-                            <div className="p360-selected-chip">
-                              <span className="mono">{selectedCid.code}</span> — {selectedCid.label}
-                              <button
-                                type="button"
-                                className="p360-chip-clear"
-                                onClick={() => setSelectedCid(null)}
-                              >
-                                <X size={13} />
-                              </button>
-                            </div>
-                          ) : (
-                            <>
-                              <input
-                                className="input"
-                                placeholder="Buscar CID (ex: I10, diabetes, enxaqueca)..."
-                                value={cidQuery}
-                                onChange={(e) => setCidQuery(e.target.value)}
-                              />
-                              {cidMatches.length > 0 && (
-                                <div className="p360-sus-dropdown">
-                                  {cidMatches.map((m) => (
-                                    <button
-                                      key={m.code}
-                                      type="button"
-                                      className="p360-sus-opt"
-                                      onClick={() => {
-                                        setSelectedCid(m);
-                                        setCidMatches([]);
-                                        setCidQuery("");
-                                      }}
-                                    >
-                                      <div className="p360-sus-opt-main">
-                                        <span className="p360-sus-code">{m.code}</span>
-                                        <span className="p360-sus-desc">{m.label}</span>
-                                      </div>
-                                    </button>
-                                  ))}
-                                </div>
-                              )}
-                            </>
-                          )}
-                        </div>
-
-                        <div className="p360-sus-field">
-                          <label className="field-label">CIAP-2 (Atenção Primária / PEC)</label>
-                          {selectedCiap2 ? (
-                            <div className="p360-selected-chip">
-                              <span className="mono">{selectedCiap2.code}</span> — {selectedCiap2.label}
-                              <button
-                                type="button"
-                                className="p360-chip-clear"
-                                onClick={() => setSelectedCiap2(null)}
-                              >
-                                <X size={13} />
-                              </button>
-                            </div>
-                          ) : (
-                            <>
-                              <input
-                                className="input"
-                                placeholder="Buscar CIAP-2 (ex: K86, hipertensão, R05)..."
-                                value={ciap2Query}
-                                onChange={(e) => setCiap2Query(e.target.value)}
-                              />
-                              {ciap2Matches.length > 0 && (
-                                <div className="p360-sus-dropdown">
-                                  {ciap2Matches.map((m) => (
-                                    <button
-                                      key={m.code}
-                                      type="button"
-                                      className="p360-sus-opt"
-                                      onClick={() => {
-                                        setSelectedCiap2(m);
-                                        setCiap2Matches([]);
-                                        setCiap2Query("");
-                                      }}
-                                    >
-                                      <div className="p360-sus-opt-main">
-                                        <span className="p360-sus-code">{m.code}</span>
-                                        <span className="p360-sus-desc">{m.label}</span>
-                                      </div>
-                                    </button>
-                                  ))}
-                                </div>
-                              )}
-                            </>
-                          )}
-                        </div>
-
-                        <div className="p360-sus-field">
-                          <label className="field-label">Procedimento SIGTAP / SUS</label>
-                          {selectedSigtap ? (
-                            <div className="p360-selected-chip">
-                              <span className="mono">{selectedSigtap.formattedCode || selectedSigtap.code}</span>{" "}
-                              — {selectedSigtap.label}
-                              <button
-                                type="button"
-                                className="p360-chip-clear"
-                                onClick={() => setSelectedSigtap(null)}
-                              >
-                                <X size={13} />
-                              </button>
-                            </div>
-                          ) : (
-                            <>
-                              <input
-                                className="input"
-                                placeholder="Buscar SIGTAP (ex: eletrocardiograma, 030101)..."
-                                value={sigtapQuery}
-                                onChange={(e) => setSigtapQuery(e.target.value)}
-                              />
-                              {!sigtapQuery.trim() && clinicSvcs.length > 0 && (
-                                <div className="p360-svc-chips" aria-label="Serviços da clínica">
-                                  {clinicSvcs.slice(0, 8).map((sv) => (
-                                    <button
-                                      key={sv.code + sv.name}
-                                      type="button"
-                                      className="p360-svc-chip"
-                                      title={`${fmtSigtap(sv.code)} — ${sv.label}`}
-                                      onClick={() => setSelectedSigtap({ code: sv.code, formattedCode: fmtSigtap(sv.code), label: sv.label })}
-                                    >
-                                      {sv.name}
-                                    </button>
-                                  ))}
-                                </div>
-                              )}
-                              {sigtapMatches.length > 0 && (
-                                <div className="p360-sus-dropdown">
-                                  {sigtapMatches.map((m) => (
-                                    <button
-                                      key={m.code}
-                                      type="button"
-                                      className="p360-sus-opt"
-                                      onClick={() => {
-                                        setSelectedSigtap(m);
-                                        setSigtapMatches([]);
-                                        setSigtapQuery("");
-                                      }}
-                                    >
-                                      <div className="p360-sus-opt-main">
-                                        <span className="p360-sus-code">{m.formattedCode}</span>
-                                        <span className="p360-sus-desc">{m.label}</span>
-                                      </div>
-                                      {m.priceCents ? (
-                                        <span className="p360-sus-price">
-                                          {formatCurrency(m.priceCents)}
-                                        </span>
-                                      ) : null}
-                                    </button>
-                                  ))}
-                                </div>
-                              )}
-                            </>
-                          )}
-                        </div>
-
                         <div>
-                          <label className="field-label">{SPECIALTIES[specialtyKey].soapLabels.s}</label>
+                          <label className="field-label">Objetivo e queixa</label>
                           <textarea
                             className="textarea"
                             rows={2}
@@ -1825,7 +1442,7 @@ export const PatientDrawer360: React.FC<{
                           />
                         </div>
                         <div>
-                          <label className="field-label">{SPECIALTIES[specialtyKey].soapLabels.o}</label>
+                          <label className="field-label">Procedimento realizado</label>
                           <textarea
                             className="textarea"
                             rows={2}
@@ -1834,7 +1451,7 @@ export const PatientDrawer360: React.FC<{
                           />
                         </div>
                         <div>
-                          <label className="field-label">{SPECIALTIES[specialtyKey].soapLabels.a}</label>
+                          <label className="field-label">Avaliação e resultado</label>
                           <textarea
                             className="textarea"
                             rows={2}
@@ -1843,7 +1460,7 @@ export const PatientDrawer360: React.FC<{
                           />
                         </div>
                         <div>
-                          <label className="field-label">{SPECIALTIES[specialtyKey].soapLabels.p}</label>
+                          <label className="field-label">Orientações e próximos passos</label>
                           <textarea
                             className="textarea"
                             rows={2}
@@ -1854,21 +1471,20 @@ export const PatientDrawer360: React.FC<{
                       </div>
 
                       {(() => {
-                        const qtcVal = specialtyKey === "cardiologia" ? (specialtyData as CardioData)?.ecg?.qtcMs : undefined;
-                        const cdsAlerts = checkPrescriptionCds(rxItems, patient?.allergies, patient?.medications, qtcVal);
+                                          const cdsAlerts = checkPrescriptionCds(rxItems, patient?.allergies, patient?.medications);
                         const hasHard = cdsAlerts.some((a) => a.severity === "hard");
                         if (cdsAlerts.length === 0) return null;
                         return (
-                          <div className="esp-alerts" style={{ marginTop: 10 }}>
+                          <div className="es-avisos" style={{ marginTop: 10 }}>
                             {cdsAlerts.map((a) => (
-                              <div key={a.id} className={`esp-alert ${a.severity === "hard" ? "is-err" : "is-warn"}`}>
+                              <div key={a.id} className={`es-aviso ${a.severity === "hard" ? "is-err" : "is-warn"}`}>
                                 <div>
                                   <strong>{a.title}</strong>
-                                  <div className="esp-card-sub">{a.detail}</div>
+                                  <div className="es-fraco">{a.detail}</div>
                                 </div>
                               </div>
                             ))}
-                            <div className="esp-card-sub" style={{ padding: "2px 4px" }}>
+                            <div className="es-fraco" style={{ padding: "2px 4px" }}>
                               <strong>Governança clínica:</strong> alertas de apoio à decisão (regras iniciais demonstrativas — exigem revisão e validação pelo responsável técnico/clínico; não bloqueiam a prescrição).
                             </div>
                             {hasHard && (
@@ -2214,33 +1830,11 @@ export const PatientDrawer360: React.FC<{
                                 {new Date(n.encounterAt).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}
                               </div>
                             )}
-                            {(n.cidCode || n.ciap2Code || n.sigtapCode) && (
-                              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 6 }}>
-                                {n.cidCode && (
-                                  <span className="badge badge-info mono">
-                                    CID {n.cidCode} {n.cidLabel ? `· ${n.cidLabel}` : ""}
-                                  </span>
-                                )}
-                                {n.ciap2Code && (
-                                  <span className="badge badge-info mono">
-                                    CIAP-2 {n.ciap2Code} {n.ciap2Label ? `· ${n.ciap2Label}` : ""}
-                                  </span>
-                                )}
-                                {n.sigtapCode && (
-                                  <span className="badge badge-neutral mono">
-                                    SIGTAP {n.sigtapCode} {n.sigtapLabel ? `· ${n.sigtapLabel}` : ""}
-                                  </span>
-                                )}
-                              </div>
-                            )}
-                            {n.specialtyKey && n.specialtyKey !== "geral" && (
-                              <SpecialtySummary specialtyKey={n.specialtyKey} specialtyData={n.specialtyData} />
-                            )}
                             {(n.bodyMarks || []).length > 0 && (
                               <div className="p360-mark-chips">
                                 {(n.bodyMarks || []).map((m, i) => (
-                                  <span key={i} className={`p360-mark-chip k-${m.kind}`}>
-                                    {bodyMarkSummary(m)}
+                                  <span key={i} className="p360-mark-chip">
+                                    {[m.label, m.note].filter(Boolean).join(": ")}
                                   </span>
                                 ))}
                               </div>
@@ -2260,13 +1854,13 @@ export const PatientDrawer360: React.FC<{
                               </div>
                             )}
                             {amendFor === n.id && (
-                              <div className="odonto-editor" style={{ marginTop: 8 }}>
-                                <div className="esp-subbox-head">
+                              <div className="es-caixa" style={{ marginTop: 8 }}>
+                                <div className="es-linha-topo">
                                   <span>Novo adendo / retificação (registro imutável CFM 1.821)</span>
                                 </div>
                                 <input
                                   className="input"
-                                  placeholder="Motivo do adendo (ex: Resultado de exame complementar)"
+                                  placeholder="Motivo do adendo (ex: Corrigir o lote informado)"
                                   value={amendReason}
                                   onChange={(e) => setAmendReason(e.target.value)}
                                 />
@@ -2277,30 +1871,8 @@ export const PatientDrawer360: React.FC<{
                                   value={amendContent}
                                   onChange={(e) => setAmendContent(e.target.value)}
                                 />
-                                {!amendSus ? (
-                                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => setAmendSus(true)}>
-                                    Corrigir procedimento ou CID do faturamento SUS
-                                  </button>
-                                ) : (
-                                  <div className="p360-amend-sus">
-                                    <span className="field-hint">
-                                      A evolução original fica guardada como está. O BPA passa a usar o que você corrigir aqui. Deixe em branco o que não muda.
-                                      {n.sigtapCode ? ` Hoje: SIGTAP ${n.sigtapCode}` : ""}{n.cidCode ? ` · CID ${n.cidCode}` : ""}
-                                    </span>
-                                    <label className="field-label">Procedimento SIGTAP correto</label>
-                                    <SigtapPicker code={amendSigtap.code} name={amendSigtap.name} onPick={(code, name) => setAmendSigtap({ code, name })} />
-                                    {myProfessionalId ? (
-                                      <>
-                                        <label className="field-label">CID-10 correto</label>
-                                        <CidPicker code={amendCid.code} name={amendCid.name} onPick={(code, name) => setAmendCid({ code, name })} />
-                                      </>
-                                    ) : (
-                                      <span className="field-hint">O CID é diagnóstico: só o profissional que atendeu pode retificar.</span>
-                                    )}
-                                  </div>
-                                )}
                                 <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-                                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => { setAmendFor(null); setAmendSus(false); setAmendSigtap({ code: "", name: "" }); setAmendCid({ code: "", name: "" }); }}>
+                                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => setAmendFor(null)}>
                                     Cancelar
                                   </button>
                                   <button
@@ -2312,21 +1884,13 @@ export const PatientDrawer360: React.FC<{
                                         await api.admin.addNoteAmendment(patient.id, n.id, {
                                           reason: amendReason,
                                           content: amendContent,
-                                          ...(amendSigtap.code ? { sigtapCode: amendSigtap.code, sigtapLabel: amendSigtap.name } : {}),
-                                          ...(amendCid.code ? { cidCode: amendCid.code, cidLabel: amendCid.name } : {}),
                                         });
-                                        const corrigiu = Boolean(amendSigtap.code || amendCid.code);
                                         setAmendFor(null);
                                         setAmendReason("");
                                         setAmendContent("");
-                                        setAmendSus(false);
-                                        setAmendSigtap({ code: "", name: "" });
-                                        setAmendCid({ code: "", name: "" });
                                         setFeedback({
                                           kind: "ok",
-                                          msg: corrigiu
-                                            ? "Retificação registrada. O BPA já usa o procedimento/CID corrigido; o original continua guardado."
-                                            : "Adendo registrado e vinculado à evolução original.",
+                                          msg: "Adendo registrado e vinculado à evolução original.",
                                         });
                                         await loadPatient();
                                         onChanged();
@@ -2343,22 +1907,22 @@ export const PatientDrawer360: React.FC<{
                             <div className="p360-soap-block">
                               {n.subjective && (
                                 <div className="p360-soap-line">
-                                  <strong>S:</strong> {n.subjective}
+                                  <strong>Objetivo:</strong> {n.subjective}
                                 </div>
                               )}
                               {n.objective && (
                                 <div className="p360-soap-line">
-                                  <strong>O:</strong> {n.objective}
+                                  <strong>Procedimento:</strong> {n.objective}
                                 </div>
                               )}
                               {n.assessment && (
                                 <div className="p360-soap-line">
-                                  <strong>A:</strong> {n.assessment}
+                                  <strong>Avaliação:</strong> {n.assessment}
                                 </div>
                               )}
                               {n.plan && (
                                 <div className="p360-soap-line">
-                                  <strong>P:</strong> {n.plan}
+                                  <strong>Orientações:</strong> {n.plan}
                                 </div>
                               )}
                             </div>
@@ -2373,17 +1937,17 @@ export const PatientDrawer360: React.FC<{
                   <div className="p360-section">
                     <form onSubmit={handleCreateProposal} className="p360-section">
                       <div className="p360-section-head">
-                        <h3 className="p360-section-title">Novo Plano / Orçamento com Pix</h3>
+                        <h3 className="p360-section-title">Novo orçamento com Pix</h3>
                         <button type="submit" className="btn btn-primary btn-sm">
-                          <Plus size={14} /> Gerar proposta
+                          <Plus size={14} /> Gerar orçamento
                         </button>
                       </div>
                       <div className="p360-form-grid">
                         <div className="p360-span-2">
-                          <label className="field-label">Título do plano</label>
+                          <label className="field-label">Título do orçamento</label>
                           <input
                             className="input"
-                            placeholder="Ex: Protocolo Longevidade 90 dias"
+                            placeholder="Ex.: Harmonização facial completa"
                             value={propTitle}
                             onChange={(e) => setPropTitle(e.target.value)}
                           />
@@ -2462,14 +2026,17 @@ export const PatientDrawer360: React.FC<{
                                 </div>
                               </div>
                               <div className="p360-inline-actions">
-                                <span className="badge badge-neutral">{pr.status}</span>
+                                <span className={`badge ${pr.saleId ? "badge-ok" : "badge-neutral"}`}>{pr.saleId ? "Virou venda" : STATUS_ORCAMENTO[pr.status] || pr.status}</span>
+                                {canMoney && !pr.saleId && pr.status !== "declined" && (
+                                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => navigate(`/admin/caixa/orcamento-${pr.id}`)}><ShoppingBag size={13} /> Transformar em venda</button>
+                                )}
                                 <button
                                   type="button"
                                   className="btn btn-secondary btn-sm"
                                   onClick={() => copyProposalLink(pr.token)}
                                 >
                                   {copiedToken === pr.token ? <Check size={13} /> : <Copy size={13} />}
-                                  {copiedToken === pr.token ? "Copiado" : "Link /p/"}
+                                  {copiedToken === pr.token ? "Copiado" : "Copiar link"}
                                 </button>
                               </div>
                             </div>
@@ -2482,23 +2049,9 @@ export const PatientDrawer360: React.FC<{
 
                 {tab === "financeiro" && canMoney && (
                   <div className="p360-section">
-                    <h3 className="p360-section-title">Agendamentos ({data?.appointments?.length || 0})</h3>
-                    <div className="p360-list">
-                      {(data?.appointments || []).map((a) => (
-                        <div key={a.id} className="p360-list-row">
-                          <div className="p360-row-top">
-                            <span>
-                              <Calendar size={13} style={{ verticalAlign: "middle", marginRight: 6 }} />
-                              <strong>{a.serviceTitle || "Consulta"}</strong> · {formatDateBr(a.startsAt)}
-                            </span>
-                            <span className="badge badge-neutral">{a.status}</span>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-
-                    <h3 className="p360-section-title" style={{ marginTop: 16 }}>
-                      Transações ({data?.transactions?.length || 0})
+                    {patient?.id && <HistoricoComercial patientId={patient.id} />}
+                    <h3 className="p360-section-title">
+                      Pagamentos e cobranças ({data?.transactions?.length || 0})
                     </h3>
                     <div className="p360-list">
                       {(data?.transactions || []).map((tx) => (
@@ -2507,7 +2060,7 @@ export const PatientDrawer360: React.FC<{
                             <div>
                               <strong>{tx.description}</strong>
                               <div style={{ fontSize: 12, color: "var(--tinta-2)" }}>
-                                {tx.method || "pix"} · {tx.dueDate ? formatDateBr(tx.dueDate) : "—"}
+                                {nomeDaForma(tx.method)} · {tx.dueDate ? formatDateBr(tx.dueDate) : "—"}
                               </div>
                             </div>
                             <div style={{ textAlign: "right" }}>
@@ -2515,9 +2068,9 @@ export const PatientDrawer360: React.FC<{
                                 {formatCurrency(tx.amountCents)}
                               </div>
                               <span
-                                className={`badge ${tx.status === "paid" ? "badge-ok" : "badge-warn"}`}
+                                className={`badge ${tx.status === "paid" ? "badge-ok" : tx.status === "cancelled" ? "badge-neutral" : "badge-warn"}`}
                               >
-                                {tx.status === "paid" ? "Pago" : "Pendente"}
+                                {tx.status === "paid" ? "Pago" : tx.status === "cancelled" ? "Cancelado" : "Pendente"}
                               </span>
                             </div>
                           </div>
@@ -2617,7 +2170,7 @@ export const PatientDrawer360: React.FC<{
                         className="input"
                         value={desfecho.encaminhamento}
                         onChange={(e) => setDesfecho((x) => ({ ...x, encaminhamento: e.target.value }))}
-                        placeholder="Ex: Cardiologia, UPA, fisioterapia"
+                        placeholder="Ex.: Dermatologista, cirurgião plástico"
                       />
                     </div>
                   )}
@@ -2630,7 +2183,7 @@ export const PatientDrawer360: React.FC<{
                       className="input"
                       value={desfecho.recado}
                       onChange={(e) => setDesfecho((x) => ({ ...x, recado: e.target.value }))}
-                      placeholder="Ex: trazer os exames no retorno"
+                      placeholder="Ex.: marcar o retoque"
                     />
                   </div>
                   <div className="p360-desfecho-foot">

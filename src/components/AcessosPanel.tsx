@@ -3,7 +3,7 @@ import { AlertTriangle, Eye, IdCard, KeyRound, Loader2, Save, Shield, ShieldChec
 import { api, ApiError, type DadosProfissionalInput, type MemberAccess, type ProfissionalDados } from "../lib/api";
 import { SPACES, type Access } from "../lib/spaces";
 import { startVerComo } from "../lib/ver-como";
-import { DadosProfissional, dadosDe, faltasBpa } from "./DadosProfissional";
+import { DadosProfissional, dadosDe } from "./DadosProfissional";
 import "../styles/dados-profissional.css";
 
 const ORDER: Access[] = ["recepcao", "enfermagem", "profissional", "gestao"];
@@ -128,7 +128,7 @@ export const AcessosPanel: React.FC<{
 
   const load = useCallback(async () => {
     try {
-      const r = await api.fila.acessos();
+      const r = await api.dia.acessos();
       setMembers(r.members);
       setProfs(r.professionals);
       setProfessionalScope(r.professionalScope === "own" ? "own" : "clinic");
@@ -182,7 +182,7 @@ export const AcessosPanel: React.FC<{
     }
     setSaving(m.id);
     try {
-      const res = await api.fila.salvarAcessos(m.id, { accesses: d.accesses, professionalId: d.professionalId || null, ...(dados || {}) });
+      const res = await api.dia.salvarAcessos(m.id, { accesses: d.accesses, professionalId: d.professionalId || null, ...(dados || {}) });
       avisarContexto();
       setAcao(null);
       onNotice(
@@ -202,7 +202,7 @@ export const AcessosPanel: React.FC<{
   const trocarSenha = async (m: MemberAccess) => {
     setSaving(m.id);
     try {
-      await api.fila.trocarSenha(m.id, senha);
+      await api.dia.trocarSenha(m.id, senha);
       onNotice("ok", `Senha de ${primeiro(m.name)} trocada. Passe a senha nova para a pessoa; ela foi desconectada.`);
       setAcao(null);
       setSenha("");
@@ -216,7 +216,7 @@ export const AcessosPanel: React.FC<{
   const apagar = async (m: MemberAccess) => {
     setSaving(m.id);
     try {
-      await api.fila.apagarFuncionario(m.id);
+      await api.dia.apagarFuncionario(m.id);
       onNotice("ok", `${primeiro(m.name)} saiu da equipe e foi desconectada.`);
       setAcao(null);
       await load();
@@ -473,7 +473,7 @@ export const AcessosPanel: React.FC<{
                   onCancel={() => setAcao(null)}
                   salvar={async (dados) => {
                     try {
-                      await api.fila.salvarDadosProfissional(prof.id, dados);
+                      await api.dia.salvarDadosProfissional(prof.id, dados);
                       avisarContexto();
                       setAcao(null);
                       onNotice("ok", `Dados de ${primeiro(m.name)} salvos.`);
@@ -763,7 +763,7 @@ export const AcessosPanel: React.FC<{
           <p className="ac-ver-title">
             <Eye size={15} aria-hidden="true" /> Ver o sistema como
           </p>
-          <p className="panel-sub">Abre o Pulso exatamente como cada equipe vê. Só para olhar: nada é gravado.</p>
+          <p className="panel-sub">Abre o sistema exatamente como cada equipe vê. Só para olhar: nada é gravado.</p>
         </div>
         <div className="ac-ver-opts">
           {VER_COMO.map((a) => (
@@ -788,9 +788,8 @@ export const AcessosPanel: React.FC<{
   );
 };
 
-/** Linha curta embaixo do nome: CBO, conselho e se já dá para entrar no BPA. */
+/** Linha curta embaixo do nome: CBO e conselho. */
 const ProfLinha: React.FC<{ prof: Prof }> = ({ prof }) => {
-  const faltas = faltasBpa(dadosDe(prof));
   return (
     <span className="ac-prof-line">
       {prof.cboLiberado ? (
@@ -801,8 +800,6 @@ const ProfLinha: React.FC<{ prof: Prof }> = ({ prof }) => {
         <>Sem CBO da lista</>
       )}
       {prof.registry ? ` · ${prof.registry}` : ""}
-      {" · "}
-      <strong className={faltas.length ? "is-warn" : "is-ok"}>{faltas.length ? `BPA: falta ${faltas.join(" e ")}` : "BPA ok"}</strong>
     </span>
   );
 };
@@ -867,7 +864,7 @@ const NovoFuncionario: React.FC<{
     setBusy(true);
     try {
       const consultorio = accesses.includes("profissional");
-      await api.fila.criarFuncionario({
+      await api.dia.criarFuncionario({
         name,
         email,
         password,
