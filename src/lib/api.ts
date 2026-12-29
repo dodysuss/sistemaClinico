@@ -313,6 +313,13 @@ export interface Anexo {
   mine: boolean;
 }
 
+/** Envio de um arquivo pelo WhatsApp da clínica. */
+export interface ArquivoEnviado {
+  enviado: boolean;
+  erro: string;
+  whatsappUrl: string;
+}
+
 export interface MemberAccess {
   id: string;
   name: string;
@@ -2161,7 +2168,7 @@ export const api = {
     anexar: (body: { patientId: string; appointmentId?: string | null; title?: string; file: { name: string; mime: string; dataBase64: string } }) =>
       request<{ anexo: Anexo }>("/api/admin/anexos", { method: "POST", body }),
     anexoUrl: (id: string) => `/api/admin/anexos/${encodeURIComponent(id)}/arquivo`,
-    enviarAnexo: (id: string) => request<{ enviado: boolean; erro: string; whatsappUrl: string }>(`/api/admin/anexos/${encodeURIComponent(id)}/whatsapp`, { method: "POST", body: {} }),
+    enviarAnexo: (id: string) => request<ArquivoEnviado>(`/api/admin/anexos/${encodeURIComponent(id)}/whatsapp`, { method: "POST", body: {} }),
     apagarAnexo: (id: string) => request<{ ok: boolean }>(`/api/admin/anexos/${encodeURIComponent(id)}`, { method: "DELETE" }),
     avaliarExame: (id: string, body: { resultNote: string; recado: string; acao: "entregar" | "agendar_retorno"; resultValue?: string; unit?: string; refRange?: string; isCritical?: boolean }) =>
       request<{ exam: Exame }>(`/api/admin/exames/${encodeURIComponent(id)}/avaliar`, { method: "POST", body }),
@@ -2839,6 +2846,15 @@ export const api = {
       const clinicId = getStoredClinicId();
       return baixarArquivo(`/api/admin/assinaturas/${encodeURIComponent(id)}/documento`, clinicId ? { "X-Clinic-Id": clinicId } : {});
     },
+  },
+
+  /** Recibo de pagamento do paciente. */
+  recibos: {
+    pdf: (id: string) => {
+      const clinicId = getStoredClinicId();
+      return baixarArquivo(`/api/admin/recibos/${encodeURIComponent(id)}/pdf`, clinicId ? { "X-Clinic-Id": clinicId } : {});
+    },
+    enviar: (id: string) => request<ArquivoEnviado>(`/api/admin/recibos/${encodeURIComponent(id)}/whatsapp`, { method: "POST", body: {} }),
   },
 
   /** Página pública do paciente (link do WhatsApp). */

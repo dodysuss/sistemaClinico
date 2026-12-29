@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Download, FileText, Loader2, MessageCircle, Paperclip, Send, Trash2, Upload } from "lucide-react";
-import { api, ApiError, type Anexo } from "../lib/api";
+import { FileText, Loader2, MessageCircle, Paperclip, Send, Trash2, Upload } from "lucide-react";
+import { api, ApiError, type Anexo, type ArquivoEnviado } from "../lib/api";
+import { AvisoArquivo } from "./AvisoArquivo";
 import { fileToBase64 } from "./ExamesPanel";
 
 const ACEITA = ["application/pdf", "image/jpeg", "image/png"];
@@ -31,7 +32,7 @@ export const AnexosPanel: React.FC<{
   const [err, setErr] = useState("");
   const [over, setOver] = useState(false);
   const [mandar, setMandar] = useState<string | null>(null);
-  const [envio, setEnvio] = useState<{ anexo: Anexo; enviado: boolean; erro: string; whatsappUrl: string } | null>(null);
+  const [envio, setEnvio] = useState<(ArquivoEnviado & { anexo: Anexo }) | null>(null);
   const [apagar, setApagar] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -143,20 +144,7 @@ export const AnexosPanel: React.FC<{
         </p>
       )}
 
-      {envio && (
-        <div className={`asp-aviso${envio.enviado ? "" : " is-warn"}`} role="status">
-          <p>
-            <strong>{envio.enviado ? `${envio.anexo.fileName} foi enviado pelo WhatsApp.` : `O WhatsApp da clínica não enviou: ${envio.erro}`}</strong>
-            {!envio.enviado && " Se preferir, baixe o arquivo, abra a conversa e anexe por lá."}
-          </p>
-          {!envio.enviado && (
-            <div className="asp-linha">
-              <a className="btn btn-ghost btn-sm" href={api.dia.anexoUrl(envio.anexo.id)} download={envio.anexo.fileName}><Download size={14} /> Baixar arquivo</a>
-              <a className="btn btn-ghost btn-sm" href={envio.whatsappUrl} target="_blank" rel="noopener noreferrer"><MessageCircle size={14} /> Abrir a conversa</a>
-            </div>
-          )}
-        </div>
-      )}
+      {envio && <AvisoArquivo nome={envio.anexo.fileName} envio={envio} url={api.dia.anexoUrl(envio.anexo.id)} />}
 
       {anexos === null ? (
         <p className="anx-empty">

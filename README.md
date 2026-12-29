@@ -73,6 +73,7 @@ Quer só dar uma olhada antes? Rode `npm run demo` no lugar de `npm start`, abra
 
 ## Atualizações
 
+- **29/12/2026 · Recibo de pagamento.** Na ficha do paciente, em Financeiro, cada pagamento abre uma janela para baixar o recibo em PDF ou enviar pelo WhatsApp. O recibo usa os dados de Configurações > Empresa e não substitui a nota fiscal.
 - **29/12/2026 · Anexos: correção e envio pelo WhatsApp.** Escolher um arquivo em Anexos não fazia nada; agora ele entra. Cada anexo ganha o botão **Enviar**, que manda o próprio arquivo ao WhatsApp do paciente. Na conversa fica só o aviso do envio, porque a recepção lê as conversas e os anexos são da equipe clínica.
 - **29/12/2026 · Orçamento da ficha corrigido.** A aba Orçamentos recusava todo orçamento como se valesse R$ 0,00. Valores como 1.500,00 também passam a ser lidos certo.
 - **29/12/2026 · Termos da LGPD pelo WhatsApp.** Em Cadastro > Consentimentos & Preferências, **Enviar pelo WhatsApp** manda um ou mais termos num link só. O paciente responde a cada um, assina e tira a selfie, e a resposta entra no registro. Quem recusa mensagens pelo WhatsApp deixa de receber as automáticas. Os textos são modelos: peça a um advogado para revisar.

@@ -12,6 +12,7 @@ import { createAdminRouter } from "./routes-admin.mjs";
 import { createGrowthAdminRouter, createPublicApiV1Router } from "./routes-growth.mjs";
 import { createPublicRouter } from "./routes-public.mjs";
 import { createAssinaturas } from "./assinaturas.mjs";
+import { createRecibosRouter } from "./recibos.mjs";
 import { createAutomacoes } from "./automacoes.mjs";
 import { createConfiguracoesRouter, soltarSemSinal } from "./configuracoes.mjs";
 import { createFotos } from "./fotos.mjs";
@@ -142,6 +143,7 @@ export function createApp({
     createDiaRouter(db, { requireAuth: createRequireAuth(db), activeClinic: createActiveClinicMiddleware(db), examesDir, ai, wa }),
   );
   app.use("/api/admin/assinaturas", assinaturas.admin);
+  app.use("/api/admin/recibos", createRecibosRouter(db, { wa }));
   app.use("/api/admin/fotos", fotos.router);
   app.use("/api/admin/clientes", createClientesRouter(db));
   app.use("/api/admin/estoque", createEstoqueRouter(db));

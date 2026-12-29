@@ -52,6 +52,7 @@ import { FichasPanel } from "./ficha/FichasPanel";
 import { FotosPanel } from "./ficha/FotosPanel";
 import { InjetaveisPanel } from "./ficha/InjetaveisPanel";
 import { PlanosPanel } from "./ficha/PlanosPanel";
+import { PagamentoJanela, type PagamentoDaFicha } from "./PagamentoJanela";
 import { nomeDaForma } from "../lib/pagamento";
 import { accessesOf, canSeeClinical } from "../lib/spaces";
 
@@ -357,6 +358,7 @@ export const PatientDrawer360: React.FC<{
   const [propItems, setPropItems] = useState<Array<{ title: string; qty: number; unitReais: string }>>([
     { title: "", qty: 1, unitReais: "" },
   ]);
+  const [pagamento, setPagamento] = useState<PagamentoDaFicha | null>(null);
   const [copiedToken, setCopiedToken] = useState<string | null>(null);
 
   // Acesso emergencial (break-glass) quando a clínica usa escopo restrito por profissional
@@ -2060,7 +2062,7 @@ export const PatientDrawer360: React.FC<{
                     </h3>
                     <div className="p360-list">
                       {(data?.transactions || []).map((tx) => (
-                        <div key={tx.id} className="p360-list-row">
+                        <button key={tx.id} type="button" className="p360-list-row pg-linha" onClick={() => setPagamento(tx)}>
                           <div className="p360-row-top">
                             <div>
                               <strong>{tx.description}</strong>
@@ -2079,9 +2081,10 @@ export const PatientDrawer360: React.FC<{
                               </span>
                             </div>
                           </div>
-                        </div>
+                        </button>
                       ))}
                     </div>
+                    {pagamento && <PagamentoJanela pagamento={pagamento} phone={patient?.phone} onClose={() => setPagamento(null)} />}
                   </div>
                 )}
               </>

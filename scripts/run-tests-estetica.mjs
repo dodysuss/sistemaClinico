@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /** Testes da estética: modelos e anamneses, fotos, mapa de injetáveis, planos, vouchers e mensagens automáticas. Só dados fictícios. */
 import { createModelosRouter } from "../server/modelos.mjs";
+import { porExtenso } from "../server/recibos.mjs";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -1917,6 +1918,27 @@ try {
     assert.equal((await consentimentos()).latestByCategory.ai_processing, undefined);
     assert.equal((await dono("POST", `/patients/${pid}/consents`, { category: "communication_whatsapp", status: "revoked" })).status, 201);
     assert.ok(desligado(), "revogado à mão também para");
+  });
+
+  await test("Recibo: PDF só de pagamento recebido, com valor por extenso, para recepção e gestão", async () => {
+    for (const [c, t] of [[1, "um centavo"], [100, "um real"], [10000, "cem reais"], [100000, "mil reais"], [120000, "mil e duzentos reais"], [123456, "mil duzentos e trinta e quatro reais e cinquenta e seis centavos"], [201500, "dois mil e quinze reais"], [100000000, "um milhão de reais"]]) assert.equal(porExtenso(c), t);
+    const pid = await paciente("Rute Recibo", { cpf: "", phone: "11900480011" });
+    const clinica = db.prepare("SELECT clinic_id AS c FROM patients WHERE id = ?").get(pid).c;
+    const ins = db.prepare("INSERT INTO transactions (id, clinic_id, patient_id, type, description, amount_cents, method, status, due_date, paid_at, created_at) VALUES (?, ?, ?, 'income', 'Limpeza de pele (Rute Recibo)', 22050, 'dinheiro', ?, '2026-12-20', ?, '2026-12-20T10:00:00.000Z')");
+    ins.run("tx_recibopago", clinica, pid, "paid", "2026-12-21T01:30:00.000Z");
+    ins.run("tx_recibopendente", clinica, pid, "pending", null);
+    const r = await rec("GET", "/recibos/tx_recibopago/pdf");
+    assert.equal(r.status, 200);
+    const pdf = r.buf.toString("latin1");
+    assert.ok(pdf.startsWith("%PDF-"));
+    for (const x of ["Rute Recibo", "Limpeza de pele", "duzentos e vinte reais", "Dinheiro", "20/12/2026"]) assert.ok(pdf.includes(x), x);
+    assert.ok(!pdf.includes("pele (Rute"), "o nome não se repete no serviço");
+    assert.equal((await rec("GET", "/recibos/tx_recibopendente/pdf")).code, "NOT_PAID");
+    assert.equal((await rec("GET", "/recibos/tx_naoexiste/pdf")).status, 404);
+    assert.equal((await med("GET", "/recibos/tx_recibopago/pdf")).status, 403);
+    const env = await rec("POST", "/recibos/tx_recibopago/whatsapp", {});
+    assert.equal(env.json.enviado, false);
+    assert.match(env.json.whatsappUrl, /^https:\/\/wa\.me\/5511900480011/);
   });
 
   await test("LGPD: a exportação leva tudo e apagar limpa só quem nunca foi atendido", async () => {

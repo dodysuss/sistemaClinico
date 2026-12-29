@@ -363,6 +363,8 @@ export function isAllowedByAccess(req) {
   if (path === "/contracts") return R && (m === "GET" || m === "POST");
   if (/^\/contracts\/[^/]+$/.test(path) && path !== "/contracts/payers") return R && (m === "GET" || m === "PUT" || m === "DELETE");
   if (/^\/contracts\/[^/]+\/(status|parcelas\/[^/]+\/(pix|recebido))$/.test(path)) return R && m === "POST";
+  // Recibo de pagamento do paciente: quem recebe também entrega o recibo.
+  if (/^\/recibos\/[^/]+\/(pdf|whatsapp)$/.test(path)) return R;
   if (path === "/finance/pix-charge") return R && m === "POST";
   // Caixa da recepção: o que entrou hoje, abertura, lançamentos e fechamento.
   if (/^\/caixa(\/|$)/.test(path)) return R;
