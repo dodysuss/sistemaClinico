@@ -28,6 +28,7 @@ const TABELAS = {
   proposals: { area: "venda", v: ["status", "final_cents", "valid_until"], s: ["title", "items_json"], cria: true, apaga: true },
   transactions: { area: "dinheiro", v: ["amount_cents", "status", "method", "due_date", "category"], s: ["description", "note"], cria: false, apaga: true },
   patients: { area: "ficha", eu: "id", v: ["name", "phone", "email", "tags_json", "archived_at"], s: ["cpf", "birth_date", "sex", "social_name", "address_json", "emergency_contact_json", "notes"], cria: true, apaga: true },
+  stock_purchases: { area: "compra", v: ["total_cents", "cancelled_at"], s: ["note"], cria: true, apaga: true },
   contracts: { area: "contrato", v: ["status", "total_cents", "installments", "starts_on", "ends_on"], s: ["title", "terms", "client_name", "items_json", "notes"], cria: true, apaga: true },
   signature_requests: { area: "contrato", v: ["status", "title"], s: [], cria: true, apaga: true },
 };
@@ -70,7 +71,7 @@ export function ensureHistorico(db) {
     const cols = [...t.v, ...t.s];
     const json = (x) => `json_object(${cols.map((c) => `'${c}', ${x}.${c}`).join(", ")})`;
     const grava = (x, op, dif) =>
-      `INSERT INTO change_log (id, clinic_id, area, tbl, ref, op, patient_id, diff_json, author, created_at) VALUES (pulso_id(), ${x}.clinic_id, '${t.area}', '${tabela}', ${x}.id, '${op}', ${x}.${t.eu || "patient_id"}, ${dif}, pulso_autor(), ${agora});`;
+      `INSERT INTO change_log (id, clinic_id, area, tbl, ref, op, patient_id, diff_json, author, created_at) VALUES (pulso_id(), ${x}.clinic_id, '${t.area}', '${tabela}', ${x}.id, '${op}', ${t.area === "compra" ? "NULL" : `${x}.${t.eu || "patient_id"}`}, ${dif}, pulso_autor(), ${agora});`;
     // Paciente apagado leva junto nome, telefone e e-mail que estavam no histórico.
     const limpa = tabela === "patients" ? "UPDATE change_log SET diff_json = '[]' WHERE patient_id = OLD.id;" : "";
     const apagado = tabela === "patients" ? "'[]'" : `pulso_dif('${tabela}', ${json("OLD")}, NULL)`;

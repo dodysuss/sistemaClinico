@@ -198,7 +198,7 @@ const ALL_NAV_ITEMS: NavDef[] = [
   {
     id: "estoque",
     label: "Estoque",
-    shortDesc: "Produtos, lotes, validade e fornecedores",
+    shortDesc: "Produtos, compras, validade e fornecedores",
     group: "operacao",
     icon: Boxes,
   },

@@ -1,56 +1,26 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Cadastros, EscolherDaLista } from "../components/Cadastros";
-import { ArrowDownToLine, ChevronDown, Gift, History, Loader2, Minus, PackagePlus, Pencil, Plus, Save, Search, Tags, Truck, Undo2 } from "lucide-react";
-import { api, formatCurrency, type EstoqueEstado, type EstoqueFornecedor, type EstoqueKit, type EstoqueLote, type EstoqueMovimento, type EstoqueProduto, type PontoTipo, type PontoUnidade } from "../lib/api";
-import { PONTO_TIPOS, dataHora, deCentavos, erroTexto, numeroBr, paraCentavos } from "../lib/estetica";
+import { Cadastros } from "../components/Cadastros";
+import { ArrowDownToLine, ChevronDown, Gift, History, Loader2, Minus, PackagePlus, Pencil, Plus, Search, Tags, Undo2 } from "lucide-react";
+import { api, formatCurrency, type EstoqueEstado, type EstoqueKit, type EstoqueLote, type EstoqueMovimento, type EstoqueProduto } from "../lib/api";
+import { dataHora, deCentavos, erroTexto, numeroBr, paraCentavos } from "../lib/estetica";
 import { nomeDaForma } from "../lib/pagamento";
 import type { Access } from "../lib/spaces";
 import { Campo, Formulario } from "../components/Formulario";
+import { Compras } from "../components/Compras";
+import { FormProduto } from "../components/FormProduto";
+import { Fornecedores } from "../components/Fornecedores";
 import { Janela } from "../components/Janela";
 import { LinhasDeProduto, type LinhaProduto } from "../components/LinhasDeProduto";
 import "../styles/estoque.css";
 
 type Salvo = (e: EstoqueEstado, aviso: string) => void;
 type Filtro = "todos" | "baixo" | "vencendo" | "vencido";
-const UNIDADES: Array<{ id: PontoUnidade; label: string }> = [
-  { id: "U", label: "Unidades (U)" },
-  { id: "mL", label: "Mililitros (mL)" },
-  { id: "mg", label: "Miligramas (mg)" },
-  { id: "un", label: "Itens (un)" },
-];
 const TIPO_MOV: Record<EstoqueMovimento["kind"], string> = { entrada: "Entrada", uso: "Uso", perda: "Perda", contagem: "Contagem", aplicacao: "Aplicação em paciente", venda: "Venda", servico: "Usado em serviço" };
 const nomeDe = (p: Pick<EstoqueProduto, "name" | "brand">) => [p.name, p.brand].filter(Boolean).join(" · ");
 const mesBr = (v: string) => v.split("-").reverse().join("/");
 const loteNome = (l: EstoqueLote) => (l.lote ? `Lote ${l.lote}` : "Sem lote");
 const soNumero = (v: string) => v.replace(/[^\d.,]/g, "").slice(0, 10);
 const emNumero = (v: string) => Number(v.trim().replace(",", ".")) || 0;
-
-const FormProduto: React.FC<{ p: EstoqueProduto | null; onClose: () => void; onSalvo: Salvo }> = ({ p, onClose, onSalvo }) => {
-  const [f, setF] = useState({ name: p?.name || "", brand: p?.brand || "", categoria: p?.categoria || "", tipo: (p?.tipo || "") as PontoTipo | "", unit: (p?.unit || "un") as PontoUnidade, packName: p?.packName || "", packSize: numeroBr(p?.packSize || 1).replace(/\./g, ""), minimo: p?.minimo ? numeroBr(p.minimo).replace(/\./g, "") : "", active: p?.active ?? true, venda: deCentavos(p?.precoVenda || 0), codigo: p?.codigo || "" });
-  const set = (x: Partial<typeof f>) => setF((v) => ({ ...v, ...x }));
-  const vendavel = !f.tipo && f.unit === "un";
-  const body = { ...f, precoVenda: vendavel ? paraCentavos(f.venda) : 0 };
-  return (
-    <Formulario titulo={p ? "Editar produto" : "Novo produto"} larga botao="Salvar" onClose={onClose} enviar={async () => onSalvo(p ? await api.estoque.salvarProduto(p.id, body) : await api.estoque.criarProduto(body), "Produto salvo.")}>
-      <Campo id="et-nome" label="Nome"><input id="et-nome" className="input" required maxLength={100} value={f.name} onChange={(e) => set({ name: e.target.value })} placeholder="Ex.: Toxina botulínica 100 U" /></Campo>
-      <Campo id="et-marca" label="Marca (opcional)"><EscolherDaLista id="et-marca" tipo="marca" valor={f.brand} onChange={(brand) => set({ brand })} /></Campo>
-      <Campo id="et-cat" label="Categoria (opcional)"><EscolherDaLista id="et-cat" tipo="categoria" valor={f.categoria} onChange={(categoria) => set({ categoria })} /></Campo>
-      <Campo id="et-tipo" label="É injetável?" dica="Injetável aparece no mapa e pede lote e validade.">
-        <select id="et-tipo" className="select" value={f.tipo} onChange={(e) => { const tipo = e.target.value as PontoTipo | ""; const u = PONTO_TIPOS.find((t) => t.id === tipo)?.unidade; set({ tipo, ...(u && !p ? { unit: u } : {}) }); }}>
-          <option value="">Não, é material de uso</option>
-          {PONTO_TIPOS.map((t) => <option key={t.id} value={t.id}>Sim: {t.label}</option>)}
-        </select>
-      </Campo>
-      <Campo id="et-un" label="Unidade de uso"><select id="et-un" className="select" value={f.unit} onChange={(e) => set({ unit: e.target.value as PontoUnidade })}>{UNIDADES.map((u) => <option key={u.id} value={u.id}>{u.label}</option>)}</select></Campo>
-      <Campo id="et-emb" label="Embalagem"><input id="et-emb" className="input" maxLength={30} value={f.packName} onChange={(e) => set({ packName: e.target.value })} placeholder="Ex.: frasco, seringa, caixa" /></Campo>
-      <Campo id="et-porem" label={`Quanto vem em cada (${f.unit})`}><input id="et-porem" className="input mono" inputMode="decimal" required value={f.packSize} onChange={(e) => set({ packSize: soNumero(e.target.value) })} /></Campo>
-      <Campo id="et-min" label={`Avisar quando chegar a (${f.unit})`} dica="Vazio = sem aviso."><input id="et-min" className="input mono" inputMode="decimal" value={f.minimo} onChange={(e) => set({ minimo: soNumero(e.target.value) })} /></Campo>
-      {vendavel && <Campo id="et-venda" label="Preço de venda por item (R$)" dica="Vazio = não é vendido no Caixa."><input id="et-venda" className="input mono" inputMode="decimal" placeholder="0,00" value={f.venda} onChange={(e) => set({ venda: e.target.value })} /></Campo>}
-      {vendavel && <Campo id="et-cod" label="Código de barras (opcional)" dica="Use o leitor ou digite."><input id="et-cod" className="input mono" maxLength={40} value={f.codigo} onChange={(e) => set({ codigo: e.target.value })} onKeyDown={(e) => e.key === "Enter" && e.preventDefault()} /></Campo>}
-      {p && <label className="et-check"><input type="checkbox" checked={f.active} onChange={(e) => set({ active: e.target.checked })} /> Produto em uso</label>}
-    </Formulario>
-  );
-};
 
 const FormEntrada: React.FC<{ estado: EstoqueEstado; inicial: string; gestao: boolean; onClose: () => void; onSalvo: Salvo }> = ({ estado, inicial, gestao, onClose, onSalvo }) => {
   const ativos = estado.produtos.filter((p) => p.active);
@@ -70,7 +40,7 @@ const FormEntrada: React.FC<{ estado: EstoqueEstado; inicial: string; gestao: bo
     onSalvo(e, `Entrada de ${numeroBr(total)} ${p?.unit || ""} registrada.`);
   };
   return (
-    <Formulario titulo="Entrada de mercadoria" sub="Cada compra vira um lote com saldo próprio." larga botao="Registrar entrada" onClose={onClose} enviar={enviar}>
+    <Formulario titulo="Entrada de mercadoria" sub={gestao ? "Para um produto só. Nota com vários produtos ou parcelas: use a aba Compras." : "Cada entrada vira um lote com saldo próprio."} larga botao="Registrar entrada" onClose={onClose} enviar={enviar}>
       <Campo id="en-prod" label="Produto" largo><select id="en-prod" className="select" value={f.produtoId} onChange={(e) => set({ produtoId: e.target.value })}>{ativos.map((x) => <option key={x.id} value={x.id}>{nomeDe(x)}</option>)}</select></Campo>
       <Campo id="en-qtd" label={`Quantidade (${p?.packName || "embalagens"})`} dica={p && p.packSize !== 1 ? `São ${numeroBr(total)} ${p.unit} no total.` : undefined}><input id="en-qtd" className="input mono" inputMode="decimal" required value={f.embalagens} onChange={(e) => set({ embalagens: soNumero(e.target.value) })} /></Campo>
       <Campo id="en-lote" label={p?.tipo ? "Lote" : "Lote (opcional)"}><input id="en-lote" className="input mono" maxLength={60} required={Boolean(p?.tipo)} value={f.lote} onChange={(e) => set({ lote: e.target.value })} /></Campo>
@@ -111,44 +81,6 @@ const FormLote: React.FC<{ p: EstoqueProduto; l: EstoqueLote; modo: "saida" | "c
       )}
       <Campo id="lt-qtd" label={contar ? `Quanto tem de verdade (${p.unit})` : `Quantidade (${p.unit})`} largo><input id="lt-qtd" className="input mono" inputMode="decimal" required autoFocus value={qty} onChange={(e) => setQty(soNumero(e.target.value))} /></Campo>
       <Campo id="lt-nota" label={contar || kind === "perda" ? "Motivo" : "Observação (opcional)"} largo><input id="lt-nota" className="input" maxLength={200} required={contar || kind === "perda"} value={note} onChange={(e) => setNote(e.target.value)} placeholder={contar ? "Ex.: conferência do mês" : kind === "perda" ? "Ex.: quebrou, venceu, sobrou no frasco" : ""} /></Campo>
-    </Formulario>
-  );
-};
-
-const Fornecedores: React.FC<{ lista: EstoqueFornecedor[]; onClose: () => void; onSalvo: Salvo }> = ({ lista, onClose, onSalvo }) => {
-  const [ed, setEd] = useState<EstoqueFornecedor | "novo" | null>(null);
-  if (ed) return <FormFornecedor f={ed === "novo" ? null : ed} onClose={() => setEd(null)} onSalvo={(e, a) => { onSalvo(e, a); setEd(null); }} />;
-  return (
-    <Janela titulo="Fornecedores" onClose={onClose}>
-      <div className="at-modal-body">
-        {lista.length === 0 ? <p className="asp-vazio">Nenhum fornecedor ainda.</p> : (
-          <ul className="es-linhas">
-            {lista.map((f) => (
-              <li key={f.id}>
-                <span><strong>{f.name}</strong>{!f.active && " (inativo)"}<br /><span className="es-fraco">{[f.phone, f.email].filter(Boolean).join(" · ") || "Sem contato"}</span></span>
-                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEd(f)}><Pencil size={14} /> Editar</button>
-              </li>
-            ))}
-          </ul>
-        )}
-        <footer className="at-modal-foot"><button type="button" className="btn btn-primary" onClick={() => setEd("novo")}><Plus size={16} /> Novo fornecedor</button></footer>
-      </div>
-    </Janela>
-  );
-};
-const FormFornecedor: React.FC<{ f: EstoqueFornecedor | null; onClose: () => void; onSalvo: Salvo }> = ({ f, onClose, onSalvo }) => {
-  const [v, setV] = useState({ name: f?.name || "", doc: f?.doc || "", phone: f?.phone || "", email: f?.email || "", note: f?.note || "", active: f?.active ?? true });
-  const campo = (k: "name" | "doc" | "phone" | "email" | "note", label: string, max: number) => (
-    <Campo id={`fo-${k}`} label={label}><input id={`fo-${k}`} className="input" maxLength={max} required={k === "name"} value={v[k]} onChange={(e) => setV((x) => ({ ...x, [k]: e.target.value }))} /></Campo>
-  );
-  return (
-    <Formulario titulo={f ? "Editar fornecedor" : "Novo fornecedor"} larga botao="Salvar" onClose={onClose} enviar={async () => onSalvo(f ? await api.estoque.salvarFornecedor(f.id, v) : await api.estoque.criarFornecedor(v), "Fornecedor salvo.")}>
-      {campo("name", "Nome", 120)}
-      {campo("doc", "CNPJ ou CPF (opcional)", 18)}
-      {campo("phone", "Telefone (opcional)", 20)}
-      {campo("email", "E-mail (opcional)", 160)}
-      {campo("note", "Observação (opcional)", 400)}
-      {f && <label className="et-check"><input type="checkbox" checked={v.active} onChange={(e) => setV((x) => ({ ...x, active: e.target.checked }))} /> Fornecedor em uso</label>}
     </Formulario>
   );
 };
@@ -244,10 +176,12 @@ type Aberta =
   | { t: "entrada"; id: string }
   | { t: "lote"; p: EstoqueProduto; l: EstoqueLote; modo: "saida" | "contar" }
   | { t: "historico"; titulo: string; produtoId?: string; loteId?: string }
-  | { t: "fornecedores" }
   | { t: "kits" };
 
-/** Produtos, lotes, validade e movimentos do estoque. */
+type Aba = "produtos" | "compras" | "fornecedores";
+const ABAS: Array<[Aba, string]> = [["produtos", "Produtos"], ["compras", "Compras"], ["fornecedores", "Fornecedores"]];
+
+/** Produtos, compras e fornecedores. */
 export const AdminEstoque: React.FC<{ accesses: Access[] }> = ({ accesses }) => {
   const gestao = accesses.includes("gestao");
   const recebe = gestao || accesses.includes("recepcao");
@@ -257,6 +191,13 @@ export const AdminEstoque: React.FC<{ accesses: Access[] }> = ({ accesses }) => 
   const [filtro, setFiltro] = useState<Filtro>("todos");
   const [busca, setBusca] = useState("");
   const [aberto, setAberto] = useState("");
+  const [aba, setAba] = useState<Aba>("produtos");
+  const [fornecedorId, setFornecedorId] = useState("");
+  const irPara = (a: Aba) => {
+    setAba(a);
+    setFornecedorId("");
+    setAviso("");
+  };
   const [janela, setJanela] = useState<Aberta | null>(null);
   const fechar = useCallback(() => setJanela(null), []);
   useEffect(() => {
@@ -286,18 +227,24 @@ export const AdminEstoque: React.FC<{ accesses: Access[] }> = ({ accesses }) => 
           <h1 className="page-title">Estoque</h1>
           <p className="page-sub">A baixa é automática ao vender no Caixa, concluir um serviço ou aplicar um injetável.{gestao && e?.valorCents ? ` Você tem ${formatCurrency(e.valorCents)} em estoque.` : ""}</p>
         </div>
-        <div className="page-actions">
-          {gestao && <button type="button" className="btn btn-secondary" onClick={() => setJanela({ t: "fornecedores" })}><Truck size={16} /> Fornecedores</button>}
+        {aba === "produtos" && <div className="page-actions">
           {gestao && <button type="button" className="btn btn-secondary" onClick={() => setJanela({ t: "listas" })}><Tags size={16} /> Marcas e categorias</button>}
           {gestao && <button type="button" className="btn btn-secondary" onClick={() => setJanela({ t: "kits" })}><Gift size={16} /> Kits</button>}
           {gestao && <button type="button" className="btn btn-secondary" onClick={() => setJanela({ t: "produto", p: null })}><PackagePlus size={16} /> Produto</button>}
           {recebe && Boolean(e?.produtos.some((p) => p.active)) && <button type="button" className="btn btn-primary" onClick={() => setJanela({ t: "entrada", id: "" })}><ArrowDownToLine size={16} /> Entrada</button>}
-        </div>
+        </div>}
       </div>
+      {gestao && (
+        <nav className="fin-abas et-abas" aria-label="Partes do estoque" data-ajuda="estoque-abas">
+          {ABAS.map(([id, label]) => <button key={id} type="button" className={aba === id ? "is-on" : ""} aria-current={aba === id ? "page" : undefined} onClick={() => irPara(id)}>{label}</button>)}
+        </nav>
+      )}
       {err && <p className="anx-err" role="alert">{err}</p>}
       {aviso && <p className="et-aviso" role="status">{aviso}</p>}
 
-      <section className="panel sv-panel" data-ajuda="estoque-lista">
+      {aba === "compras" && <Compras key={fornecedorId} e={e} fornecedorInicial={fornecedorId} onEstado={setE} onAviso={setAviso} />}
+      {aba === "fornecedores" && <Fornecedores e={e} onMudou={salvo} onVerCompras={(id) => { irPara("compras"); setFornecedorId(id); }} />}
+      {aba === "produtos" && <section className="panel sv-panel" data-ajuda="estoque-lista">
         <div className="et-filtros">
           <div className="et-busca"><Search size={16} aria-hidden="true" /><input className="input" value={busca} onChange={(x) => setBusca(x.target.value)} placeholder="Produto, marca ou lote" aria-label="Buscar no estoque" /></div>
           <div className="es-opcoes" role="group" aria-label="Mostrar" data-ajuda="estoque-filtros">
@@ -360,15 +307,14 @@ export const AdminEstoque: React.FC<{ accesses: Access[] }> = ({ accesses }) => 
             ))}
           </ul>
         )}
-      </section>
+      </section>}
 
-      {janela?.t === "produto" && <FormProduto p={janela.p} onClose={fechar} onSalvo={salvoFecha} />}
+      {janela?.t === "produto" && <FormProduto p={janela.p} acrescimo={e?.acrescimo} onClose={fechar} onSalvo={salvoFecha} />}
       {janela?.t === "entrada" && e && <FormEntrada estado={e} inicial={janela.id} gestao={gestao} onClose={fechar} onSalvo={salvoFecha} />}
       {janela?.t === "lote" && <FormLote p={janela.p} l={janela.l} modo={janela.modo} onClose={fechar} onSalvo={salvoFecha} />}
       {janela?.t === "historico" && <Historico {...janela} onClose={fechar} onMudou={salvo} />}
       {janela?.t === "listas" && <Cadastros tipos={["marca", "categoria"]} onClose={() => { fechar(); api.estoque.ver().then(setE, () => undefined); }} />}
       {janela?.t === "kits" && e && <Kits estado={e} onClose={fechar} onSalvo={salvo} />}
-      {janela?.t === "fornecedores" && e && <Fornecedores lista={e.fornecedores} onClose={fechar} onSalvo={salvo} />}
     </div>
   );
 };

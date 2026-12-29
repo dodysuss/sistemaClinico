@@ -1263,6 +1263,79 @@ try {
     assert.ok(!/Some|1190000/.test(JSON.stringify(db.prepare("SELECT * FROM change_log WHERE patient_id = ?").all(some))));
   });
 
+  await test("Compras: nota com vários itens, custo rateado, parcelas, repetida, preços e cancelamento", async () => {
+    const { normalizarCnpj } = await import("../server/documentos-br.mjs");
+    const { dividir } = await import("../server/compras.mjs");
+    assert.equal(normalizarCnpj("11.222.333/0001-81"), "11222333000181");
+    assert.equal(normalizarCnpj("12.ABC.345/01DE-35"), "12ABC34501DE35");
+    assert.equal(normalizarCnpj("11222333000182"), null);
+    assert.deepEqual(dividir(100, [1, 1, 1]), [34, 33, 33]);
+    assert.deepEqual(dividir(10, [0, 0]), [5, 5]);
+    assert.equal((await dono("POST", "/estoque/fornecedores", { name: "Doc ruim", doc: "123" })).code, "INVALID_DOC");
+    const fornecedorId = (await dono("POST", "/estoque/fornecedores", { name: "Fornecedor Compra", doc: "11.222.333/0001-81", razao: "Compra Ltda", endereco: { cep: "00000-000", rua: "Rua Teste", uf: "sp" } })).json.id;
+    assert.equal((await dono("POST", "/estoque/fornecedores", { name: "Outro", doc: "11222333000181" })).code, "SUPPLIER_EXISTS");
+    const creme = (await dono("POST", "/estoque/produtos", { name: "Creme Compra", unit: "un", packSize: 1, precoVenda: 5000, codigo: "7890000000017" })).json.id;
+    const toxina = (await dono("POST", "/estoque/produtos", { name: "Toxina Compra", tipo: "toxina", unit: "U", packName: "frasco", packSize: 100 })).json.id;
+    const compra = {
+      fornecedorId, nota: "555", serie: "1", chave: "3".repeat(44), freteCents: 1000, impostoCents: 500, descontoCents: 300,
+      itens: [{ produtoId: creme, embalagens: 10, valorCents: 20000, codigo: "C-1", fator: 10 }, { produtoId: toxina, embalagens: 2, valorCents: 100000, lote: "TX1", validade: "2099-01" }],
+      pagamento: { method: "pix", parcelas: [{ vence: addDaysToDateStr(hoje, 30), valorCents: 60600 }, { vence: addDaysToDateStr(hoje, 60), valorCents: 60600 }] },
+    };
+    assert.equal((await rec("POST", "/estoque/compras", compra)).status, 403);
+    assert.equal((await rec("GET", "/estoque/compras")).status, 403);
+    assert.equal((await dono("POST", "/estoque/compras", { ...compra, itens: [] })).code, "NO_ITEMS");
+    assert.equal((await dono("POST", "/estoque/compras", { ...compra, itens: [{ produtoId: toxina, embalagens: 1, valorCents: 1 }] })).code, "LOT_REQUIRED");
+    assert.equal((await dono("POST", "/estoque/compras", { ...compra, descontoCents: 0 })).code, "INSTALLMENTS_MISMATCH");
+    assert.equal((await dono("POST", "/estoque/compras", { ...compra, emitidaEm: addDaysToDateStr(hoje, 1) })).code, "INVALID_DATE");
+    const r = await dono("POST", "/estoque/compras", compra);
+    assert.equal(r.status, 201, JSON.stringify(r.json));
+    const c = r.json.compra;
+    assert.equal(c.totalCents, 121200);
+    assert.deepEqual(c.linhas.map((l) => l.custoCents), [20200, 101000]);
+    assert.equal(c.abertoCents, 121200);
+    assert.deepEqual(r.json.precos, [{ produtoId: creme, name: "Creme Compra", custoAntes: 0, custo: 2020, preco: 5000 }]);
+    const prod = async (id) => (await dono("GET", "/estoque")).json.produtos.find((p) => p.id === id);
+    assert.deepEqual([(await prod(creme)).saldo, (await prod(toxina)).saldo, (await prod(toxina)).custoUn], [10, 200, 505]);
+    assert.equal((await rec("GET", "/estoque")).json.produtos.find((p) => p.id === creme).custoUn, undefined);
+    assert.equal((await dono("POST", "/estoque/compras", compra)).code, "DUPLICATE_INVOICE");
+    // A próxima nota do mesmo fornecedor já vem reconhecida, pelo código dele ou pelo código de barras.
+    const conf = (await dono("POST", "/estoque/compras/conferir", { doc: "11222333000181", chave: "3".repeat(44), itens: [{ codigo: "C-1" }, { ean: "7890000000017" }, { codigo: "nunca visto" }] })).json;
+    assert.deepEqual([conf.fornecedorId, conf.repetida, conf.itens], [fornecedorId, c.n, [{ produtoId: creme, fator: 10 }, { produtoId: creme, fator: 1 }, null]]);
+    // Entrada de compra não se desfaz sozinha; a conta não muda de valor pelo Financeiro.
+    const mov = (await dono("GET", `/estoque/movimentos?produtoId=${creme}`)).json.movimentos[0];
+    assert.equal(mov.podeDesfazer, false);
+    assert.equal((await dono("POST", `/estoque/movimentos/${mov.id}/desfazer`)).code, "PURCHASE_MOVE");
+    const conta = c.parcelas[0].id;
+    assert.equal((await dono("PATCH", `/finance/lancamentos/${conta}`, { amountCents: 1 })).code, "ORIGIN_LOCKED");
+    assert.equal((await dono("POST", `/finance/lancamentos/${conta}/pagar`, { principalCents: 10000, method: "pix" })).status, 200);
+    const depois = (await dono("GET", `/estoque/compras/${c.id}`)).json.compra;
+    assert.equal(depois.parcelas.length, 3);
+    assert.equal(depois.abertoCents, 111200);
+    // Preços revistos.
+    assert.equal((await dono("PUT", "/estoque/precos", { acrescimo: 150, precos: [{ produtoId: toxina, precoCents: 10 }] })).code, "NOT_SELLABLE");
+    assert.equal((await dono("PUT", "/estoque/precos", { acrescimo: 150, precos: [{ produtoId: creme, precoCents: 5050 }] })).json.acrescimo, 150);
+    assert.equal((await prod(creme)).precoVenda, 5050);
+    // Cancelar.
+    const lote = (await prod(creme)).lotes[0].id;
+    const saida = await dono("POST", "/estoque/saidas", { loteId: lote, kind: "uso", qty: 1 });
+    assert.equal(saida.status, 201);
+    assert.equal((await dono("POST", `/estoque/compras/${c.id}/cancelar`)).code, "LOT_IN_USE");
+    await dono("POST", `/estoque/movimentos/${(await dono("GET", `/estoque/movimentos?loteId=${lote}`)).json.movimentos[0].id}/desfazer`);
+    assert.equal((await dono("POST", `/estoque/compras/${c.id}/cancelar`)).code, "HAS_PAYMENTS");
+    assert.equal((await dono("POST", `/estoque/compras/${c.id}/cancelar`, { cancelarPagas: true })).status, 200);
+    assert.equal((await dono("POST", `/estoque/compras/${c.id}/cancelar`)).code, "ALREADY_CANCELLED");
+    assert.deepEqual([(await prod(creme)).saldo, (await prod(creme)).custoUn], [0, 0]);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM transactions WHERE purchase_id = ? AND status != 'cancelled'").get(c.id).n, 0);
+    // Cancelada, a mesma nota pode ser lançada de novo, agora já paga.
+    const r2 = await dono("POST", "/estoque/compras", { ...compra, pagamento: { method: "pix", pago: true } });
+    assert.equal(r2.status, 201);
+    assert.equal(r2.json.compra.parcelas[0].pagaEm, hoje);
+    const lista = (await dono("GET", `/estoque/compras?fornecedor=${fornecedorId}`)).json;
+    assert.deepEqual([lista.compras.length, lista.totalCents, lista.abertoCents], [2, 121200, 0]);
+    const aud = (await dono("GET", `/relatorios/auditoria?de=${hoje}&ate=${hoje}&area=compra`)).json;
+    assert.ok(aud.tabelas[0].linhas.length >= 3);
+  });
+
   await test("Agenda: expediente por dia, pontos na faixa de dias e horários livres sugeridos", async () => {
     let dia = addDaysToDateStr(hoje, 30);
     while (new Date(`${dia}T12:00:00Z`).getUTCDay() !== 3) dia = addDaysToDateStr(dia, 1);

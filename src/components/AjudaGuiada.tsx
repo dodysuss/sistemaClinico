@@ -32,6 +32,7 @@ const PASSOS: Partial<Record<AdminSection, Passo[]>> = {
     { alvo: "rel-menu", titulo: "Todos os relatórios", texto: "Cada um tem filtros, planilha e impressão. Em Quem precisa voltar, chame no WhatsApp ou agende dali mesmo. Em Quem mudou o quê, veja o antes e o depois." },
   ],
   estoque: [
+    { alvo: "estoque-abas", titulo: "Produtos, compras e fornecedores", texto: "Em Compras, registre a nota inteira: vários produtos, frete, impostos e parcelas. Dá para preencher tudo com o arquivo XML da nota. Os produtos entram no estoque e as parcelas vão para contas a pagar." },
     { alvo: "estoque-filtros", titulo: "O que precisa de atenção", texto: "Acabando chegou no mínimo que você definiu. Vencendo são os lotes com até 60 dias de validade." },
     { alvo: "estoque-lista", titulo: "Produtos e lotes", texto: "Toque em um produto para ver os lotes e dar saída. Vender no Caixa, concluir um serviço e aplicar um injetável dão baixa sozinhos." },
   ],

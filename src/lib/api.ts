@@ -2909,11 +2909,17 @@ export const api = {
   estoque: {
     ver: () => request<EstoqueEstado>("/api/admin/estoque"),
     movimentos: (query: { produtoId?: string; loteId?: string }) => request<{ movimentos: EstoqueMovimento[] }>("/api/admin/estoque/movimentos", { query }),
-    criarProduto: (body: EstoqueProdutoInput) => request<EstoqueEstado>("/api/admin/estoque/produtos", { method: "POST", body }),
-    salvarProduto: (id: string, body: EstoqueProdutoInput) => request<EstoqueEstado>(`/api/admin/estoque/produtos/${encodeURIComponent(id)}`, { method: "PUT", body }),
+    criarProduto: (body: EstoqueProdutoInput) => request<EstoqueEstado & { id: string }>("/api/admin/estoque/produtos", { method: "POST", body }),
+    salvarProduto: (id: string, body: EstoqueProdutoInput) => request<EstoqueEstado & { id: string }>(`/api/admin/estoque/produtos/${encodeURIComponent(id)}`, { method: "PUT", body }),
     salvarKit: (id: string, body: Omit<EstoqueKit, "id" | "itens"> & { itens: Array<{ produtoId: string; qty: number }> }) => request<EstoqueEstado>(`/api/admin/estoque/kits${id ? `/${encodeURIComponent(id)}` : ""}`, { method: id ? "PUT" : "POST", body }),
-    criarFornecedor: (body: Omit<EstoqueFornecedor, "id">) => request<EstoqueEstado>("/api/admin/estoque/fornecedores", { method: "POST", body }),
-    salvarFornecedor: (id: string, body: Omit<EstoqueFornecedor, "id">) => request<EstoqueEstado>(`/api/admin/estoque/fornecedores/${encodeURIComponent(id)}`, { method: "PUT", body }),
+    criarFornecedor: (body: FornecedorInput) => request<EstoqueEstado & { id: string }>("/api/admin/estoque/fornecedores", { method: "POST", body }),
+    salvarFornecedor: (id: string, body: FornecedorInput) => request<EstoqueEstado & { id: string }>(`/api/admin/estoque/fornecedores/${encodeURIComponent(id)}`, { method: "PUT", body }),
+    compras: (query: { de: string; ate: string; fornecedor: string }) => request<{ compras: Compra[]; totalCents: number; abertoCents: number }>("/api/admin/estoque/compras", { query }),
+    compra: (id: string) => request<{ compra: CompraDetalhe }>(`/api/admin/estoque/compras/${encodeURIComponent(id)}`),
+    comprar: (body: CompraInput) => request<EstoqueEstado & { compra: CompraDetalhe; precos: PrecoRever[] }>("/api/admin/estoque/compras", { method: "POST", body }),
+    conferirNota: (body: { doc: string; paraDoc: string; chave: string; nota: string; serie: string; itens: Array<{ codigo: string; ean: string }> }) => request<{ fornecedorId: string | null; itens: Array<{ produtoId: string; fator: number } | null>; repetida: number | null; outraEmpresa: boolean }>("/api/admin/estoque/compras/conferir", { method: "POST", body }),
+    cancelarCompra: (id: string, cancelarPagas: boolean) => request<EstoqueEstado & { compra: CompraDetalhe }>(`/api/admin/estoque/compras/${encodeURIComponent(id)}/cancelar`, { method: "POST", body: { cancelarPagas } }),
+    precos: (body: { acrescimo: number; precos: Array<{ produtoId: string; precoCents: number }> }) => request<EstoqueEstado>("/api/admin/estoque/precos", { method: "PUT", body }),
     entrada: (body: { produtoId: string; embalagens: string; lote: string; validade: string; fornecedorId?: string; totalCents?: number; pagamento?: { pago: boolean; method: string; vence: string } }) => request<EstoqueEstado>("/api/admin/estoque/entradas", { method: "POST", body }),
     saida: (body: { loteId: string; kind: "uso" | "perda"; qty: string; note: string }) => request<EstoqueEstado>("/api/admin/estoque/saidas", { method: "POST", body }),
     contar: (body: { loteId: string; contado: string; note: string }) => request<EstoqueEstado>("/api/admin/estoque/contagens", { method: "POST", body }),
@@ -3131,6 +3137,8 @@ export interface EstoqueProduto {
   baixo: boolean;
   lotes: EstoqueLote[];
   valorCents?: number;
+  /** Centavos por unidade de uso na última compra com valor; 0 = sem compra. Só a gestão recebe. */
+  custoUn?: number;
 }
 export type EstoqueProdutoInput = Pick<EstoqueProduto, "name" | "brand" | "categoria" | "tipo" | "unit" | "packName" | "active" | "precoVenda" | "codigo"> & { packSize: string; minimo: string };
 export interface EstoqueFornecedor {
@@ -3141,6 +3149,76 @@ export interface EstoqueFornecedor {
   phone?: string;
   email?: string;
   note?: string;
+  razao?: string;
+  ie?: string;
+  im?: string;
+  contato?: string;
+  site?: string;
+  endereco?: Partial<Endereco>;
+  compras?: number;
+  compradoCents?: number;
+  ultimaCompra?: string | null;
+}
+export interface Endereco {
+  cep: string;
+  rua: string;
+  numero: string;
+  complemento: string;
+  bairro: string;
+  cidade: string;
+  uf: string;
+}
+export type FornecedorInput = { name: string; active: boolean; endereco: Endereco } & Record<"doc" | "phone" | "email" | "note" | "razao" | "ie" | "im" | "contato" | "site", string>;
+export interface Compra {
+  id: string;
+  n: number;
+  fornecedorId: string | null;
+  fornecedor: string;
+  nota: string;
+  serie: string;
+  chave: string;
+  emitidaEm: string;
+  chegouEm: string;
+  itensCents: number;
+  descontoCents: number;
+  freteCents: number;
+  impostoCents: number;
+  outrosCents: number;
+  totalCents: number;
+  note: string;
+  por: string;
+  em: string;
+  canceladaEm: string | null;
+  canceladaPor: string;
+  itens: number;
+  abertoCents: number;
+  noFinanceiro: boolean;
+}
+export interface CompraDetalhe extends Compra {
+  linhas: Array<{ produtoId: string; name: string; embalagens: number; packName: string; valorCents: number; custoCents: number; lote: string; validade: string }>;
+  parcelas: Array<{ id: string; valorCents: number; vence: string; pagaEm: string | null; method: string }>;
+}
+export interface CompraInput {
+  fornecedorId: string;
+  nota: string;
+  serie: string;
+  chave: string;
+  emitidaEm: string;
+  chegouEm: string;
+  note: string;
+  descontoCents: number;
+  freteCents: number;
+  impostoCents: number;
+  outrosCents: number;
+  itens: Array<{ produtoId: string; embalagens: number | string; valorCents: number; lote: string; validade: string; codigo?: string; fator?: number }>;
+  pagamento?: { method: string; pago?: boolean; pagoEm?: string; parcelas?: Array<{ vence: string; valorCents: number }> };
+}
+export interface PrecoRever {
+  produtoId: string;
+  name: string;
+  custoAntes: number;
+  custo: number;
+  preco: number;
 }
 export interface EstoqueKit {
   id: string;
@@ -3155,6 +3233,8 @@ export interface EstoqueEstado {
   kits: EstoqueKit[];
   fornecedores: EstoqueFornecedor[];
   valorCents?: number;
+  /** Acréscimo sobre o custo usado para sugerir o preço de venda, em %. */
+  acrescimo?: number;
 }
 export interface EstoqueMovimento {
   id: string;

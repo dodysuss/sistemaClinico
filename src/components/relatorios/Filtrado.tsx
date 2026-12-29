@@ -52,7 +52,7 @@ export const RELATORIOS: Record<string, TipoRelatorio> = {
     { id: "sumido", rotulo: "Sem vir há", opcoes: [["60", "60 dias"], ["90", "90 dias"], ["180", "6 meses"], ["365", "1 ano"]] },
   ] },
   auditoria: { titulo: "Quem mudou o quê", sub: "Mudanças na agenda, nas vendas, nas fichas, nos contratos e no dinheiro, com o antes e o depois.", periodo: "7", busca: "Quem mudou ou paciente", filtros: [
-    { id: "area", rotulo: "Onde", todos: "Em tudo", opcoes: [["agenda", "Agenda"], ["venda", "Vendas, planos e orçamentos"], ["ficha", "Fichas"], ["contrato", "Contratos e documentos"], ["dinheiro", "Lançamentos"]] },
+    { id: "area", rotulo: "Onde", todos: "Em tudo", opcoes: [["agenda", "Agenda"], ["venda", "Vendas, planos e orçamentos"], ["ficha", "Fichas"], ["contrato", "Contratos e documentos"], ["dinheiro", "Lançamentos"], ["compra", "Compras"]] },
     { id: "excluidos", rotulo: "Mostrar", todos: "Todas as mudanças", opcoes: [["1", "Só excluídos e cancelados"]] },
   ] },
 };

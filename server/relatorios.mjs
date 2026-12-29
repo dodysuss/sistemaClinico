@@ -539,9 +539,9 @@ export function createRelatoriosRouter(db) {
     name: "Nome", final_cents: "Valor", expires_on: "Validade", cancelled_at: "Cancelado em", valid_until: "Válido até", title: "Título", items_json: "Itens", amount_cents: "Valor", method: "Forma", due_date: "Vencimento", category: "Categoria", description: "Descrição", note: "Observação",
     phone: "Telefone", email: "E-mail", tags_json: "Etiquetas", archived_at: "Arquivado em", cpf: "CPF", birth_date: "Nascimento", sex: "Sexo", social_name: "Nome social", address_json: "Endereço", emergency_contact_json: "Contato de emergência", installments: "Parcelas", starts_on: "Início", ends_on: "Fim", terms: "Texto", client_name: "Cliente",
   };
-  const ONDE = { appointments: "Agenda", sales: "Venda", patient_plans: "Plano", proposals: "Orçamento", transactions: "Lançamento", patients: "Ficha", contracts: "Contrato", signature_requests: "Documento para assinar" };
+  const ONDE = { appointments: "Agenda", sales: "Venda", patient_plans: "Plano", proposals: "Orçamento", transactions: "Lançamento", patients: "Ficha", stock_purchases: "Compra", contracts: "Contrato", signature_requests: "Documento para assinar" };
   const STATUS_DE = { appointments: { ...SITUACAO, blocked: "Bloqueio" }, proposals: ORCAMENTO, transactions: { paid: "Pago", pending: "Em aberto", cancelled: "Cancelado" } };
-  const AREAS = new Set(["agenda", "venda", "dinheiro", "ficha", "contrato"]);
+  const AREAS = new Set(["agenda", "venda", "dinheiro", "ficha", "contrato", "compra"]);
 
   router.get("/relatorios/auditoria", rota((cid, q) => {
     const p = periodo(q);

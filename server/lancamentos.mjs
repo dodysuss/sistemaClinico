@@ -136,7 +136,7 @@ const SELECT = `
 
 /** De onde a conta veio. Só a que nasceu aqui pode ter valor e categoria mudados aqui. */
 const origemDe = (t) =>
-  t.sale_id || t.do_caixa ? "caixa" : t.category === "repasse" ? "repasse" : t.de_estoque ? "estoque" : t.patient_plan_id ? "plano" : t.contract_id ? "contrato" : t.proposal_id ? "orcamento" : t.appointment_id ? "atendimento" : "manual";
+  t.sale_id || t.do_caixa ? "caixa" : t.category === "repasse" ? "repasse" : t.de_estoque || t.purchase_id ? "estoque" : t.patient_plan_id ? "plano" : t.contract_id ? "contrato" : t.proposal_id ? "orcamento" : t.appointment_id ? "atendimento" : "manual";
 
 function formatar(t, nome, hoje) {
   const vence = String(t.due_date || "").slice(0, 10);
@@ -422,8 +422,8 @@ export function createLancamentosRouter(db) {
       if (resto) {
         restoId = makeId("tx");
         db.prepare(`
-          INSERT INTO transactions (id, clinic_id, patient_id, appointment_id, proposal_id, professional_id, patient_plan_id, contract_id, supplier_id, type, category, description, amount_cents, method, status, due_date, created_at, note, series_id, series_kind, series_freq, series_n, series_total, split_from)
-          SELECT ?, clinic_id, patient_id, appointment_id, proposal_id, professional_id, patient_plan_id, contract_id, supplier_id, type, category, description, ?, method, 'pending', ?, ?, note, series_id, series_kind, series_freq, series_n, series_total, id
+          INSERT INTO transactions (id, clinic_id, patient_id, appointment_id, proposal_id, professional_id, patient_plan_id, contract_id, supplier_id, purchase_id, type, category, description, amount_cents, method, status, due_date, created_at, note, series_id, series_kind, series_freq, series_n, series_total, split_from)
+          SELECT ?, clinic_id, patient_id, appointment_id, proposal_id, professional_id, patient_plan_id, contract_id, supplier_id, purchase_id, type, category, description, ?, method, 'pending', ?, ?, note, series_id, series_kind, series_freq, series_n, series_total, id
           FROM transactions WHERE id = ?`).run(restoId, resto, venceResto, agoraIso(), t.id);
       }
       if (t.type === "income") confirmarSinalPago(db, req.clinic.id, t, quando);
