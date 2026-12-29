@@ -142,3 +142,6 @@
 .pp-caixa .es-linha-topo { align-items: end; margin: 10px 0 12px; }
 .pp-caixa .ex-chip { display: inline-flex; align-items: center; gap: 6px; text-align: left; }
 .pp-caixa .ex-chip:disabled { opacity: 0.6; cursor: default; }
+@media (max-width: 720px) {
+  details.es-card > summary { flex-wrap: wrap; }
+}

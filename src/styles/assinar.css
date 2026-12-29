@@ -51,3 +51,18 @@
 .asp-info strong { font-size: 14px; color: var(--tinta-1); overflow-wrap: anywhere; }
 .asp-info span { font-size: 12.5px; color: var(--tinta-2); }
 .asp-vazio { margin: 0; font-size: 13.5px; color: var(--tinta-2); }
+
+/* Anamnese respondida pelo paciente: os mesmos campos da ficha, com a cara da página pública. */
+.as-form, .as-ficha { display: grid; gap: 16px; }
+.as-ficha .es-campos { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+.as-ficha .field-label { padding: 0; font-size: 15px; font-weight: 650; line-height: 1.4; color: var(--cl-tinta); }
+.as-ficha .es-campo-titulo { margin-top: 12px; font-size: 18px; color: var(--cl-tinta); }
+.as-ficha .input { min-height: 48px; padding: 10px 14px; border: 1.5px solid var(--cl-borda); border-radius: var(--raio-controle); background: var(--fundo); color: var(--cl-tinta); font: inherit; font-size: 16px; }
+.as-ficha .input:focus { outline: 2px solid var(--cl-cor); outline-offset: 1px; }
+.as-ficha .es-opcoes { gap: 8px; }
+.as-ficha .ex-chip { min-height: 46px; padding: 8px 18px; border: 1.5px solid var(--cl-borda); border-radius: 23px; background: var(--cl-branco); color: var(--cl-tinta); font: inherit; font-size: 15px; font-weight: 600; text-align: left; cursor: pointer; }
+.as-ficha .ex-chip.is-on { background: var(--cl-cor); border-color: var(--cl-cor); color: var(--cl-branco); }
+.as-respostas { display: grid; gap: 12px; max-height: 40vh; margin: 0; }
+.as-respostas dt { font-size: 14px; color: #4c566b; }
+.as-respostas dd { margin: 2px 0 0; font-weight: 650; color: #0d1424; overflow-wrap: anywhere; }
+.as-ficha legend.field-label { margin-bottom: 8px; }

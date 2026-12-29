@@ -7,7 +7,7 @@ import { PerguntasProntas } from "../components/ficha/PerguntasProntas";
 import { Janela } from "../components/Janela";
 
 const ABAS: Array<{ id: ModeloKind; label: string; novo: string; dica: string }> = [
-  { id: "anamnese", label: "Anamneses", novo: "Nova anamnese", dica: "O que a pessoa conta antes de começar: saúde, hábitos e queixa. Aparece na aba Fichas do paciente." },
+  { id: "anamnese", label: "Anamneses", novo: "Nova anamnese", dica: "O que a pessoa conta antes de começar: saúde, hábitos e queixa. A equipe preenche na aba Fichas ou o paciente responde pelo celular; o que for “Só a equipe responde” não vai para ele." },
   { id: "avaliacao", label: "Avaliações", novo: "Nova avaliação", dica: "O que o profissional observa e mede. Os números mostram ao lado o valor da avaliação anterior." },
   { id: "evolucao", label: "Evoluções", novo: "Nova evolução", dica: "O registro de cada sessão ou retorno. Começa sempre em branco." },
   { id: "tcle", label: "Termos de consentimento", novo: "Novo termo", dica: "O texto se completa sozinho com os dados do paciente. O envio para assinar fica na ficha, em Contratos e termos." },
@@ -175,6 +175,7 @@ const Editor: React.FC<{ inicial: Partial<Modelo> & { kind: ModeloKind }; onClos
                 {c.type !== "titulo" && (
                   <div className="asp-linha">
                     <label className="es-check"><input type="checkbox" checked={Boolean(c.required)} onChange={(e) => mudar(c.uid, { required: e.target.checked })} /> Obrigatório</label>
+                    {inicial.kind === "anamnese" && <label className="es-check"><input type="checkbox" checked={Boolean(c.equipe)} onChange={(e) => mudar(c.uid, { equipe: e.target.checked })} /> Só a equipe responde</label>}
                     {!doc && (c.type === "sim_nao" || comOpcoes(c.type)) && (
                       <label className="es-check"><input type="checkbox" checked={Boolean(c.alerta)} onChange={(e) => mudar(c.uid, { alerta: e.target.checked })} /> Vira alerta na ficha</label>
                     )}

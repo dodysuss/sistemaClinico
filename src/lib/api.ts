@@ -2824,7 +2824,7 @@ export const api = {
   /* ---------- DOCUMENTOS PARA ASSINAR ---------- */
   assinaturas: {
     listar: (patientId: string) => request<{ assinaturas: Assinatura[] }>("/api/admin/assinaturas", { query: { patientId } }),
-    criar: (body: { patientId: string; title: string; days: number; text?: string; file?: { name: string; dataBase64: string } }) =>
+    criar: (body: { patientId: string; title?: string; days: number; templateId?: string; text?: string; file?: { name: string; dataBase64: string } }) =>
       request<AssinaturaEnvio>("/api/admin/assinaturas", { method: "POST", body }),
     reenviar: (id: string) => request<AssinaturaEnvio>(`/api/admin/assinaturas/${encodeURIComponent(id)}/reenviar`, { method: "POST", body: {} }),
     cancelar: (id: string) => request<{ ok: boolean }>(`/api/admin/assinaturas/${encodeURIComponent(id)}/cancelar`, { method: "POST", body: {} }),
@@ -2839,12 +2839,12 @@ export const api = {
   assinar: {
     info: (token: string) => request<AssinarInfo>(`/api/public/assinar/${encodeURIComponent(token)}`),
     entrar: (token: string, body: { cpf?: string; nascimento?: string }) =>
-      request<{ chave: string; paciente: string; documento: { title: string; kind: "pdf" | "texto"; text: string } }>(`/api/public/assinar/${encodeURIComponent(token)}/entrar`, { method: "POST", body }),
+      request<{ chave: string; paciente: string; documento: { title: string; kind: "pdf" | "texto" | "ficha"; text: string; campos?: CampoModelo[] } }>(`/api/public/assinar/${encodeURIComponent(token)}/entrar`, { method: "POST", body }),
     documento: (token: string, chave: string) => baixarArquivo(`/api/public/assinar/${encodeURIComponent(token)}/documento`, { "X-Assinatura-Chave": chave }),
     assinar: (
       token: string,
       chave: string,
-      body: { nome: string; cpf: string; relacao: "paciente" | "responsavel"; assinatura: string; selfie: string; aceiteDocumento: boolean; aceiteSelfie: boolean },
+      body: { nome: string; cpf: string; relacao: "paciente" | "responsavel"; assinatura: string; selfie: string; aceiteDocumento: boolean; aceiteSelfie: boolean; respostas?: Record<string, unknown> },
     ) =>
       request<{ ok: boolean; signedAt: string; codigo: string }>(`/api/public/assinar/${encodeURIComponent(token)}/assinar`, {
         method: "POST",
@@ -3072,6 +3072,8 @@ export interface CampoModelo {
   required?: boolean;
   /** Resposta que acende um alerta na ficha. */
   alerta?: boolean;
+  /** Pergunta do profissional: não vai no link que o paciente responde. */
+  equipe?: boolean;
 }
 export interface Modelo {
   id: string;
@@ -3096,6 +3098,8 @@ export interface ModeloInput {
 export interface Anamnese {
   id: string;
   kind: FichaKind;
+  /** Respondida pelo paciente, pelo link do celular. */
+  peloPaciente: boolean;
   appointmentId: string | null;
   templateId: string;
   name: string;
@@ -3412,7 +3416,7 @@ export interface Assinatura {
   id: string;
   patientId: string;
   title: string;
-  kind: "pdf" | "texto";
+  kind: "pdf" | "texto" | "ficha";
   status: "pendente" | "visualizado" | "assinado" | "recusado" | "expirado" | "cancelado";
   blocked: boolean;
   createdBy: string;
@@ -3457,7 +3461,7 @@ export interface AssinarInfo {
   pede: "cpf" | "nascimento";
   signedAt: string | null;
   clinic: { name: string; logoUrl: string; palette: string; phone: string };
-  aceite: { versao: string; documento: string; selfie: string };
+  aceite: { versao: string; documento: string; ficha: string; selfie: string };
 }
 
 export interface CboGrupo {

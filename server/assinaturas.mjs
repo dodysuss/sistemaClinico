@@ -4,6 +4,9 @@
  * A equipe manda um documento (PDF ou texto) pelo WhatsApp; o paciente abre o link, confirma quem é
  * (CPF ou nascimento da ficha), lê, desenha a assinatura e tira uma selfie como prova.
  *
+ * A anamnese vai pelo mesmo caminho (doc_kind "ficha"): o documento nasce com as perguntas e, na assinatura,
+ * vira o texto com as respostas. As respostas também entram na aba Fichas do paciente.
+ *
  * Cuidados:
  * - no banco fica só o hash do token do link; documento, assinatura e selfie vão criptografados para o disco,
  *   fora da pasta pública;
@@ -13,9 +16,10 @@
 import crypto from "node:crypto";
 import express from "express";
 import { createActiveClinicMiddleware, createRequireAuth, hasClinicalAccess } from "./auth.mjs";
-import { makeId } from "./db.mjs";
+import { makeId, safeJsonParse } from "./db.mjs";
 import { validCpf } from "./documentos-br.mjs";
-import { cofre, comErro as embrulhar, digitos, ehJpg, ehPdf, ehPng, falha, limpo, mandarArquivo, pacienteDe as acharPaciente, sha } from "./rotas-util.mjs";
+import { camposDoPaciente, guardarFichaDoPaciente, limparRespostas, textoDaFicha } from "./modelos.mjs";
+import { cofre, comErro as embrulhar, digitos, ehJpg, ehPdf, ehPng, falha, limpo, mandarArquivo, pacienteDe as acharPaciente, sha, transacao } from "./rotas-util.mjs";
 import { audit, getClientIp, origemPublica } from "./security.mjs";
 
 const MAX_PDF = 8 * 1024 * 1024;
@@ -29,6 +33,7 @@ const ABERTOS = new Set(["pendente", "visualizado"]);
 export const ACEITE = {
   versao: "2026-12",
   documento: "Li o documento e concordo em assiná-lo eletronicamente.",
+  ficha: "Conferi minhas respostas, elas são verdadeiras e concordo em assiná-las eletronicamente.",
   selfie: "Autorizo o uso da minha selfie somente como prova desta assinatura.",
 };
 
@@ -113,6 +118,10 @@ export function createAssinaturas(db, { dir, wa, team }) {
     declineReason: r.decline_reason,
   });
 
+  const fichaDe = (r) => safeJsonParse(ler(r, "doc")?.toString("utf8"), null);
+  /** Ficha ainda sem resposta mostra só as perguntas. */
+  const textoDe = (r, buf) => (r.doc_kind === "ficha" && r.status !== "assinado" ? (({ name, fields }) => textoDaFicha(name, fields))(safeJsonParse(buf?.toString("utf8"), { name: r.title, fields: [] })) : buf?.toString("utf8") || "");
+
   const comErro = embrulhar("assinaturas");
 
   // ---------------------------------------------------------------- equipe
@@ -126,9 +135,10 @@ export function createAssinaturas(db, { dir, wa, team }) {
     pacienteDe(req, r.patient_id);
     return r;
   };
-  /** O documento pode ter dado de saúde: a recepção só abre o que ela mesma mandou. */
+  /** O documento pode ter dado de saúde: a recepção só abre o que ela mesma mandou, e nunca as respostas da anamnese. */
+  const podeAbrir = (req, r) => hasClinicalAccess(req) || (r.created_by_user === req.user.id && !(r.doc_kind === "ficha" && r.status === "assinado"));
   const exigeLeitura = (req, r) => {
-    if (!hasClinicalAccess(req) && r.created_by_user !== req.user.id) throw falha(403, "Este documento é visto pela equipe clínica.", "ROLE_FORBIDDEN");
+    if (!podeAbrir(req, r)) throw falha(403, "Este documento é visto pela equipe clínica.", "ROLE_FORBIDDEN");
   };
 
   /** Novo link (o antigo para de valer) e envio pelo WhatsApp da clínica. */
@@ -142,7 +152,7 @@ export function createAssinaturas(db, { dir, wa, team }) {
 
     const link = `${origemPublica(db)}/assinar/${token}`;
     const primeiro = String(paciente.name || "").trim().split(/\s+/)[0] || "";
-    const texto = `Olá${primeiro ? `, ${primeiro}` : ""}! A ${req.clinic.name} enviou um documento para você ler e assinar pelo celular:\n\n${link}\n\nTenha em mãos o seu CPF e deixe a câmera liberada para a selfie. O link vale por ${dias} ${dias === 1 ? "dia" : "dias"} e é só seu: não encaminhe.`;
+    const texto = `Olá${primeiro ? `, ${primeiro}` : ""}! A ${req.clinic.name} enviou ${r.doc_kind === "ficha" ? "algumas perguntas para você responder" : "um documento para você ler"} e assinar pelo celular:\n\n${link}\n\nTenha em mãos o seu CPF e deixe a câmera liberada para a selfie. O link vale por ${dias} ${dias === 1 ? "dia" : "dias"} e é só seu: não encaminhe.`;
     const fone = digitos(paciente.phone);
     const foneOk = fone.length >= 10 && fone.length <= 15;
     const numero = fone.length <= 11 ? `55${fone}` : fone;
@@ -189,19 +199,26 @@ export function createAssinaturas(db, { dir, wa, team }) {
   admin.get("/", comErro((req, res) => {
     const p = pacienteDe(req, req.query.patientId);
     const linhas = db.prepare("SELECT * FROM signature_requests WHERE clinic_id = ? AND patient_id = ? ORDER BY created_at DESC LIMIT 200").all(req.clinic.id, p.id);
-    res.json({ assinaturas: linhas.map((r) => ({ ...formatar(r), canOpen: hasClinicalAccess(req) || r.created_by_user === req.user.id })) });
+    res.json({ assinaturas: linhas.map((r) => ({ ...formatar(r), canOpen: podeAbrir(req, r) })) });
   }));
 
   admin.post("/", comErro(async (req, res) => {
     const b = req.body || {};
     const p = pacienteDe(req, b.patientId);
     exigeIdentidade(p);
-    const title = limpo(b.title, 140);
+    const m = b.templateId ? db.prepare("SELECT * FROM document_templates WHERE id = ? AND clinic_id = ? AND active = 1").get(String(b.templateId), req.clinic.id) : null;
+    if (b.templateId && m?.kind !== "anamnese") throw falha(400, "Escolha um modelo de anamnese ativo.", "INVALID_KIND");
+    const title = limpo(m ? m.name : b.title, 140);
     if (title.length < 3) throw falha(400, "Dê um nome ao documento.", "INVALID_TITLE");
     let buf;
     let kind;
     let nome = "";
-    if (b.file) {
+    if (m) {
+      const fields = camposDoPaciente(safeJsonParse(m.fields_json, []));
+      if (!fields.length) throw falha(400, "Este modelo só tem perguntas da equipe.", "EMPTY_TEMPLATE");
+      buf = Buffer.from(JSON.stringify({ templateId: m.id, name: m.name, area: m.area, fields }), "utf8");
+      kind = "ficha";
+    } else if (b.file) {
       buf = Buffer.from(String(b.file.dataBase64 || ""), "base64");
       if (!buf.length || buf.length > MAX_PDF) throw falha(400, "Arquivo vazio ou maior que 8 MB.", "INVALID_FILE");
       if (!ehPdf(buf)) throw falha(400, "Envie o documento em PDF.", "INVALID_FILE");
@@ -215,7 +232,7 @@ export function createAssinaturas(db, { dir, wa, team }) {
     }
     const dias = diasDe(b.days);
     const agora = new Date().toISOString();
-    const r = { id: makeId("ass"), clinic_id: req.clinic.id };
+    const r = { id: makeId("ass"), clinic_id: req.clinic.id, doc_kind: kind };
     gravar(r, "doc", buf);
     try {
       db.prepare(`
@@ -249,7 +266,8 @@ export function createAssinaturas(db, { dir, wa, team }) {
     const r = pedidoDe(req);
     exigeLeitura(req, r);
     audit(db, req, "signature.document_viewed", { meta: { assinaturaId: r.id, patientId: r.patient_id } });
-    mandarArquivo(res, ler(r, "doc"), r.doc_kind === "pdf" ? "application/pdf" : "text/plain; charset=utf-8");
+    const doc = ler(r, "doc");
+    mandarArquivo(res, r.doc_kind === "ficha" && doc ? Buffer.from(textoDe(r, doc), "utf8") : doc, r.doc_kind === "pdf" ? "application/pdf" : "text/plain; charset=utf-8");
   }));
 
   /** Comprovante: dados, assinatura e selfie, com a conferência de que nada mudou desde a assinatura. */
@@ -274,11 +292,11 @@ export function createAssinaturas(db, { dir, wa, team }) {
       identityCheck: r.identity_check,
       ip: r.signer_ip,
       userAgent: r.signer_user_agent,
-      consent: r.consent_version === ACEITE.versao ? [ACEITE.documento, ACEITE.selfie] : [],
+      consent: r.consent_version === ACEITE.versao ? [r.doc_kind === "ficha" ? ACEITE.ficha : ACEITE.documento, ACEITE.selfie] : [],
       docSha256: r.doc_sha256,
       evidenceSha256: r.evidence_sha256,
       integro,
-      text: r.doc_kind === "texto" && doc ? doc.toString("utf8") : "",
+      text: r.doc_kind !== "pdf" && doc ? doc.toString("utf8") : "",
       signatureImage: assinatura ? `data:image/png;base64,${assinatura.toString("base64")}` : "",
       selfieImage: selfie ? `data:image/jpeg;base64,${selfie.toString("base64")}` : "",
     });
@@ -352,13 +370,16 @@ export function createAssinaturas(db, { dir, wa, team }) {
     `).run(sha(chave), new Date(agora.getTime() + CHAVE_MS).toISOString(), tipo, agora.toISOString(), r.id);
     auditar(req, r, "signature.opened");
     const doc = r.doc_kind === "texto" ? ler(r, "doc") : null;
-    res.json({ chave, paciente: paciente.name, documento: { title: r.title, kind: r.doc_kind, text: doc ? doc.toString("utf8") : "" } });
+    // O que acende alerta na ficha é assunto da equipe: não vai para o paciente.
+    const campos = r.doc_kind === "ficha" ? (fichaDe(r)?.fields || []).map(({ alerta: _a, ...f }) => f) : undefined;
+    res.json({ chave, paciente: paciente.name, documento: { title: r.title, kind: r.doc_kind, text: doc ? doc.toString("utf8") : "", campos } });
   }));
 
   publico.get("/:token/documento", comErro((req, res) => {
     const r = peloToken(req);
     exigeAberto(r);
     exigeChave(req, r);
+    if (r.doc_kind === "ficha") throw falha(404, "Este formulário se responde na página.", "NOT_FOUND");
     mandarArquivo(res, ler(r, "doc"), r.doc_kind === "pdf" ? "application/pdf" : "text/plain; charset=utf-8");
   }));
 
@@ -383,9 +404,19 @@ export function createAssinaturas(db, { dir, wa, team }) {
     if (selfie.length < 1000 || selfie.length > MAX_IMAGEM || !ehJpg(selfie)) throw falha(400, "Tire a selfie de novo.", "INVALID_SELFIE");
     const doc = ler(r, "doc");
     if (!doc || sha(doc) !== r.doc_sha256) throw falha(409, "O documento não pôde ser conferido. Peça um novo link à clínica.", "DOCUMENT_CHANGED");
+    let ficha = null;
+    let respostas = null;
+    let final = doc;
+    if (r.doc_kind === "ficha") {
+      ficha = safeJsonParse(doc.toString("utf8"), null);
+      respostas = limparRespostas(ficha.fields, b.respostas);
+      if (!Object.keys(respostas).length) throw falha(400, "Responda ao menos uma pergunta.", "EMPTY_ANSWERS");
+      final = Buffer.from(textoDaFicha(r.title, ficha.fields, respostas), "utf8");
+    }
 
     const f = {
       ...r,
+      doc_sha256: sha(final),
       signer_name: nome,
       signer_cpf: cpf,
       signer_relation: relacao,
@@ -399,11 +430,21 @@ export function createAssinaturas(db, { dir, wa, team }) {
     gravar(r, "assinatura", assinatura);
     gravar(r, "selfie", selfie);
     const evidence = evidencia(f);
-    db.prepare(`
-      UPDATE signature_requests SET status = 'assinado', access_hash = '', signer_name = ?, signer_cpf = ?, signer_relation = ?, signature_sha256 = ?,
+    if (ficha) gravar(r, "doc", final);
+    try {
+      transacao(db, () => {
+        if (ficha) guardarFichaDoPaciente(db, r, ficha, respostas, { autor: relacao === "paciente" ? `${nome} (pelo celular)` : `${nome} (responsável, pelo celular)`, em: f.signed_at });
+        db.prepare(`
+      UPDATE signature_requests SET status = 'assinado', access_hash = '', doc_sha256 = ?, signer_name = ?, signer_cpf = ?, signer_relation = ?, signature_sha256 = ?,
         selfie_sha256 = ?, consent_version = ?, signed_at = ?, signer_ip = ?, signer_user_agent = ?, evidence_sha256 = ?
       WHERE id = ?
-    `).run(nome, cpf, relacao, f.signature_sha256, f.selfie_sha256, f.consent_version, f.signed_at, f.signer_ip, f.signer_user_agent, evidence, r.id);
+    `).run(f.doc_sha256, nome, cpf, relacao, f.signature_sha256, f.selfie_sha256, f.consent_version, f.signed_at, f.signer_ip, f.signer_user_agent, evidence, r.id);
+      });
+    } catch (e) {
+      // Não gravou no banco: o documento volta a ser o questionário, para o link continuar valendo.
+      if (ficha) gravar(r, "doc", doc);
+      throw e;
+    }
     auditar(req, r, "signature.signed", { evidencia: evidence });
     res.status(201).json({ ok: true, signedAt: f.signed_at, codigo: evidence.slice(0, 16).toUpperCase() });
   }));

@@ -283,6 +283,8 @@ export const PatientDrawer360: React.FC<{
     notes: "",
   });
 
+  /** Veio do "Paciente responde" das fichas: abre o envio já no formulário. */
+  const [enviarFicha, setEnviarFicha] = useState(false);
   // Evolução do prontuário
   const [soap, setSoap] = useState({
     type: "evolucao",
@@ -840,7 +842,7 @@ export const PatientDrawer360: React.FC<{
                 role="tab"
                 aria-selected={tab === id}
                 className={`p360-tab${tab === id ? " is-active" : ""}`}
-                onClick={() => setTab(id)}
+                onClick={() => { setEnviarFicha(false); setTab(id); }}
               >
                 {Icon && <Icon size={14} />} {label}
               </button>
@@ -980,7 +982,7 @@ export const PatientDrawer360: React.FC<{
                   </div>
                 )}
 
-                {tab === "anamnese" && patient && clinical && <FichasPanel patientId={patient.id} appointmentId={atendimento?.appointmentId} />}
+                {tab === "anamnese" && patient && clinical && <FichasPanel patientId={patient.id} appointmentId={atendimento?.appointmentId} onEnviar={() => { setEnviarFicha(true); setTab("assinaturas"); }} />}
                 {tab === "fotos" && patient && clinical && <FotosPanel patientId={patient.id} appointmentId={atendimento?.appointmentId} />}
                 {tab === "injetaveis" && patient && clinical && <InjetaveisPanel patientId={patient.id} appointmentId={atendimento?.appointmentId} />}
                 {tab === "planos" && patient && (
@@ -1317,7 +1319,7 @@ export const PatientDrawer360: React.FC<{
                   </form>
                 )}
 
-                {tab === "assinaturas" && patient?.id && <AssinaturasPanel patientId={patient.id} clinical={clinical} />}
+                {tab === "assinaturas" && patient?.id && <AssinaturasPanel patientId={patient.id} clinical={clinical} aberto={enviarFicha} />}
 
                 {tab === "resumo" && patient && canMoney && (
                   <label className="es-caixa es-check">

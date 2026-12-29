@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 /** Testes da estética: modelos e anamneses, fotos, mapa de injetáveis, planos, vouchers e mensagens automáticas. Só dados fictícios. */
+import { createModelosRouter } from "../server/modelos.mjs";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -1801,6 +1802,54 @@ try {
     assert.equal((await preparar(rec, "venda:ven_ct")).code, "SALE_NOT_FOUND", "venda desfeita não vira contrato");
     db.prepare("DELETE FROM transactions WHERE sale_id = 'ven_ct'").run();
     db.prepare("DELETE FROM sales WHERE id = 'ven_ct'").run();
+  });
+
+  await test("Anamnese pelo celular: só perguntas do paciente, respostas assinadas na ficha e recepção não lê", async () => {
+    const pid = await paciente("Lia Celular", { cpf: "12345045612", phone: "11900450077" });
+    const m = (await dono("POST", "/modelos", { kind: "anamnese", area: "facial", name: "Anamnese do link", fields: [
+      { id: "t", label: "Saúde", type: "titulo" }, { id: "a", label: "Alergia?", type: "sim_nao", alerta: true, required: true }, { id: "q", label: "Copos de água", type: "numero" },
+      { id: "t2", label: "Da equipe", type: "titulo" }, { id: "x", label: "Avaliação interna", type: "paragrafo", equipe: true, required: true }] })).json.modelo;
+    const contrato = (await dono("POST", "/modelos", { kind: "contrato", name: "Não é ficha", body: "Texto qualquer do contrato.", fields: [] })).json.modelo;
+    assert.equal((await rec("POST", "/assinaturas", { patientId: pid, templateId: contrato.id })).code, "INVALID_KIND");
+    const env = await rec("POST", "/assinaturas", { patientId: pid, templateId: m.id, days: 3 });
+    assert.equal(env.status, 201, JSON.stringify(env.json));
+    const id = env.json.assinatura.id;
+    const token = env.json.link.split("/assinar/")[1];
+    const pub = async (acao, body, chave = "") => {
+      const r = await fetch(`${BASE}/api/public/assinar/${token}${acao}`, { method: "POST", headers: { "Content-Type": "application/json", "X-Assinatura-Chave": chave }, body: JSON.stringify(body) });
+      const json = await r.json();
+      return { status: r.status, json, code: json.code };
+    };
+    const ent = (await pub("/entrar", { cpf: "12345045612" })).json;
+    assert.deepEqual(ent.documento.campos.map((c) => c.id), ["t", "a", "q"], "pergunta da equipe não vai");
+    assert.ok(!JSON.stringify(ent).includes("interna") && !JSON.stringify(ent).includes("alerta"));
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(400, 7)]).toString("base64");
+    const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(1500, 7)]).toString("base64");
+    const ok = { nome: "Lia Celular", cpf: "12345045612", relacao: "paciente", assinatura: png, selfie: jpg, aceiteDocumento: true, aceiteSelfie: true };
+    assert.equal((await pub("/assinar", ok, ent.chave)).code, "REQUIRED_FIELD");
+    assert.equal((await pub("/assinar", { ...ok, respostas: { a: "sim", q: "muitos" } }, ent.chave)).code, "INVALID_ANSWER");
+    assert.equal((await med("GET", `/anamneses?patientId=${pid}`)).json.anamneses.length, 0, "recusada não grava");
+    const r = await pub("/assinar", { ...ok, respostas: { a: "sim", q: "6", x: "invasor" } }, ent.chave);
+    assert.equal(r.status, 201, JSON.stringify(r.json));
+    assert.equal((await pub("/assinar", { ...ok, respostas: { a: "nao" } }, ent.chave)).code, "ALREADY_CLOSED");
+    const [ficha, ...resto] = (await med("GET", `/anamneses?patientId=${pid}`)).json.anamneses;
+    assert.equal(resto.length, 0);
+    assert.deepEqual([ficha.answers, ficha.alerts, ficha.peloPaciente, ficha.createdBy, ficha.templateId], [{ a: "sim", q: "6" }, ["Alergia"], true, "Lia Celular (pelo celular)", m.id]);
+    const comp = (await med("GET", `/assinaturas/${id}/comprovante`)).json;
+    assert.equal(comp.integro, true);
+    assert.match(comp.text, /Alergia\? Sim\nCopos de água: 6/);
+    // Quem mandou foi a recepção, mas resposta de saúde é da equipe clínica.
+    assert.equal((await rec("GET", `/assinaturas?patientId=${pid}`)).json.assinaturas[0].canOpen, false);
+    assert.equal((await rec("GET", `/assinaturas/${id}/documento`)).status, 403);
+    // Atualização: modelo pronto antigo ganha a marca; os da clínica ficam como estão.
+    const facial = (await dono("GET", "/modelos?kind=anamnese&todos=1")).json.modelos.find((x) => x.name === "Anamnese facial");
+    assert.deepEqual(facial.fields.filter((f) => f.equipe).map((f) => f.id), ["fototipo", "alteracoes", "avaliacao"]);
+    db.exec("ALTER TABLE patient_anamneses DROP COLUMN signature_id");
+    db.prepare("UPDATE document_templates SET fields_json = ? WHERE id = ?").run(JSON.stringify(facial.fields.map(({ equipe: _e, ...f }) => f)), facial.id);
+    createModelosRouter(db);
+    const depois = (await dono("GET", "/modelos?kind=anamnese&todos=1")).json.modelos;
+    assert.deepEqual(depois.find((x) => x.id === facial.id).fields, facial.fields);
+    assert.deepEqual(depois.find((x) => x.id === m.id).fields, m.fields);
   });
 
   await test("LGPD: a exportação leva tudo e apagar limpa só quem nunca foi atendido", async () => {

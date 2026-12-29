@@ -6,7 +6,7 @@
 import express from "express";
 import { createActiveClinicMiddleware, createRequireAuth, hasAccess } from "./auth.mjs";
 import { ensureColumn, makeId, safeJsonParse } from "./db.mjs";
-import { MODELOS_FICHAS, MODELOS_INICIAIS } from "./modelos-iniciais.mjs";
+import { MODELOS_FICHAS, MODELOS_INICIAIS, SO_DA_EQUIPE } from "./modelos-iniciais.mjs";
 import { agoraIso, atendimentoDe, autorDe, comErro, ehData, falha, limpo, pacienteDe } from "./rotas-util.mjs";
 import { getSaoPauloTodayDateStr, toSaoPauloIso } from "./routes-public.mjs";
 import { audit } from "./security.mjs";
@@ -55,7 +55,15 @@ function ensureSchema(db) {
   ensureColumn(db, "clinics", "modelos_iniciais_at", "TEXT DEFAULT NULL");
   ensureColumn(db, "clinics", "modelos_fichas_at", "TEXT DEFAULT NULL");
   ensureColumn(db, "patient_anamneses", "kind", "TEXT NOT NULL DEFAULT 'anamnese'");
+  // Só na atualização: as perguntas do profissional que já vieram prontas ficam fora do link do paciente.
+  if (!db.prepare("PRAGMA table_info(patient_anamneses)").all().some((x) => x.name === "signature_id")) {
+    ensureColumn(db, "patient_anamneses", "signature_id", "TEXT DEFAULT NULL");
+    for (const m of db.prepare("SELECT id, fields_json FROM document_templates WHERE kind = 'anamnese' AND created_by = 'Pulso'").all())
+      db.prepare("UPDATE document_templates SET fields_json = ? WHERE id = ?").run(JSON.stringify(marcarEquipe(safeJsonParse(m.fields_json, []))), m.id);
+  }
 }
+
+const marcarEquipe = (fields) => fields.map((f) => (SO_DA_EQUIPE.has(f.id) ? { ...f, equipe: true } : f));
 
 /** Cada clínica recebe os modelos iniciais uma única vez (apagar não faz voltar). */
 export function garantirModelosIniciais(db, clinicId) {
@@ -65,7 +73,7 @@ export function garantirModelosIniciais(db, clinicId) {
     .flatMap(([coluna, lista]) => (db.prepare(`UPDATE clinics SET ${coluna} = ? WHERE id = ? AND ${coluna} IS NULL`).run(agora, clinicId).changes ? lista : []));
   if (!novos.length) return;
   const ins = db.prepare("INSERT INTO document_templates (id, clinic_id, kind, area, name, body, fields_json, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'Pulso', ?, ?)");
-  for (const m of novos) ins.run(makeId("mdl"), clinicId, m.kind, m.area, m.name, m.body, JSON.stringify(limparCampos(m.fields)), agora, agora);
+  for (const m of novos) ins.run(makeId("mdl"), clinicId, m.kind, m.area, m.name, m.body, JSON.stringify(limparCampos(m.kind === "anamnese" ? marcarEquipe(m.fields) : m.fields)), agora, agora);
 }
 
 function limparCampos(raw) {
@@ -86,6 +94,7 @@ function limparCampos(raw) {
       if (campo.options.length < 2) throw falha(400, `Coloque ao menos duas opções em "${label}".`, "INVALID_FIELD");
     }
     if (type !== "titulo" && f.required) campo.required = true;
+    if (type !== "titulo" && f.equipe) campo.equipe = true;
     // Só faz sentido destacar resposta que marca uma condição (sim/não ou opções).
     if (f.alerta && ["sim_nao", "multipla", "escolha"].includes(type)) campo.alerta = true;
     return campo;
@@ -143,6 +152,7 @@ function formatarAnamnese(a) {
   return {
     id: a.id,
     kind: a.kind,
+    peloPaciente: Boolean(a.signature_id),
     patientId: a.patient_id,
     appointmentId: a.appointment_id,
     templateId: a.template_id,
@@ -154,6 +164,27 @@ function formatarAnamnese(a) {
     createdBy: a.created_by,
     createdAt: a.created_at,
   };
+}
+
+/** Perguntas que vão no link do paciente: sem as da equipe e sem título que ficou vazio. */
+export function camposDoPaciente(fields) {
+  const l = fields.filter((f) => !f.equipe);
+  return l.filter((f, i) => f.type !== "titulo" || (l[i + 1] && l[i + 1].type !== "titulo"));
+}
+
+/** O que o paciente assina e o comprovante mostra. Sem respostas, sai o questionário em branco. */
+export function textoDaFicha(title, fields, answers = {}) {
+  return [title, "", ...fields.map((f) => (f.type === "titulo" ? `\n${f.label.toUpperCase()}` : `${f.label}${/[?:]$/.test(f.label) ? "" : ":"} ${mostrar(f, answers[f.id]) || "(não respondido)"}`))].join("\n");
+}
+
+/** Anamnese respondida pelo link: entra na ficha com os campos que foram mostrados e a assinatura ligada. */
+export function guardarFichaDoPaciente(db, r, ficha, answers, { autor, em }) {
+  const id = makeId("ana");
+  db.prepare(`
+    INSERT INTO patient_anamneses (id, clinic_id, patient_id, template_id, template_name, kind, area, fields_json, answers_json, created_by, signature_id, created_at)
+    VALUES (?, ?, ?, ?, ?, 'anamnese', ?, ?, ?, ?, ?, ?)
+  `).run(id, r.clinic_id, r.patient_id, ficha.templateId, ficha.name, ficha.area, JSON.stringify(ficha.fields), JSON.stringify(answers), autor, r.id, em);
+  return id;
 }
 
 const LACUNA = "____________________";

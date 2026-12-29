@@ -5,6 +5,9 @@
 const c = (id, label, type, extra = {}) => ({ id, label, type, ...extra });
 const simNao = (id, label, alerta = false) => c(id, label, "sim_nao", alerta ? { alerta: true } : {});
 
+/** Perguntas das anamneses prontas que são do profissional: não vão no link que o paciente responde. */
+export const SO_DA_EQUIPE = new Set(["fototipo", "alteracoes", "avaliacao", "tricoscopia"]);
+
 const SEGURANCA = [
   c("t_seg", "Segurança", "titulo"),
   simNao("gestante", "Está grávida ou pode estar?", true),

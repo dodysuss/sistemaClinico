@@ -27,10 +27,10 @@ function detalhe(a: Assinatura) {
   return a.sentAt ? `Enviado em ${quando(a.sentAt)} · vale até ${quando(a.expiresAt)}` : "Ainda não foi enviado pelo WhatsApp";
 }
 
-/** Documentos que o paciente assina pelo celular, com selfie como prova. */
-export const AssinaturasPanel: React.FC<{ patientId: string; clinical: boolean }> = ({ patientId, clinical }) => {
+/** Documentos e anamneses que o paciente responde e assina pelo celular, com selfie como prova. */
+export const AssinaturasPanel: React.FC<{ patientId: string; clinical: boolean; aberto?: boolean }> = ({ patientId, clinical, aberto = false }) => {
   const [lista, setLista] = useState<Assinatura[] | null>(null);
-  const [form, setForm] = useState(false);
+  const [form, setForm] = useState(aberto);
   const [tipo, setTipo] = useState<"modelo" | "pdf" | "texto">("modelo");
   const [modelos, setModelos] = useState<Modelo[] | null>(null);
   const [modeloId, setModeloId] = useState("");
@@ -82,11 +82,14 @@ export const AssinaturasPanel: React.FC<{ patientId: string; clinical: boolean }
 
   useEffect(() => {
     if (!form || modelos) return;
-    void Promise.all([api.modelos.listar({ kind: "tcle" }), api.modelos.listar({ kind: "contrato" })])
-      .then(([t, c]) => setModelos([...t.modelos, ...c.modelos]))
+    void api.modelos.listar()
+      .then((r) => setModelos(r.modelos.filter((m) => m.kind !== "avaliacao" && m.kind !== "evolucao")))
       .catch((e) => { setErr(erroDe(e, "Não foi possível carregar os modelos.")); setModelos([]); });
   }, [form, modelos]);
   const modelo = modelos?.find((m) => m.id === modeloId);
+  /** Anamnese vai direto para o paciente responder: não há texto para montar. */
+  const ficha = tipo === "modelo" && modelo?.kind === "anamnese";
+  const doPaciente = modelo?.fields.filter((f) => f.type !== "titulo" && !f.equipe).length || 0;
   const usaVenda = Boolean(modelo && /\{\{\s*venda\./i.test(modelo.body));
   // A mais nova já vem escolhida: o contrato costuma sair logo depois da venda.
   useEffect(() => {
@@ -107,12 +110,12 @@ export const AssinaturasPanel: React.FC<{ patientId: string; clinical: boolean }
 
   const enviar = (ev: React.FormEvent) => {
     ev.preventDefault();
-    if (tipo === "modelo") return montar();
+    if (tipo === "modelo" && !ficha) return montar();
     if (tipo === "pdf" && !arquivo) return setErr("Escolha o PDF.");
     if (tipo === "texto" && /_{8,}/.test(texto) && !window.confirm("Ainda há lacunas (____) no texto. Enviar assim mesmo?")) return;
     void fazer("novo", async () => {
       const file = tipo === "pdf" && arquivo ? { name: arquivo.name, dataBase64: await fileToBase64(arquivo) } : undefined;
-      const r = await api.assinaturas.criar({ patientId, title: titulo, days: Number(dias), ...(file ? { file } : { text: texto }) });
+      const r = await api.assinaturas.criar(ficha ? { patientId, templateId: modeloId, days: Number(dias) } : { patientId, title: titulo, days: Number(dias), ...(file ? { file } : { text: texto }) });
       setForm(false);
       setTitulo("");
       setTexto("");
@@ -131,7 +134,7 @@ export const AssinaturasPanel: React.FC<{ patientId: string; clinical: boolean }
       el.href = url;
       el.target = "_blank";
       el.rel = "noopener";
-      if (a.kind === "texto") el.download = `${a.title}.txt`;
+      if (a.kind !== "pdf") el.download = `${a.title}.txt`;
       el.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 60000);
     });
@@ -145,7 +148,7 @@ export const AssinaturasPanel: React.FC<{ patientId: string; clinical: boolean }
       <div className="asp-topo">
         <div>
           <h3>Contratos e termos</h3>
-          <p>O paciente recebe o link no WhatsApp, lê, assina com o dedo e tira uma selfie.</p>
+          <p>O paciente recebe o link no WhatsApp, lê ou responde, assina com o dedo e tira uma selfie.</p>
         </div>
         {!form && (
           <button type="button" className="btn btn-primary btn-sm" onClick={() => { setVendas(null); setForm(true); setEnvio(null); setErr(""); }}>
@@ -175,11 +178,11 @@ export const AssinaturasPanel: React.FC<{ patientId: string; clinical: boolean }
             ) : (
               <>
                 <div>
-                  <label className="field-label" htmlFor="asp-modelo">Contrato ou termo</label>
+                  <label className="field-label" htmlFor="asp-modelo">O que enviar</label>
                   <select id="asp-modelo" className="select" value={modeloId} onChange={(e) => { setModeloId(e.target.value); setValores({}); }}>
                     <option value="">Escolha…</option>
-                    {(["tcle", "contrato"] as const).map((k) => (
-                      <optgroup key={k} label={k === "tcle" ? "Termos de consentimento" : "Contratos"}>
+                    {(["anamnese", "tcle", "contrato"] as const).filter((k) => modelos.some((m) => m.kind === k)).map((k) => (
+                      <optgroup key={k} label={k === "anamnese" ? "Anamnese para o paciente responder" : k === "tcle" ? "Termos de consentimento" : "Contratos"}>
                         {modelos.filter((m) => m.kind === k).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
                       </optgroup>
                     ))}
@@ -195,7 +198,8 @@ export const AssinaturasPanel: React.FC<{ patientId: string; clinical: boolean }
                     {!vendas.length && <span className="field-hint">Nenhuma venda ou plano deste paciente. O texto sai com lacunas para completar.</span>}
                   </div>
                 ))}
-                {modelo && modelo.fields.length > 0 && <CamposForm campos={modelo.fields} valores={valores} onChange={setValores} prefixo="asp" />}
+                {ficha && <p className="field-hint">{doPaciente === 1 ? "1 pergunta" : `${doPaciente} perguntas`}. As marcadas “Só a equipe responde” não vão. As respostas entram na aba Fichas, e só a equipe clínica lê.</p>}
+                {modelo && !ficha && modelo.fields.length > 0 && <CamposForm campos={modelo.fields} valores={valores} onChange={setValores} prefixo="asp" />}
               </>
             )
           )}
@@ -235,7 +239,7 @@ export const AssinaturasPanel: React.FC<{ patientId: string; clinical: boolean }
               <span className="field-hint">Leia com atenção antes de enviar. Dá para mudar o texto só para este paciente.</span>
             </div>
           )}
-          {tipo !== "modelo" && (
+          {(tipo !== "modelo" || ficha) && (
             <div>
               <label className="field-label" htmlFor="asp-dias">O link vale por</label>
               <select id="asp-dias" className="select" value={dias} onChange={(e) => setDias(e.target.value)}>
@@ -246,12 +250,12 @@ export const AssinaturasPanel: React.FC<{ patientId: string; clinical: boolean }
             </div>
           )}
           <div className="asp-linha">
-            {tipo === "modelo" ? (
+            {tipo === "modelo" && !ficha ? (
               <button type="submit" className="btn btn-primary btn-sm" disabled={!modeloId || Boolean(busy) || (usaVenda && vendas === null)}>
                 {busy === "montar" ? <Loader2 size={15} className="wa-spin" /> : <FileText size={15} />} Montar o documento
               </button>
             ) : (
-              <button type="submit" className="btn btn-primary btn-sm" disabled={busy === "novo"}>
+              <button type="submit" className="btn btn-primary btn-sm" disabled={busy === "novo" || (ficha && !doPaciente)}>
                 {busy === "novo" ? <Loader2 size={15} className="wa-spin" /> : <Send size={15} />} Enviar pelo WhatsApp
               </button>
             )}
