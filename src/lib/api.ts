@@ -1047,6 +1047,8 @@ export interface ContratoPadrao {
   clausulas: Clausula[];
   proprio: boolean;
   sistema: Clausula[];
+  /** Texto dos contratos de convênio e empresa. */
+  convenio: Clausula[];
 }
 
 export interface ContractDetail extends Contract {

@@ -59,3 +59,12 @@
 .cla-topo > span { display: inline-flex; gap: 4px; }
 .cla-campos { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; color: var(--tinta-2); }
 .cla-mais { justify-self: start; }
+
+/* Cláusulas dentro do formulário do contrato: recolhidas, para caber no celular. */
+.ct-cla-topo { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ct-form .cla-lista { gap: 8px; }
+.ct-form .cla-item { padding: 8px 10px; }
+.cla-topo > .cla-abre { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0; border: 0; background: none; color: var(--tinta); font: inherit; text-align: left; cursor: pointer; }
+.cla-abre > span { min-width: 0; overflow-wrap: anywhere; }
+.cla-abre svg { flex: none; }
+.cla-abre[aria-expanded="true"] svg { transform: rotate(180deg); }

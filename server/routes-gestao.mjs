@@ -702,7 +702,7 @@ export function createGestaoRouter(db) {
   /** Texto que os próximos contratos de paciente vão usar. Os que já existem ficam como estão. */
   const lerPadrao = (clinicId) => {
     const c = db.prepare("SELECT contrato_clausulas_json FROM clinics WHERE id = ?").get(clinicId);
-    return { clausulas: clausulasPadrao(c, "paciente"), proprio: Boolean(c.contrato_clausulas_json), sistema: textoDoSistema() };
+    return { clausulas: clausulasPadrao(c, "paciente"), proprio: Boolean(c.contrato_clausulas_json), sistema: textoDoSistema(), convenio: textoDoSistema("convenio") };
   };
   router.get("/contracts/padrao", handle((req, res) => res.json(lerPadrao(req.clinic.id))));
   router.put(
@@ -730,6 +730,8 @@ export function createGestaoRouter(db) {
     handle((req, res) => {
       soPacienteSeRecepcao(req);
       const data = readBody(db, req.clinic, req.body || {}, null);
+      // O texto pode vir escrito do formulário; sem ele, vale o padrão.
+      const clausulas = req.body?.clausulas === undefined ? clausulasPadrao(req.clinic, data.kind) : lerClausulas(req.body.clausulas);
       const id = makeId("ct");
       const now = new Date().toISOString();
       db.prepare(`
@@ -741,7 +743,7 @@ export function createGestaoRouter(db) {
         data.client_contact, data.client_email, data.client_phone, data.items_json, data.total_cents, data.installments, data.first_due_date, data.method,
         data.monthly_cap_cents, data.billing_day, data.starts_on, data.ends_on, data.terms, data.notes, now, now,
       );
-      db.prepare("UPDATE contracts SET clausulas_json = ? WHERE id = ?").run(JSON.stringify(clausulasPadrao(req.clinic, data.kind)), id);
+      db.prepare("UPDATE contracts SET clausulas_json = ? WHERE id = ?").run(JSON.stringify(clausulas), id);
       audit(db, req, "contract.created", { meta: { contractId: id, kind: data.kind } });
       const c = db.prepare("SELECT * FROM contracts WHERE id = ?").get(id);
       return res.status(201).json({ contract: formatContract(db, c, { detail: true }) });

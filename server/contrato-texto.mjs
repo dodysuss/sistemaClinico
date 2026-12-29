@@ -74,7 +74,7 @@ export function clausulasPadrao(clinic, kind) {
   const dela = safeJsonParse(clinic.contrato_clausulas_json || "", null);
   return Array.isArray(dela) && dela.length ? dela : PACIENTE;
 }
-export const textoDoSistema = () => PACIENTE;
+export const textoDoSistema = (kind = "paciente") => (kind === "convenio" ? CONVENIO : PACIENTE);
 
 /** Contrato de antes desta opção não tem cópia: vale o texto do sistema. */
 export function clausulasDe(c) {
@@ -90,7 +90,7 @@ export function lerClausulas(lista) {
     const texto = String(x?.texto ?? "").replace(/\r\n?/g, "\n").replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, " ").trim();
     const titulo = String(x?.titulo ?? "").replace(/\s+/g, " ").trim();
     if (!titulo || !texto) throw falha(400, `Escreva o título e o texto da cláusula ${i + 1}.`, "INVALID_CLAUSES");
-    if (titulo.length > 160 || texto.length > 8000) throw falha(400, `A cláusula ${i + 1} está comprida demais.`, "INVALID_CLAUSES");
+    if (titulo.length > 160 || texto.length > 12000) throw falha(400, `A cláusula ${i + 1} está comprida demais.`, "INVALID_CLAUSES");
     return { titulo, texto };
   });
 }

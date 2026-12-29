@@ -2173,6 +2173,16 @@ try {
     assert.deepEqual(b.json.contract.clausulas, minha);
     assert.equal(b.json.contract.totalCents, 10000);
     for (const ruim of [[], [{ titulo: "", texto: "x" }], [{ titulo: "x", texto: "" }], "texto"]) assert.equal((await rec("PUT", `/contracts/${a.id}`, { clausulas: ruim })).code, "INVALID_CLAUSES");
+    // Já nasce com o texto escrito no formulário; texto ruim não cria nada.
+    const base = { kind: "paciente", patientId: pid, title: "Escrito antes", items: [{ name: "Item", qty: 1, unitCents: 10000 }] };
+    assert.deepEqual((await rec("POST", "/contracts", { ...base, clausulas: minha })).json.contract.clausulas, minha);
+    const quantos = () => db.prepare("SELECT COUNT(*) AS n FROM contracts WHERE patient_id = ?").get(pid).n;
+    const antes = quantos();
+    assert.equal((await rec("POST", "/contracts", { ...base, clausulas: [{ titulo: "Só título", texto: "" }] })).code, "INVALID_CLAUSES");
+    assert.equal(quantos(), antes);
+    const conv = (await dono("GET", "/contracts/padrao")).json.convenio;
+    const emp = await dono("POST", "/contracts", { kind: "convenio", clientType: "empresa", clientName: "Empresa Teste", title: "Convênio", items: [{ name: "Item", qty: 1, unitCents: 5000 }], clausulas: conv.slice(0, 3) });
+    assert.equal(emp.json.contract?.clausulas.length, 3, JSON.stringify(emp.json));
     assert.equal((await rec("PUT", "/contracts/padrao", { clausulas: minha })).status, 403);
     assert.equal((await dono("PUT", "/contracts/padrao", { clausulas: [minha[0]] })).json.proprio, true);
     assert.equal((await novo()).clausulas.length, 1);

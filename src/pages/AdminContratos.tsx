@@ -16,6 +16,7 @@ import {
   Printer,
   Receipt,
   Save,
+  RotateCcw,
   Search,
   Trash2,
   User,
@@ -37,7 +38,7 @@ import {
 } from "../lib/api";
 import { reaisToCents } from "../lib/money";
 import { clausulasProntas, openContract } from "../lib/contrato-a4";
-import { EditorClausulas } from "../components/EditorClausulas";
+import { comoItens, EditorClausulas, ListaClausulas, semId, type ItemClausula } from "../components/EditorClausulas";
 import { Janela } from "../components/Janela";
 import "../styles/equipes.css";
 import "../styles/servicos.css";
@@ -119,7 +120,8 @@ interface Form {
   billingDay: string;
   startsOn: string;
   endsOn: string;
-  terms: string;
+  /** null: o texto padrão ainda não chegou (o servidor usa o padrão). */
+  clausulas: ItemClausula[] | null;
   notes: string;
 }
 
@@ -156,7 +158,7 @@ function emptyForm(kind: ContractKind): Form {
     billingDay: "10",
     startsOn: hoje(),
     endsOn: "",
-    terms: "",
+    clausulas: null,
     notes: "",
   };
 }
@@ -186,7 +188,8 @@ function formFrom(c: ContractDetail): Form {
     billingDay: String(c.billingDay),
     startsOn: c.startsOn,
     endsOn: c.endsOn || "",
-    terms: c.terms,
+    // O antigo campo "Cláusulas adicionais" vira a última cláusula.
+    clausulas: comoItens(c.terms.trim() ? [...c.clausulas, { titulo: "Disposições Adicionais", texto: c.terms.trim() }] : c.clausulas),
     notes: c.notes,
   };
 }
@@ -278,6 +281,20 @@ const ContractForm: React.FC<{
     };
   }, [isPatient, f.patientId]);
 
+  const textoPadrao = async () => {
+    const r = await api.gestao.contratoPadrao();
+    return comoItens(isPatient ? r.clausulas : r.convenio);
+  };
+  useEffect(() => {
+    if (f.clausulas) return;
+    let vivo = true;
+    textoPadrao().then((l) => vivo && setF((x) => (x.clausulas ? x : { ...x, clausulas: l })), () => vivo && setErr("Não deu para carregar as cláusulas. Feche e abra de novo para mudar o texto; se criar assim, vale o texto padrão."));
+    return () => {
+      vivo = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const sum = itemsSum(f.items);
   const total = f.totalTouched ? reaisToCents(f.total) : sum;
   const n = Math.max(1, Number(f.installments) || 1);
@@ -322,7 +339,7 @@ const ContractForm: React.FC<{
       items,
       startsOn: f.startsOn,
       endsOn: f.endsOn || null,
-      terms: f.terms,
+      ...(f.clausulas ? { clausulas: semId(f.clausulas), terms: "" } : {}),
       notes: f.notes,
     };
     if (isPatient) {
@@ -558,16 +575,26 @@ const ContractForm: React.FC<{
         </div>
       </div>
 
-      <label className="field-label" htmlFor="ct-terms">Cláusulas adicionais (opcional)</label>
-      <textarea
-        id="ct-terms"
-        className="input"
-        rows={3}
-        maxLength={12000}
-        placeholder="Entram no contrato impresso depois das cláusulas padrão."
-        value={f.terms}
-        onChange={(e) => set("terms", e.target.value)}
-      />
+      <div className="ct-cla-topo">
+        <span className="field-label">Cláusulas do contrato</span>
+        {f.clausulas && (
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() => {
+              if (window.confirm("Trocar todas as cláusulas pelo texto padrão? O que foi escrito aqui se perde.")) void textoPadrao().then((l) => set("clausulas", l), () => setErr("Não deu para carregar o texto padrão."));
+            }}
+          >
+            <RotateCcw size={14} /> Texto padrão
+          </button>
+        )}
+      </div>
+      <span className="field-hint">Toque em uma cláusula para abrir e escrever. O que está entre {"{{ }}"} é preenchido sozinho com os dados deste contrato.</span>
+      {f.clausulas ? (
+        <ListaClausulas recolhida campos={f.kind} itens={f.clausulas} onMudar={(fn) => setF((x) => ({ ...x, clausulas: fn(x.clausulas || []) }))} />
+      ) : (
+        <span className="field-hint">Carregando as cláusulas…</span>
+      )}
       <label className="field-label" htmlFor="ct-notes">Observações internas</label>
       <textarea id="ct-notes" className="input" rows={2} maxLength={2000} value={f.notes} onChange={(e) => set("notes", e.target.value)} />
 
@@ -632,7 +659,8 @@ export const ContractView: React.FC<{
           inicial={prontas}
           aviso="Este é o texto que sai impresso e que vai para assinar. Se o contrato já foi enviado para assinatura, mande de novo depois de salvar."
           restaurar={async () => {
-            const { clausulas } = await api.gestao.contratoPadrao();
+            const r = await api.gestao.contratoPadrao();
+            const clausulas = isPatient ? r.clausulas : r.convenio;
             return clausulasProntas({ ...c, clausulas, terms: "" }, nome);
           }}
           onSalvar={async (l) => {
