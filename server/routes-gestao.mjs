@@ -9,6 +9,7 @@ import { hasAccess } from "./auth.mjs";
 import { contratoDaVenda, vendasSemContrato } from "./contrato-venda.mjs";
 import { clausulasDe, clausulasPadrao, lerClausulas, textoDoSistema } from "./contrato-texto.mjs";
 import { resumoPlano } from "./planos.mjs";
+import { contratosNaLixeira } from "./lixeira.mjs";
 
 /*
  * Gestão do dono: relatório do mês e contratos.
@@ -280,7 +281,7 @@ export function buildMonthReport(db, clinicId, month) {
 
 export function nextNumber(db, clinicId) {
   const year = today().slice(0, 4);
-  const rows = db.prepare("SELECT number FROM contracts WHERE clinic_id = ? AND number LIKE ?").all(clinicId, `CT-${year}-%`);
+  const rows = db.prepare("SELECT number FROM contracts WHERE clinic_id = ? AND number LIKE ?").all(clinicId, `CT-${year}-%`).concat(contratosNaLixeira(db, clinicId).filter((r) => String(r.number).startsWith(`CT-${year}-`)));
   const max = rows.reduce((m, r) => Math.max(m, Number(String(r.number).split("-")[2]) || 0), 0);
   return `CT-${year}-${String(max + 1).padStart(3, "0")}`;
 }

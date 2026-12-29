@@ -489,6 +489,8 @@ export function createAssinaturas(db, { dir, wa, team }) {
   return {
     admin,
     publico,
+    /** Documento sem assinatura apagado de vez na lixeira. */
+    apagarDocumento: (r) => apagarArquivos(r),
     /** Paciente apagado de vez: os arquivos vão junto (as linhas saem pelo CASCADE). */
     apagarDoPaciente(clinicId, patientId) {
       for (const r of db.prepare("SELECT id, clinic_id FROM signature_requests WHERE clinic_id = ? AND patient_id = ?").all(clinicId, patientId)) apagarArquivos(r);

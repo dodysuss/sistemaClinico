@@ -20,6 +20,7 @@ import { createConfiguracoesRouter, soltarSemSinal } from "./configuracoes.mjs";
 import { createFotos } from "./fotos.mjs";
 import { createClientesRouter, sinaisDosPacientes } from "./clientes.mjs";
 import { createEstoqueRouter } from "./estoque.mjs";
+import { createLixeiraRouter } from "./lixeira.mjs";
 import { createRecursosRouter } from "./recursos.mjs";
 import { createInjetaveisRouter } from "./injetaveis.mjs";
 import { createPlanejamento3d } from "./planejamento3d.mjs";
@@ -157,6 +158,7 @@ export function createApp({
   app.use("/api/admin/fotos", fotos.router);
   app.use("/api/admin/clientes", createClientesRouter(db));
   app.use("/api/admin/estoque", createEstoqueRouter(db));
+  app.use("/api/admin/lixeira", createLixeiraRouter(db, { aoApagarDeVez: (_clinicId, linhas) => linhas.filter((x) => x.t === "signature_requests").forEach((x) => assinaturas.apagarDocumento(x.l)) }));
   app.use("/api/admin/recursos", createRecursosRouter(db));
   app.use("/api/admin/injetaveis", createInjetaveisRouter(db, { wa }));
   app.use("/api/admin/planejamento3d", planejamento3d.router);

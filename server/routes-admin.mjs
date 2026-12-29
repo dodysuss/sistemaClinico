@@ -29,6 +29,7 @@ import {
 } from "./routes-public.mjs";
 import { dispatchWebhookEvent } from "./webhooks.mjs";
 import { contratoPadraoDoPaciente } from "./convenios.mjs";
+import { prontuarioNaLixeira } from "./lixeira.mjs";
 import { decryptSecret, encryptSecret } from "./secrets.mjs";
 import {
   IcpError,
@@ -3038,7 +3039,8 @@ export function createAdminRouter(db, { aoApagarPaciente, sinaisDosPacientes } =
         conta("SELECT COUNT(*) AS n FROM face_plans WHERE patient_id = ?") +
         conta("SELECT COUNT(*) AS n FROM patient_plans WHERE patient_id = ?") +
         conta("SELECT COUNT(*) AS n FROM signature_requests WHERE patient_id = ? AND status = 'assinado'") +
-        conta("SELECT COUNT(*) AS n FROM appointments WHERE patient_id = ? AND (status IN ('completed', 'in_progress', 'waiting') OR checked_in_at IS NOT NULL)") >
+        conta("SELECT COUNT(*) AS n FROM appointments WHERE patient_id = ? AND (status IN ('completed', 'in_progress', 'waiting') OR checked_in_at IS NOT NULL)") +
+        prontuarioNaLixeira(db, clinic.id, current.id) >
       0;
     const now = new Date().toISOString();
     if (temProntuario) {
@@ -3052,6 +3054,7 @@ export function createAdminRouter(db, { aoApagarPaciente, sinaisDosPacientes } =
     }
     db.prepare("UPDATE wa_contacts SET patient_id = NULL WHERE patient_id = ? AND clinic_id = ?").run(current.id, clinic.id);
     aoApagarPaciente?.(clinic.id, current.id);
+    db.prepare("DELETE FROM lixeira WHERE patient_id = ? AND clinic_id = ?").run(current.id, clinic.id);
     db.prepare("DELETE FROM patients WHERE id = ? AND clinic_id = ?").run(current.id, clinic.id);
     audit(db, req, "patient.delete", { userId: req.user.id, clinicId: clinic.id, status: 200, meta: { patientId: current.id } });
     return res.json({ ok: true, id: current.id, archived: false, message: "Dados do paciente apagados." });
@@ -3461,6 +3464,13 @@ export function createAdminRouter(db, { aoApagarPaciente, sinaisDosPacientes } =
       contratos: todos("SELECT * FROM contracts WHERE patient_id = ? AND clinic_id = ? ORDER BY created_at", patient.id, clinic.id),
       compras_de_produtos: todos("SELECT s.created_at, i.name, i.qty, i.net_cents, s.undone_at FROM sale_items i JOIN sales s ON s.id = i.sale_id WHERE s.patient_id = ? AND s.clinic_id = ? ORDER BY s.created_at", patient.id, clinic.id),
       pagamentos: todos("SELECT * FROM transactions WHERE patient_id = ? AND clinic_id = ?", patient.id, clinic.id),
+      registros_na_lixeira: todos("SELECT titulo, motivo, apagado_por, apagado_em, dados_json FROM lixeira WHERE patient_id = ? AND clinic_id = ? ORDER BY apagado_em", patient.id, clinic.id).map(({ dados_json, ...x }) => ({
+        ...x,
+        registros: safeJsonParse(dados_json, { linhas: [] }).linhas.map(({ t, l }) => {
+          const { _r, file_path, ...resto } = limpa(l);
+          return { tabela: t, ...resto };
+        }),
+      })),
       whatsapp: contatos.map((c) => ({
         contato: c,
         mensagens: todos("SELECT direction, author, body, created_at FROM wa_messages WHERE contact_id = ? AND clinic_id = ? ORDER BY created_at", c.id, clinic.id),
