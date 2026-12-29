@@ -318,6 +318,7 @@ export function isAllowedByAccess(req) {
   // Documentos para assinar: o roteador confere quem abre o documento e quem vê a selfie.
   if (/^\/assinaturas(\/|$)/.test(path)) return R || clinical;
   // Modelos: a equipe usa; o roteador deixa só a gestão mudar.
+  if (path === "/modelos/vendas") return m === "GET" && R;
   if (path === "/modelos" || /^\/modelos\/[^/]+\/preparar$/.test(path)) return R || clinical;
   // Anamnese, fotos e mapa de injetáveis são prontuário.
   if (/^\/(anamneses|fotos|injetaveis)(\/|$)/.test(path)) return clinical;

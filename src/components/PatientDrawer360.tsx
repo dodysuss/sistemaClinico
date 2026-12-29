@@ -47,7 +47,7 @@ import { DocumentoClinico, type DocPrescriptionItem } from "./DocumentoClinico";
 import { ClinicalProvenancePanel } from "./ClinicalProvenancePanel";
 import type { ContractPayer, StructuredAllergy, StructuredMedication } from "../lib/api";
 import { checkPrescriptionCds, type PrescriptionType, type RxDraftItem } from "../lib/cds-farmaco";
-import { AnamnesePanel } from "./ficha/AnamnesePanel";
+import { FichasPanel } from "./ficha/FichasPanel";
 import { FotosPanel } from "./ficha/FotosPanel";
 import { InjetaveisPanel } from "./ficha/InjetaveisPanel";
 import { PlanosPanel } from "./ficha/PlanosPanel";
@@ -719,7 +719,7 @@ export const PatientDrawer360: React.FC<{
       clinical && { id: "folha", label: "Resumo", Icon: LayoutDashboard },
       { id: "resumo", label: "Cadastro", Icon: UserRound },
       { id: "atendimentos", label: `Atendimentos${n(data?.appointments)}`, Icon: Calendar },
-      clinical && { id: "anamnese", label: "Anamnese", Icon: ClipboardList },
+      clinical && { id: "anamnese", label: "Fichas", Icon: ClipboardList },
       clinical && { id: "prontuario", label: `Prontuário${n(data?.notes)}`, Icon: Stethoscope },
       clinical && { id: "fotos", label: "Antes e depois", Icon: Camera },
       clinical && { id: "injetaveis", label: "Injetáveis", Icon: Syringe },
@@ -980,7 +980,7 @@ export const PatientDrawer360: React.FC<{
                   </div>
                 )}
 
-                {tab === "anamnese" && patient && clinical && <AnamnesePanel patientId={patient.id} appointmentId={atendimento?.appointmentId} />}
+                {tab === "anamnese" && patient && clinical && <FichasPanel patientId={patient.id} appointmentId={atendimento?.appointmentId} />}
                 {tab === "fotos" && patient && clinical && <FotosPanel patientId={patient.id} appointmentId={atendimento?.appointmentId} />}
                 {tab === "injetaveis" && patient && clinical && <InjetaveisPanel patientId={patient.id} appointmentId={atendimento?.appointmentId} />}
                 {tab === "planos" && patient && (
@@ -1378,9 +1378,12 @@ export const PatientDrawer360: React.FC<{
                     <form onSubmit={handleAddNote} className="p360-section">
                       <div className="p360-section-head">
                         <h3 className="p360-section-title">Nova evolução</h3>
-                        <button type="submit" className="btn btn-primary btn-sm">
-                          <Plus size={14} /> Registrar evolução
-                        </button>
+                        <div className="asp-linha">
+                          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setTab("anamnese")}><ClipboardList size={14} /> Usar uma ficha</button>
+                          <button type="submit" className="btn btn-primary btn-sm">
+                            <Plus size={14} /> Registrar evolução
+                          </button>
+                        </div>
                       </div>
 
                       <div className="p360-form-grid">

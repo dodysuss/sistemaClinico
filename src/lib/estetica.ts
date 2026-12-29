@@ -1,4 +1,4 @@
-import type { AreaEstetica, CampoModelo, PontoInjetavel, PontoTipo, PontoUnidade } from "./api";
+import type { AreaEstetica, CampoModelo, FichaKind, PontoInjetavel, PontoTipo, PontoUnidade } from "./api";
 
 export const AREA_LABEL: Record<AreaEstetica, string> = { clinica: "Clínica", facial: "Facial", capilar: "Capilar", corporal: "Corporal" };
 
@@ -62,10 +62,13 @@ export const REGIOES: RegiaoEstetica[] = [
 export const regiaoDaPeca = (nome: string) => REGIOES.find((r) => r.peca.test(nome.toLowerCase())) || null;
 
 /* ---------- Respostas de formulário (anamnese e campos dos documentos) ---------- */
+export const FICHA_LABEL: Record<FichaKind, string> = { anamnese: "Anamnese", avaliacao: "Avaliação", evolucao: "Evolução" };
+
 export function respostaTexto(f: CampoModelo, v: unknown): string {
   if (v === undefined || v === null || v === "" || (Array.isArray(v) && !v.length)) return "";
   if (f.type === "sim_nao") return v === "sim" ? "Sim" : "Não";
   if (f.type === "data") return String(v).split("-").reverse().join("/");
+  if (f.type === "numero") return String(v).replace(".", ",");
   return Array.isArray(v) ? v.join(", ") : String(v);
 }
 

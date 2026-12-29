@@ -32,7 +32,7 @@ const OUTROS: Array<[string, string, string]> = [
   ["/admin/site", "Página na internet", "Textos, fotos, cores, profissionais e perguntas"],
   ["/admin/financeiro", "Pix e sinal", "Chave Pix, cobrar sinal e pagar na clínica"],
   ["/admin/servicos", "Serviços e recursos", "Preços, duração, salas e aparelhos"],
-  ["/admin/modelos", "Modelos", "Contratos, termos e anamneses"],
+  ["/admin/modelos", "Modelos", "Fichas, termos e contratos"],
   ["/admin/automacoes", "Mensagens automáticas", "Lembrete, retorno, aniversário e cobrança"],
   ["/admin/ia", "IA da clínica", "Agentes, permissões e gasto"],
   ["/admin/perfil", "Meu perfil", "Sua foto, senha, código em 2 fatores e certificado"],

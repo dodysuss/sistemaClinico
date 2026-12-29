@@ -2861,8 +2861,9 @@ export const api = {
     criar: (body: ModeloInput) => request<{ modelo: Modelo }>("/api/admin/modelos", { method: "POST", body }),
     salvar: (id: string, body: Partial<ModeloInput>) => request<{ modelo: Modelo }>(`/api/admin/modelos/${encodeURIComponent(id)}`, { method: "PUT", body }),
     apagar: (id: string) => request<{ ok: boolean }>(`/api/admin/modelos/${encodeURIComponent(id)}`, { method: "DELETE" }),
-    preparar: (id: string, body: { patientId: string; professionalId?: string; valores: Record<string, unknown> }) =>
+    preparar: (id: string, body: { patientId: string; professionalId?: string; venda?: string; valores: Record<string, unknown> }) =>
       request<{ title: string; text: string }>(`/api/admin/modelos/${encodeURIComponent(id)}/preparar`, { method: "POST", body }),
+    vendas: (patientId: string) => request<{ vendas: VendaDoContrato[] }>("/api/admin/modelos/vendas", { query: { patientId } }),
   },
   anamneses: {
     listar: (patientId: string) => request<{ anamneses: Anamnese[] }>("/api/admin/anamneses", { query: { patientId } }),
@@ -3057,7 +3058,10 @@ export const api = {
   },
 };
 
-export type ModeloKind = "contrato" | "tcle" | "anamnese";
+/** Fichas se preenchem na ficha do paciente; contrato e termo viram documento para assinar. */
+export type FichaKind = "anamnese" | "avaliacao" | "evolucao";
+export type ModeloKind = "contrato" | "tcle" | FichaKind;
+export type VendaDoContrato = { id: string; tipo: "venda" | "plano"; nome: string; data: string; totalCents: number };
 export type AreaEstetica = "clinica" | "facial" | "capilar" | "corporal";
 export type CampoTipo = "titulo" | "texto" | "paragrafo" | "numero" | "data" | "sim_nao" | "escolha" | "multipla";
 export interface CampoModelo {
@@ -3078,6 +3082,8 @@ export interface Modelo {
   fields: CampoModelo[];
   active: boolean;
   updatedAt: string;
+  /** Quantas fichas já foram preenchidas com ele (só na tela de modelos). */
+  usos?: number;
 }
 export interface ModeloInput {
   kind: ModeloKind;
@@ -3089,6 +3095,7 @@ export interface ModeloInput {
 }
 export interface Anamnese {
   id: string;
+  kind: FichaKind;
   appointmentId: string | null;
   templateId: string;
   name: string;

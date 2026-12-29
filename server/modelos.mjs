@@ -1,17 +1,19 @@
 /**
- * Modelos da clínica (contratos, termos de consentimento e anamneses com campos personalizados)
- * e as anamneses preenchidas. O preenchido guarda uma cópia dos campos: mudar o modelo depois não
- * muda o que já está na ficha, e uma anamnese salva não é alterada (faz-se outra).
+ * Modelos da clínica (contratos, termos de consentimento e fichas com campos personalizados: anamnese,
+ * avaliação e evolução) e as fichas preenchidas. O preenchido guarda uma cópia dos campos: mudar o modelo depois não
+ * muda o que já está na ficha, e uma ficha salva não é alterada (faz-se outra).
  */
 import express from "express";
 import { createActiveClinicMiddleware, createRequireAuth, hasAccess } from "./auth.mjs";
-import { makeId, safeJsonParse } from "./db.mjs";
-import { MODELOS_INICIAIS } from "./modelos-iniciais.mjs";
+import { ensureColumn, makeId, safeJsonParse } from "./db.mjs";
+import { MODELOS_FICHAS, MODELOS_INICIAIS } from "./modelos-iniciais.mjs";
 import { agoraIso, atendimentoDe, autorDe, comErro, ehData, falha, limpo, pacienteDe } from "./rotas-util.mjs";
-import { getSaoPauloTodayDateStr } from "./routes-public.mjs";
+import { getSaoPauloTodayDateStr, toSaoPauloIso } from "./routes-public.mjs";
 import { audit } from "./security.mjs";
 
-export const TIPOS_MODELO = new Set(["contrato", "tcle", "anamnese"]);
+export const TIPOS_MODELO = new Set(["contrato", "tcle", "anamnese", "avaliacao", "evolucao"]);
+/** Modelos que se preenchem na ficha do paciente (os outros viram documento para assinar). */
+const FICHAS = new Set(["anamnese", "avaliacao", "evolucao"]);
 export const AREAS = new Set(["clinica", "facial", "capilar", "corporal"]);
 const TIPOS_CAMPO = new Set(["titulo", "texto", "paragrafo", "numero", "data", "sim_nao", "escolha", "multipla"]);
 const MAX_CAMPOS = 120;
@@ -50,18 +52,20 @@ function ensureSchema(db) {
     );
     CREATE INDEX IF NOT EXISTS idx_patient_anamneses ON patient_anamneses(clinic_id, patient_id, created_at);
   `);
-  if (!db.prepare("PRAGMA table_info(clinics)").all().some((x) => x.name === "modelos_iniciais_at")) {
-    db.exec("ALTER TABLE clinics ADD COLUMN modelos_iniciais_at TEXT DEFAULT NULL");
-  }
+  ensureColumn(db, "clinics", "modelos_iniciais_at", "TEXT DEFAULT NULL");
+  ensureColumn(db, "clinics", "modelos_fichas_at", "TEXT DEFAULT NULL");
+  ensureColumn(db, "patient_anamneses", "kind", "TEXT NOT NULL DEFAULT 'anamnese'");
 }
 
 /** Cada clínica recebe os modelos iniciais uma única vez (apagar não faz voltar). */
 export function garantirModelosIniciais(db, clinicId) {
   const agora = agoraIso();
-  const { changes } = db.prepare("UPDATE clinics SET modelos_iniciais_at = ? WHERE id = ? AND modelos_iniciais_at IS NULL").run(agora, clinicId);
-  if (!changes) return;
+  // Dois pacotes: quem já tinha recebido o primeiro ganha só o de avaliação, evolução e contrato com a venda.
+  const novos = [["modelos_iniciais_at", MODELOS_INICIAIS], ["modelos_fichas_at", MODELOS_FICHAS]]
+    .flatMap(([coluna, lista]) => (db.prepare(`UPDATE clinics SET ${coluna} = ? WHERE id = ? AND ${coluna} IS NULL`).run(agora, clinicId).changes ? lista : []));
+  if (!novos.length) return;
   const ins = db.prepare("INSERT INTO document_templates (id, clinic_id, kind, area, name, body, fields_json, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'Pulso', ?, ?)");
-  for (const m of MODELOS_INICIAIS) ins.run(makeId("mdl"), clinicId, m.kind, m.area, m.name, m.body, JSON.stringify(limparCampos(m.fields)), agora, agora);
+  for (const m of novos) ins.run(makeId("mdl"), clinicId, m.kind, m.area, m.name, m.body, JSON.stringify(limparCampos(m.fields)), agora, agora);
 }
 
 function limparCampos(raw) {
@@ -138,6 +142,7 @@ function formatarAnamnese(a) {
   const answers = safeJsonParse(a.answers_json, {});
   return {
     id: a.id,
+    kind: a.kind,
     patientId: a.patient_id,
     appointmentId: a.appointment_id,
     templateId: a.template_id,
@@ -159,6 +164,83 @@ export function preencherTexto(body, dados) {
     const k = String(chave).toLowerCase();
     return (Object.hasOwn(dados, k) && dados[k]) || LACUNA;
   });
+}
+
+const reais = (cents) => (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }).replace(/\u00a0/g, " ");
+const diaBr = (iso) => String(iso || "").slice(0, 10).split("-").reverse().join("/");
+const COMO = { pix: "no Pix", dinheiro: "em dinheiro", cartao_credito: "no cartão de crédito", cartao_debito: "no cartão de débito", transferencia: "por transferência" };
+
+/** Vendas do caixa e planos que valem, do mais novo ao mais velho. Preço é assunto do balcão e da gestão. */
+function vendasDoPaciente(db, req, patientId) {
+  if (!hasAccess(req, "recepcao")) return [];
+  const vendas = db.prepare("SELECT * FROM sales WHERE clinic_id = ? AND patient_id = ? AND undone_at IS NULL ORDER BY created_at DESC LIMIT 50").all(req.clinic.id, patientId).map((v) => {
+    const itens = db.prepare("SELECT name, qty, net_cents, professional_id FROM sale_items WHERE sale_id = ? ORDER BY rowid").all(v.id);
+    return {
+      chave: `venda:${v.id}`,
+      tipo: "venda",
+      nome: itens.map((i) => i.name).join(", ").slice(0, 120),
+      em: v.created_at,
+      dia: toSaoPauloIso(v.created_at).slice(0, 10),
+      bruto: v.gross_cents,
+      desconto: v.discount_cents,
+      total: v.total_cents,
+      itens: itens.map((i) => `- ${i.qty}x ${i.name}: ${reais(i.net_cents)}`),
+      validade: "",
+      professionalId: itens.find((i) => i.professional_id)?.professional_id || "",
+      coluna: "sale_id",
+      id: v.id,
+    };
+  });
+  const planos = db.prepare("SELECT * FROM patient_plans WHERE clinic_id = ? AND patient_id = ? AND cancelled_at IS NULL ORDER BY created_at DESC LIMIT 50").all(req.clinic.id, patientId).map((v) => ({
+    chave: `plano:${v.id}`,
+    tipo: "plano",
+    nome: v.name,
+    em: v.created_at,
+    dia: toSaoPauloIso(v.created_at).slice(0, 10),
+    bruto: v.price_cents,
+    desconto: v.discount_cents,
+    total: v.final_cents,
+    itens: [`${v.name}:`, ...safeJsonParse(v.items_json, []).map((i) => `- ${i.sessions}x ${i.name}`)],
+    validade: v.expires_on ? diaBr(v.expires_on) : "sem prazo de validade",
+    professionalId: v.professional_id || "",
+    coluna: "patient_plan_id",
+    id: v.id,
+  }));
+  return [...vendas, ...planos].sort((a, b) => b.em.localeCompare(a.em));
+}
+
+function vendaDoPaciente(db, req, patientId, chave) {
+  const v = vendasDoPaciente(db, req, patientId).find((x) => x.chave === String(chave));
+  if (!v) throw falha(404, "Venda não encontrada para este paciente.", "SALE_NOT_FOUND");
+  return v;
+}
+
+/** O que foi pago, junto por forma e parcelas, e depois o que falta, por vencimento. */
+function pagamentoDaVenda(db, v) {
+  const linhas = db.prepare(`SELECT amount_cents, method, installments, status, due_date FROM transactions WHERE ${v.coluna} = ? AND type = 'income' AND status IN ('paid', 'pending') ORDER BY due_date, created_at`).all(v.id);
+  const juntar = (status, chaveDe) => {
+    const m = new Map();
+    for (const l of linhas.filter((x) => x.status === status)) m.set(chaveDe(l), (m.get(chaveDe(l)) || 0) + l.amount_cents);
+    return [...m].filter(([, cents]) => cents > 0);
+  };
+  const pagos = juntar("paid", (l) => `${COMO[l.method] || ""}${l.installments > 1 ? ` em ${l.installments} vezes` : ""}`.trim());
+  const abertos = juntar("pending", (l) => String(l.due_date || "").slice(0, 10));
+  return [...pagos.map(([como, c]) => `${reais(c)} ${como} (pago)`), ...abertos.map(([dia, c]) => `${reais(c)} a pagar até ${diaBr(dia)}`)].join("; ");
+}
+
+function dadosDaVenda(db, v) {
+  return {
+    professionalId: v.professionalId,
+    textos: {
+      "venda.itens": v.itens.join("\n"),
+      "venda.valor": reais(v.total),
+      "venda.valor_sem_desconto": reais(v.bruto),
+      "venda.desconto": v.desconto > 0 ? reais(v.desconto) : "sem desconto",
+      "venda.pagamento": pagamentoDaVenda(db, v),
+      "venda.data": diaBr(v.dia),
+      "venda.validade": v.validade,
+    },
+  };
 }
 
 export function createModelosRouter(db) {
@@ -183,18 +265,20 @@ export function createModelosRouter(db) {
     const rows = db
       .prepare(`SELECT * FROM document_templates WHERE clinic_id = ? ${todos ? "" : "AND active = 1"} ${kind ? "AND kind = ?" : ""} ORDER BY active DESC, kind, name COLLATE NOCASE`)
       .all(...[req.clinic.id, kind].filter(Boolean));
-    res.json({ modelos: rows.map(formatarModelo) });
+    // Quantas fichas já saíram de cada modelo, só para a tela de modelos.
+    const usos = todos ? new Map(db.prepare("SELECT template_id, COUNT(*) AS n FROM patient_anamneses WHERE clinic_id = ? GROUP BY template_id").all(req.clinic.id).map((x) => [x.template_id, x.n])) : null;
+    res.json({ modelos: rows.map((m) => ({ ...formatarModelo(m), ...(usos ? { usos: usos.get(m.id) || 0 } : {}) })) });
   }));
 
   function lerModelo(b, atual = null) {
     const kind = atual ? atual.kind : String(b.kind || "");
-    if (!TIPOS_MODELO.has(kind)) throw falha(400, "Escolha o tipo: contrato, termo ou anamnese.", "INVALID_KIND");
+    if (!TIPOS_MODELO.has(kind)) throw falha(400, "Escolha o tipo do modelo.", "INVALID_KIND");
     const name = limpo(b.name, 140);
     if (name.length < 3) throw falha(400, "Dê um nome ao modelo.", "INVALID_NAME");
     const fields = limparCampos(b.fields);
     let area = "";
     let body = "";
-    if (kind === "anamnese") {
+    if (FICHAS.has(kind)) {
       area = AREAS.has(b.area) ? b.area : "clinica";
       if (!fields.some((f) => f.type !== "titulo")) throw falha(400, "Coloque ao menos uma pergunta.", "EMPTY_TEMPLATE");
     } else {
@@ -233,15 +317,22 @@ export function createModelosRouter(db) {
     res.json({ ok: true });
   }));
 
+  /** Vendas e planos do paciente que podem entrar no contrato. */
+  router.get("/modelos/vendas", rota((req, res) => {
+    const p = pacienteDe(db, req, req.query.patientId);
+    res.json({ vendas: vendasDoPaciente(db, req, p.id).map((v) => ({ id: v.chave, tipo: v.tipo, nome: v.nome, data: v.dia, totalCents: v.total })) });
+  }));
+
   /** Texto pronto do contrato ou termo para um paciente (ainda dá para editar antes de enviar). */
   router.post("/modelos/:id/preparar", rota((req, res) => {
     const m = modeloDe(req);
-    if (m.kind === "anamnese") throw falha(400, "Anamnese se preenche na ficha do paciente.", "INVALID_KIND");
+    if (FICHAS.has(m.kind)) throw falha(400, "Esta ficha se preenche na ficha do paciente.", "INVALID_KIND");
     const p = pacienteDe(db, req, req.body?.patientId);
     const fields = safeJsonParse(m.fields_json, []);
     const valores = limparRespostas(fields, req.body?.valores);
     const clinica = db.prepare("SELECT * FROM clinics WHERE id = ?").get(req.clinic.id);
-    const profId = String(req.body?.professionalId || req.professionalId || "");
+    const venda = req.body?.venda ? dadosDaVenda(db, vendaDoPaciente(db, req, p.id, req.body.venda)) : null;
+    const profId = String(req.body?.professionalId || req.professionalId || venda?.professionalId || "");
     const prof = profId ? db.prepare("SELECT name, registry FROM professionals WHERE id = ? AND clinic_id = ?").get(profId, req.clinic.id) : null;
     const end = safeJsonParse(p.address_json, {});
     const cpf = String(p.cpf || "").replace(/\D/g, "");
@@ -260,13 +351,14 @@ export function createModelosRouter(db) {
       "clinica.responsavel_registro": clinica.responsavel_registro,
       "profissional.nome": prof?.name,
       "profissional.registro": prof?.registry,
+      ...venda?.textos,
       "data.hoje": getSaoPauloTodayDateStr().split("-").reverse().join("/"),
     };
     for (const f of fields) if (f.type !== "titulo") dados[`campo.${f.id}`] = mostrar(f, valores[f.id]);
     res.json({ title: m.name, text: preencherTexto(m.body, dados).slice(0, MAX_TEXTO) });
   }));
 
-  // ------------------------------------------------------------------ anamneses preenchidas
+  // ------------------------------------------------------------------ fichas preenchidas
   router.get("/anamneses", rota((req, res) => {
     const p = pacienteDe(db, req, req.query.patientId);
     const rows = db.prepare("SELECT * FROM patient_anamneses WHERE clinic_id = ? AND patient_id = ? ORDER BY created_at DESC LIMIT 200").all(req.clinic.id, p.id);
@@ -277,17 +369,17 @@ export function createModelosRouter(db) {
     const b = req.body || {};
     const p = pacienteDe(db, req, b.patientId);
     const m = modeloDe(req, b.templateId);
-    if (m.kind !== "anamnese") throw falha(400, "Escolha um modelo de anamnese.", "INVALID_KIND");
+    if (!FICHAS.has(m.kind)) throw falha(400, "Escolha uma ficha de anamnese, avaliação ou evolução.", "INVALID_KIND");
     const a = atendimentoDe(db, req, b.appointmentId, p.id);
     const fields = safeJsonParse(m.fields_json, []);
     const answers = limparRespostas(fields, b.answers);
     if (!Object.keys(answers).length) throw falha(400, "Preencha ao menos uma resposta.", "EMPTY_ANSWERS");
     const id = makeId("ana");
     db.prepare(`
-      INSERT INTO patient_anamneses (id, clinic_id, patient_id, appointment_id, template_id, template_name, area, fields_json, answers_json, created_by, professional_id, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(id, req.clinic.id, p.id, a?.id || null, m.id, m.name, m.area, m.fields_json, JSON.stringify(answers), autorDe(req), req.professionalId || null, agoraIso());
-    audit(db, req, "anamnese.created", { meta: { anamneseId: id, patientId: p.id, area: m.area } });
+      INSERT INTO patient_anamneses (id, clinic_id, patient_id, appointment_id, template_id, template_name, kind, area, fields_json, answers_json, created_by, professional_id, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(id, req.clinic.id, p.id, a?.id || null, m.id, m.name, m.kind, m.area, m.fields_json, JSON.stringify(answers), autorDe(req), req.professionalId || null, agoraIso());
+    audit(db, req, "anamnese.created", { meta: { anamneseId: id, patientId: p.id, kind: m.kind, area: m.area } });
     res.status(201).json({ anamnese: formatarAnamnese(db.prepare("SELECT * FROM patient_anamneses WHERE id = ?").get(id)) });
   }));
 

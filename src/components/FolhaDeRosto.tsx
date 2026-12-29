@@ -86,13 +86,13 @@ export const FolhaDeRosto: React.FC<{
       <section className={`fr-card fr-alerta${realAllergy || alertas.length ? " is-hot" : ""}`}>
         <header>
           <ClinicIcon name="warningCircle" tone={realAllergy || alertas.length ? "rosa" : "grafite"} size={34} /> Alergias e alertas
-          <button type="button" className="fr-link" onClick={() => onOpenTab("anamnese")}>anamnese</button>
+          <button type="button" className="fr-link" onClick={() => onOpenTab("anamnese")}>fichas</button>
         </header>
         <p className="fr-big">{realAllergy || allergies || "Alergias não informadas"}</p>
         {alertas.length > 0 ? (
           <ul className="es-alertas">{alertas.map((t) => <li key={t}>{t}</li>)}</ul>
         ) : (
-          <p className="fr-sub">{anamneses.length ? "Nenhum alerta na anamnese." : "Anamnese ainda não preenchida."}</p>
+          <p className="fr-sub">{anamneses.some((a) => a.kind === "anamnese") ? "Nenhum alerta nas fichas." : "Anamnese ainda não preenchida."}</p>
         )}
         {bloodType && <p className="fr-sub"><Droplet size={13} /> Tipo sanguíneo {bloodType}</p>}
       </section>

@@ -131,3 +131,14 @@
   .es-pergunta > :first-child { grid-column: 1 / -1; }
   .es-respostas > div { grid-template-columns: 1fr; gap: 2px; }
 }
+
+/* Fichas do paciente: modelos por tipo; perguntas prontas no editor. */
+.fi-novas { display: grid; gap: 12px; }
+.fi-novas > div { display: grid; gap: 6px; }
+.fi-novas > div > span { font-size: 13px; font-weight: 650; color: var(--tinta-2); }
+.pp-caixa:not([open]) { gap: 0; }
+.pp-caixa > summary { min-height: 28px; font-weight: 650; color: var(--tinta-1); cursor: pointer; }
+.pp-assunto { flex: 1 1 200px; max-width: 320px; }
+.pp-caixa .es-linha-topo { align-items: end; margin: 10px 0 12px; }
+.pp-caixa .ex-chip { display: inline-flex; align-items: center; gap: 6px; text-align: left; }
+.pp-caixa .ex-chip:disabled { opacity: 0.6; cursor: default; }

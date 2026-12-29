@@ -1742,6 +1742,67 @@ try {
     }
   });
 
+  await test("Fichas: avaliação e evolução na ficha, um pacote só por clínica e nada para a recepção", async () => {
+    const { modelos } = (await dono("GET", "/modelos?todos=1")).json;
+    const m = modelos.find((x) => x.kind === "evolucao" && x.name === "Evolução da sessão");
+    assert.ok(m && modelos.filter((x) => x.kind === "avaliacao").length >= 2);
+    const pid = await paciente("Eva Evolucao");
+    assert.equal((await med("POST", "/anamneses", { patientId: pid, templateId: m.id, answers: { sessao: "2" } })).code, "REQUIRED_FIELD");
+    const r = await med("POST", "/anamneses", { patientId: pid, templateId: m.id, answers: { sessao: "2", procedimento: "Peeling", intercorrencia: "sim" } });
+    assert.equal(r.status, 201, JSON.stringify(r.json));
+    assert.equal(r.json.anamnese.kind, "evolucao");
+    assert.deepEqual(r.json.anamnese.alerts, ["Houve intercorrência"]);
+    assert.equal((await dono("GET", "/modelos?todos=1")).json.modelos.find((x) => x.id === m.id).usos, 1);
+    assert.equal((await rec("POST", `/modelos/${m.id}/preparar`, { patientId: pid })).code, "INVALID_KIND");
+    assert.equal((await rec("POST", "/anamneses", { patientId: pid, templateId: m.id, answers: { procedimento: "x" } })).status, 403);
+    // Clínica antiga, que já tinha o primeiro pacote, ganha só o novo, e uma vez.
+    const n = () => db.prepare("SELECT kind, COUNT(*) AS n FROM document_templates WHERE clinic_id = (SELECT clinic_id FROM patients WHERE id = ?) GROUP BY kind ORDER BY kind").all(pid).map((x) => `${x.kind}:${x.n}`).join();
+    const antes = n();
+    db.prepare("UPDATE clinics SET modelos_fichas_at = NULL WHERE id = (SELECT clinic_id FROM patients WHERE id = ?)").run(pid);
+    await dono("GET", "/modelos");
+    await dono("GET", "/modelos");
+    const conta = (t) => Object.fromEntries(t.split(",").map((x) => x.split(":")).map(([k, v]) => [k, Number(v)]));
+    const [a, b] = [conta(antes), conta(n())];
+    assert.deepEqual([b.anamnese - a.anamnese, b.tcle - a.tcle, b.avaliacao - a.avaliacao, b.evolucao - a.evolucao, b.contrato - (a.contrato || 0)], [0, 0, 2, 2, 1]);
+  });
+
+  await test("Contrato: os dados da venda e do plano entram no texto; venda de outra pessoa não", async () => {
+    const pid = await paciente("Vera Contrato");
+    const outra = await paciente("Outra Pessoa");
+    const m = (await dono("POST", "/modelos", { kind: "contrato", name: "Contrato da venda", body: "{{venda.itens}}|{{venda.valor}}|{{venda.desconto}}|{{venda.pagamento}}|{{venda.data}}|{{venda.validade}}", fields: [] })).json.modelo;
+    const preparar = (quem, venda, patientId = pid) => quem("POST", `/modelos/${m.id}/preparar`, { patientId, venda });
+    assert.ok((await preparar(rec)).json.text.startsWith("____________________|____________________|"));
+
+    const plano = (await dono("POST", "/planos", { name: "Pacote contrato", items: [{ name: "Drenagem", sessions: 10 }], priceCents: 100000, validityDays: 90, maxInstallments: 2 })).json.plano;
+    const v = await rec("POST", "/planos/vendas", { patientId: pid, planId: plano.id, installments: 2, firstPaid: true, discountCents: 10000, method: "pix" });
+    assert.equal(v.status, 201, JSON.stringify(v.json));
+    const { vendas } = (await rec("GET", `/modelos/vendas?patientId=${pid}`)).json;
+    assert.deepEqual(vendas.map((x) => [x.tipo, x.nome, x.totalCents]), [["plano", "Pacote contrato", 90000]]);
+    const br = (d) => d.split("-").reverse().join("/");
+    const hoje = getSaoPauloTodayDateStr();
+    const t = (await preparar(rec, vendas[0].id)).json.text.split("|");
+    assert.deepEqual([t[0], t[1], t[2], t[4], t[5]], ["Pacote contrato:\n- 10x Drenagem", "R$ 900,00", "R$ 100,00", br(hoje), br(addDaysToDateStr(hoje, 90))]);
+    assert.match(t[3], /^R\$ 450,00 no Pix \(pago\); R\$ 450,00 a pagar até \d\d\/\d\d\/\d{4}$/);
+
+    // Venda do caixa: pagamento em duas formas, repartido em vários lançamentos, sai somado.
+    const clinica = db.prepare("SELECT clinic_id AS id FROM patients WHERE id = ?").get(pid).id;
+    const em = new Date().toISOString();
+    db.prepare("INSERT INTO sales (id, clinic_id, patient_id, gross_cents, discount_cents, total_cents, created_at) VALUES ('ven_ct', ?, ?, 50000, 0, 50000, ?)").run(clinica, pid, em);
+    db.prepare("INSERT INTO sale_items (id, sale_id, kind, ref_id, name, qty, unit_cents, net_cents) VALUES ('vei_ct', 'ven_ct', 'produto', 'x', 'Creme', 2, 25000, 50000)").run();
+    for (const [i, cents, metodo, vezes] of [[1, 10000, "pix", 1], [2, 5000, "pix", 1], [3, 35000, "cartao_credito", 3]])
+      db.prepare("INSERT INTO transactions (id, clinic_id, patient_id, sale_id, type, description, amount_cents, method, installments, status, due_date, paid_at, created_at) VALUES (?, ?, ?, 'ven_ct', 'income', 'x', ?, ?, ?, 'paid', ?, ?, ?)").run(`tx_ct${i}`, clinica, pid, cents, metodo, vezes, hoje, em, em);
+    const c = (await preparar(rec, "venda:ven_ct")).json.text.split("|");
+    assert.deepEqual([c[0], c[2], c[3]], ["- 2x Creme: R$ 500,00", "sem desconto", "R$ 150,00 no Pix (pago); R$ 350,00 no cartão de crédito em 3 vezes (pago)"]);
+
+    assert.equal((await preparar(rec, "venda:ven_ct", outra)).code, "SALE_NOT_FOUND");
+    assert.equal((await med("GET", `/modelos/vendas?patientId=${pid}`)).status, 403);
+    assert.equal((await preparar(med, "venda:ven_ct")).code, "SALE_NOT_FOUND", "quem só atende não puxa valores");
+    db.prepare("UPDATE sales SET undone_at = ? WHERE id = 'ven_ct'").run(em);
+    assert.equal((await preparar(rec, "venda:ven_ct")).code, "SALE_NOT_FOUND", "venda desfeita não vira contrato");
+    db.prepare("DELETE FROM transactions WHERE sale_id = 'ven_ct'").run();
+    db.prepare("DELETE FROM sales WHERE id = 'ven_ct'").run();
+  });
+
   await test("LGPD: a exportação leva tudo e apagar limpa só quem nunca foi atendido", async () => {
     const pid = db.prepare("SELECT id FROM patients WHERE name = 'Paula Plano'").get().id;
     const ex = (await dono("GET", `/patients/${pid}/export`)).json;

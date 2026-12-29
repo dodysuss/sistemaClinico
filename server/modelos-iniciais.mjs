@@ -182,3 +182,99 @@ A autorização é gratuita. Posso cancelar a qualquer momento, por escrito, e a
     ],
   },
 ];
+
+/** Segundo pacote: avaliação, evolução e o contrato que se completa com a venda. */
+export const MODELOS_FICHAS = [
+  {
+    kind: "avaliacao",
+    area: "facial",
+    name: "Avaliação facial",
+    body: "",
+    fields: [
+      ...PELE,
+      c("alteracoes", "O que se observa", "multipla", { options: ["Linhas de expressão", "Flacidez", "Manchas ou melasma", "Acne", "Cicatrizes", "Poros dilatados", "Vasinhos", "Olheiras", "Assimetria"] }),
+      c("grau_rugas", "Rugas", "escolha", { options: ["Ausentes", "Só com movimento", "Leves em repouso", "Profundas em repouso"] }),
+      c("regioes", "Regiões a tratar", "texto", { required: true }),
+      c("conduta", "Tratamento indicado", "paragrafo", { required: true }),
+      c("sessoes", "Número de sessões previstas", "numero"),
+    ],
+  },
+  {
+    kind: "avaliacao",
+    area: "corporal",
+    name: "Avaliação corporal com medidas",
+    body: "",
+    fields: [
+      c("t_med", "Medidas", "titulo"),
+      c("peso", "Peso (kg)", "numero"),
+      c("altura", "Altura (cm)", "numero"),
+      c("braco_d", "Braço direito (cm)", "numero"),
+      c("braco_e", "Braço esquerdo (cm)", "numero"),
+      c("cintura", "Cintura (cm)", "numero"),
+      c("abdomen", "Abdômen (cm)", "numero"),
+      c("quadril", "Quadril (cm)", "numero"),
+      c("coxa_d", "Coxa direita (cm)", "numero"),
+      c("coxa_e", "Coxa esquerda (cm)", "numero"),
+      c("t_obs", "Avaliação", "titulo"),
+      c("alteracoes", "O que se observa", "multipla", { options: ["Gordura localizada", "Flacidez", "Celulite", "Estrias", "Retenção de líquido", "Cicatriz"] }),
+      c("conduta", "Tratamento indicado", "paragrafo"),
+    ],
+  },
+  {
+    kind: "evolucao",
+    area: "clinica",
+    name: "Evolução da sessão",
+    body: "",
+    fields: [
+      c("sessao", "Sessão número", "numero"),
+      c("procedimento", "Procedimento realizado", "texto", { required: true }),
+      c("regioes", "Regiões tratadas", "texto"),
+      c("parametros", "Produto, lote ou parâmetros do aparelho", "paragrafo"),
+      c("tolerancia", "Como a pessoa tolerou", "escolha", { options: ["Bem", "Com desconforto leve", "Com desconforto forte", "Foi interrompido"] }),
+      simNao("intercorrencia", "Houve intercorrência?", true),
+      c("intercorrencia_qual", "O que aconteceu e o que foi feito", "paragrafo"),
+      c("resultado", "Resultado observado", "paragrafo"),
+      c("orientacoes", "Orientações dadas", "paragrafo"),
+      c("proxima", "Próxima sessão sugerida", "data"),
+    ],
+  },
+  {
+    kind: "evolucao",
+    area: "clinica",
+    name: "Evolução do retorno",
+    body: "",
+    fields: [
+      c("dias", "Dias desde o procedimento", "numero"),
+      c("satisfacao", "Satisfação da pessoa", "escolha", { options: ["Muito satisfeita", "Satisfeita", "Pouco satisfeita", "Insatisfeita"] }),
+      c("sinais", "Sinais encontrados", "multipla", { options: ["Inchaço", "Hematoma", "Dor", "Nódulo", "Assimetria", "Vermelhidão", "Sinal de infecção"], alerta: true }),
+      c("resultado", "Resultado observado", "paragrafo", { required: true }),
+      simNao("retoque", "Precisa de retoque?"),
+      c("conduta", "Conduta", "paragrafo"),
+    ],
+  },
+  {
+    kind: "contrato",
+    area: "",
+    name: "Contrato com os dados da venda",
+    fields: [],
+    body: `CONTRATO DE PRESTAÇÃO DE SERVIÇOS ESTÉTICOS
+
+CONTRATADA: {{clinica.razao_social}}, CNPJ {{clinica.cnpj}}, {{clinica.endereco}}.
+CONTRATANTE: {{paciente.nome}}, CPF {{paciente.cpf}}, telefone {{paciente.telefone}}, {{paciente.endereco}}.
+
+1. OBJETO. A contratada prestará ou entregará o que foi contratado em {{venda.data}}:
+{{venda.itens}}
+
+2. VALOR E PAGAMENTO. Valor total de {{venda.valor}}. Desconto: {{venda.desconto}}. Pagamento: {{venda.pagamento}}.
+
+3. PRAZO. Validade para usar as sessões contratadas: {{venda.validade}}.
+
+4. AGENDAMENTO. Remarcações devem ser avisadas com antecedência, conforme a política informada pela clínica.
+
+5. RESULTADO. Os procedimentos dependem da resposta de cada organismo. A contratada se compromete com a técnica e os cuidados adequados, e não com um resultado específico.
+
+6. DESISTÊNCIA. As regras de cancelamento e devolução seguem o Código de Defesa do Consumidor.
+
+7. DADOS PESSOAIS. Os dados e as imagens do contratante são usados para o atendimento, conforme a Lei 13.709/2018 (LGPD). O uso de imagem em divulgação depende de autorização separada.${RODAPE}`,
+  },
+];

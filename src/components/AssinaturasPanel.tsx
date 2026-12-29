@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Copy, FileSignature, FileText, Loader2, MessageCircle, Send, ShieldCheck, Upload, X } from "lucide-react";
-import { api, ApiError, type Assinatura, type AssinaturaEnvio, type Modelo } from "../lib/api";
+import { api, ApiError, formatCurrency, type Assinatura, type AssinaturaEnvio, type Modelo, type VendaDoContrato } from "../lib/api";
 import { buildComprovanteHtml } from "../lib/comprovante-a4";
 import { openHtmlPrintWindow } from "../lib/a4-print";
 import { fileToBase64 } from "./ExamesPanel";
@@ -35,6 +35,8 @@ export const AssinaturasPanel: React.FC<{ patientId: string; clinical: boolean }
   const [modelos, setModelos] = useState<Modelo[] | null>(null);
   const [modeloId, setModeloId] = useState("");
   const [valores, setValores] = useState<Record<string, unknown>>({});
+  const [vendas, setVendas] = useState<VendaDoContrato[] | null>(null);
+  const [vendaId, setVendaId] = useState("");
   const [titulo, setTitulo] = useState("");
   const [texto, setTexto] = useState("");
   const [arquivo, setArquivo] = useState<File | null>(null);
@@ -55,6 +57,8 @@ export const AssinaturasPanel: React.FC<{ patientId: string; clinical: boolean }
   }, [patientId]);
   useEffect(() => {
     setLista(null);
+    setVendas(null);
+    setVendaId("");
     setEnvio(null);
     void load();
   }, [load]);
@@ -83,9 +87,19 @@ export const AssinaturasPanel: React.FC<{ patientId: string; clinical: boolean }
       .catch((e) => { setErr(erroDe(e, "Não foi possível carregar os modelos.")); setModelos([]); });
   }, [form, modelos]);
   const modelo = modelos?.find((m) => m.id === modeloId);
+  const usaVenda = Boolean(modelo && /\{\{\s*venda\./i.test(modelo.body));
+  // A mais nova já vem escolhida: o contrato costuma sair logo depois da venda.
+  useEffect(() => {
+    if (!form || !usaVenda || vendas) return;
+    let vivo = true;
+    api.modelos.vendas(patientId)
+      .then((r) => { if (vivo) { setVendas(r.vendas); setVendaId(r.vendas[0]?.id || ""); } })
+      .catch((e) => { if (vivo) { setErr(erroDe(e, "Não foi possível carregar as vendas.")); setVendas([]); } });
+    return () => { vivo = false; };
+  }, [form, usaVenda, vendas, patientId]);
   const montar = () =>
     void fazer("montar", async () => {
-      const r = await api.modelos.preparar(modeloId, { patientId, valores });
+      const r = await api.modelos.preparar(modeloId, { patientId, valores, venda: usaVenda && vendaId ? vendaId : undefined });
       setTitulo(r.title);
       setTexto(r.text);
       setTipo("texto");
@@ -134,7 +148,7 @@ export const AssinaturasPanel: React.FC<{ patientId: string; clinical: boolean }
           <p>O paciente recebe o link no WhatsApp, lê, assina com o dedo e tira uma selfie.</p>
         </div>
         {!form && (
-          <button type="button" className="btn btn-primary btn-sm" onClick={() => { setForm(true); setEnvio(null); setErr(""); }}>
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => { setVendas(null); setForm(true); setEnvio(null); setErr(""); }}>
             <FileSignature size={15} /> Enviar documento
           </button>
         )}
@@ -171,6 +185,16 @@ export const AssinaturasPanel: React.FC<{ patientId: string; clinical: boolean }
                     ))}
                   </select>
                 </div>
+                {usaVenda && (vendas === null ? <p className="asp-vazio"><Loader2 size={14} className="wa-spin" /> Procurando as vendas…</p> : (
+                  <div>
+                    <label className="field-label" htmlFor="asp-venda">Venda deste contrato</label>
+                    <select id="asp-venda" className="select" value={vendaId} onChange={(e) => setVendaId(e.target.value)}>
+                      {vendas.map((v) => <option key={v.id} value={v.id}>{v.data.split("-").reverse().join("/")} · {v.nome} · {formatCurrency(v.totalCents)}</option>)}
+                      <option value="">Nenhuma, preencho à mão</option>
+                    </select>
+                    {!vendas.length && <span className="field-hint">Nenhuma venda ou plano deste paciente. O texto sai com lacunas para completar.</span>}
+                  </div>
+                ))}
                 {modelo && modelo.fields.length > 0 && <CamposForm campos={modelo.fields} valores={valores} onChange={setValores} prefixo="asp" />}
               </>
             )
@@ -223,7 +247,7 @@ export const AssinaturasPanel: React.FC<{ patientId: string; clinical: boolean }
           )}
           <div className="asp-linha">
             {tipo === "modelo" ? (
-              <button type="submit" className="btn btn-primary btn-sm" disabled={!modeloId || Boolean(busy)}>
+              <button type="submit" className="btn btn-primary btn-sm" disabled={!modeloId || Boolean(busy) || (usaVenda && vendas === null)}>
                 {busy === "montar" ? <Loader2 size={15} className="wa-spin" /> : <FileText size={15} />} Montar o documento
               </button>
             ) : (

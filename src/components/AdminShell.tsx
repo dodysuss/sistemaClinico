@@ -204,8 +204,8 @@ const ALL_NAV_ITEMS: NavDef[] = [
   },
   {
     id: "modelos",
-    label: "Modelos e anamneses",
-    shortDesc: "Contratos, termos (TCLE) e anamneses com seus campos",
+    label: "Modelos e fichas",
+    shortDesc: "Anamnese, avaliação, evolução, termos e contratos",
     group: "pacientes",
     icon: ClipboardList,
   },

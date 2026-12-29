@@ -3,10 +3,13 @@ import { ArrowDown, ArrowUp, Copy, Loader2, Pencil, Plus, Save, Trash2 } from "l
 import { api, type AreaEstetica, type CampoModelo, type CampoTipo, type Modelo, type ModeloKind } from "../lib/api";
 import { AREA_LABEL, erroTexto } from "../lib/estetica";
 import { CamposForm } from "../components/ficha/CamposForm";
+import { PerguntasProntas } from "../components/ficha/PerguntasProntas";
 import { Janela } from "../components/Janela";
 
 const ABAS: Array<{ id: ModeloKind; label: string; novo: string; dica: string }> = [
-  { id: "anamnese", label: "Anamneses", novo: "Nova anamnese", dica: "Monte as perguntas de cada tipo de avaliação. Elas aparecem na aba Anamnese da ficha." },
+  { id: "anamnese", label: "Anamneses", novo: "Nova anamnese", dica: "O que a pessoa conta antes de começar: saúde, hábitos e queixa. Aparece na aba Fichas do paciente." },
+  { id: "avaliacao", label: "Avaliações", novo: "Nova avaliação", dica: "O que o profissional observa e mede. Os números mostram ao lado o valor da avaliação anterior." },
+  { id: "evolucao", label: "Evoluções", novo: "Nova evolução", dica: "O registro de cada sessão ou retorno. Começa sempre em branco." },
   { id: "tcle", label: "Termos de consentimento", novo: "Novo termo", dica: "O texto se completa sozinho com os dados do paciente. O envio para assinar fica na ficha, em Contratos e termos." },
   { id: "contrato", label: "Contratos", novo: "Novo contrato", dica: "O texto se completa sozinho com os dados do paciente. O envio para assinar fica na ficha, em Contratos e termos." },
 ];
@@ -38,6 +41,16 @@ const DADOS: Array<[string, string]> = [
   ["data.hoje", "Data de hoje"],
 ];
 
+const DA_VENDA: Array<[string, string]> = [
+  ["venda.itens", "O que foi vendido"],
+  ["venda.valor", "Valor total"],
+  ["venda.valor_sem_desconto", "Valor sem desconto"],
+  ["venda.desconto", "Desconto"],
+  ["venda.pagamento", "Pagamento"],
+  ["venda.data", "Data da venda"],
+  ["venda.validade", "Validade do plano"],
+];
+
 type CampoEd = CampoModelo & { uid: number; opcoesTexto: string };
 let serie = 0;
 const paraEditar = (c: CampoModelo): CampoEd => ({ ...c, uid: (serie += 1), opcoesTexto: (c.options || []).join("\n") });
@@ -54,7 +67,7 @@ const Editor: React.FC<{ inicial: Partial<Modelo> & { kind: ModeloKind }; onClos
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const texto = useRef<HTMLTextAreaElement>(null);
-  const doc = inicial.kind !== "anamnese";
+  const doc = inicial.kind === "contrato" || inicial.kind === "tcle";
 
   const mudar = (uid: number, p: Partial<CampoEd>) => setCampos((l) => l.map((c) => (c.uid === uid ? { ...c, ...p } : c)));
   const mover = (i: number, d: -1 | 1) =>
@@ -106,7 +119,7 @@ const Editor: React.FC<{ inicial: Partial<Modelo> & { kind: ModeloKind }; onClos
         <div className="es-campos">
           <div className={`es-campo${doc ? " es-largo" : ""}`}>
             <label className="field-label" htmlFor="md-nome">Nome</label>
-            <input id="md-nome" className="input" maxLength={140} required value={name} onChange={(e) => setName(e.target.value)} placeholder={doc ? "Ex.: Termo para toxina botulínica" : "Ex.: Anamnese para depilação a laser"} />
+            <input id="md-nome" className="input" maxLength={140} required value={name} onChange={(e) => setName(e.target.value)} placeholder={doc ? "Ex.: Termo para toxina botulínica" : "Ex.: Depilação a laser"} />
           </div>
           {!doc && (
             <div className="es-campo">
@@ -126,6 +139,10 @@ const Editor: React.FC<{ inicial: Partial<Modelo> & { kind: ModeloKind }; onClos
             <div className="es-opcoes">
               {DADOS.map(([k, l]) => <button key={k} type="button" className="ex-chip" onClick={() => inserir(k)}>{l}</button>)}
             </div>
+            <span className="field-hint">Da venda ou do plano, que você escolhe na hora de enviar:</span>
+            <div className="es-opcoes">
+              {DA_VENDA.map(([k, l]) => <button key={k} type="button" className="ex-chip" onClick={() => inserir(k)}>{l}</button>)}
+            </div>
           </>
         )}
 
@@ -138,6 +155,7 @@ const Editor: React.FC<{ inicial: Partial<Modelo> & { kind: ModeloKind }; onClos
         ) : (
           <>
             {campos.length === 0 && <p className="field-hint">{doc ? "Opcional. Ex.: procedimento, regiões tratadas, valor." : "Adicione a primeira pergunta."}</p>}
+            {!doc && <PerguntasProntas usados={new Set(campos.map((c) => c.id))} vagas={120 - campos.length} onAdd={(l) => setCampos((x) => [...x, ...l.map(paraEditar)])} />}
             {campos.map((c, i) => (
               <div key={c.uid} className="es-caixa">
                 <div className="es-pergunta">
@@ -213,7 +231,7 @@ export const AdminModelos: React.FC = () => {
       <div className="page-head">
         <div className="page-head-copy">
           <h1 className="page-title">Modelos</h1>
-          <p className="page-sub">Contratos, termos de consentimento e anamneses com os campos que a clínica quiser.</p>
+          <p className="page-sub">Fichas, termos de consentimento e contratos com os campos que a clínica quiser.</p>
         </div>
         <div className="page-actions">
           <button type="button" className="btn btn-primary" onClick={() => setEditor({ kind: aba })}><Plus size={16} /> {info.novo}</button>
@@ -223,7 +241,7 @@ export const AdminModelos: React.FC = () => {
         {ABAS.map((a) => <button key={a.id} type="button" role="tab" aria-selected={aba === a.id} className={`seg-tab${aba === a.id ? " is-active" : ""}`} onClick={() => setAba(a.id)}>{a.label}</button>)}
       </div>
       <section className="panel sv-panel">
-        <p className="sv-tip">{info.dica}{aba !== "anamnese" && " Os modelos que já vêm prontos são um ponto de partida: peça para o seu jurídico e o responsável técnico revisarem."}</p>
+        <p className="sv-tip">{info.dica}{(aba === "tcle" || aba === "contrato") && " Os modelos que já vêm prontos são um ponto de partida: peça para o seu jurídico e o responsável técnico revisarem."}</p>
         {err && <p className="anx-err" role="alert">{err}</p>}
         {lista === null ? (
           <p className="asp-vazio"><Loader2 size={14} className="wa-spin" /> Carregando…</p>
@@ -237,7 +255,8 @@ export const AdminModelos: React.FC = () => {
                   <strong>{m.name}</strong>
                   <div className="sv-meta">
                     {m.area && <span className="sv-cat">{AREA_LABEL[m.area]}</span>}
-                    <span>{m.fields.filter((f) => f.type !== "titulo").length} {aba === "anamnese" ? "perguntas" : "campos"}</span>
+                    <span>{m.fields.filter((f) => f.type !== "titulo").length} {aba === "tcle" || aba === "contrato" ? "campos" : "perguntas"}</span>
+                    {Boolean(m.usos) && <span>{m.usos === 1 ? "1 ficha preenchida" : `${m.usos} fichas preenchidas`}</span>}
                     {!m.active && <span>Desativado</span>}
                   </div>
                 </div>
