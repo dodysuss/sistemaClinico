@@ -1852,6 +1852,73 @@ try {
     assert.deepEqual(depois.find((x) => x.id === m.id).fields, m.fields);
   });
 
+  await test("Orçamento da ficha: o que a tela envia soma os itens, e sem valor é recusado", async () => {
+    const pid = await paciente("Otto Orçamento", { cpf: "", phone: "11900470099" });
+    const criar = (items) => dono("POST", `/patients/${pid}/proposals`, { title: "Pacote facial", notes: "", items });
+    for (const chave of ["name", "title"]) {
+      const r = await criar([{ [chave]: "Sessão", qty: 2, unitCents: 30000 }]);
+      assert.equal(r.status, 201, JSON.stringify(r.json));
+      assert.equal(r.json.proposal.finalCents, 60000);
+    }
+    assert.equal((await criar([{ name: "Sessão", qty: 1, unitCents: 0 }])).code, "INVALID_AMOUNT");
+  });
+
+  await test("Termos LGPD pelo WhatsApp: uma resposta por termo, assinada, vira registro e respeita o não", async () => {
+    const pid = await paciente("Tina Termo", { cpf: "98765432100", phone: "11900460088" });
+    const todos = (await rec("GET", "/assinaturas/termos")).json.termos;
+    assert.equal(todos.length, 6);
+    const mandar = (termos) => rec("POST", "/assinaturas", { patientId: pid, days: 3, termos });
+    assert.equal((await mandar([])).code, "EMPTY_TERMS");
+    assert.equal((await mandar([{ category: "constructor" }])).code, "INVALID_CONSENT_CATEGORY");
+    assert.equal((await mandar([{ category: "ai_processing" }, { category: "ai_processing" }])).code, "INVALID_CONSENT_CATEGORY");
+    assert.equal((await mandar([{ category: "procedure" }])).code, "SCOPE_DETAIL_REQUIRED");
+    const env = await mandar([{ category: "privacy_notice" }, { category: "procedure", detalhe: "Limpeza de pele" }, { category: "communication_whatsapp" }]);
+    assert.equal(env.status, 201, JSON.stringify(env.json));
+    const id = env.json.assinatura.id;
+    const pub = async (token, acao, body, chave = "") => {
+      const r = await fetch(`${BASE}/api/public/assinar/${token}${acao}`, { method: "POST", headers: { "Content-Type": "application/json", "X-Assinatura-Chave": chave }, body: JSON.stringify(body) });
+      const json = await r.json();
+      return { status: r.status, json, code: json.code };
+    };
+    const token = env.json.link.split("/assinar/")[1];
+    const ent = (await pub(token, "/entrar", { cpf: "98765432100" })).json;
+    assert.deepEqual(ent.documento.termos.map((t) => [t.category, t.ciencia]), [["privacy_notice", true], ["procedure", false], ["communication_whatsapp", false]]);
+    assert.match(ent.documento.termos[1].texto, /Limpeza de pele/);
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(400, 7)]).toString("base64");
+    const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(1500, 7)]).toString("base64");
+    const ok = { nome: "Rui Responsável", cpf: "52998224725", relacao: "responsavel", assinatura: png, selfie: jpg, aceiteDocumento: true, aceiteSelfie: true };
+    const consentimentos = async () => (await dono("GET", `/patients/${pid}/consents`)).json;
+    assert.equal((await pub(token, "/assinar", { ...ok, respostas: { privacy_notice: "sim", procedure: "sim" } }, ent.chave)).code, "REQUIRED_FIELD", "nada é presumido");
+    assert.equal((await pub(token, "/assinar", { ...ok, respostas: { privacy_notice: "nao", procedure: "sim", communication_whatsapp: "nao" } }, ent.chave)).code, "REQUIRED_FIELD");
+    assert.equal((await consentimentos()).items.length, 0);
+    const r = await pub(token, "/assinar", { ...ok, respostas: { privacy_notice: "sim", procedure: "sim", communication_whatsapp: "nao", ai_processing: "sim" } }, ent.chave);
+    assert.equal(r.status, 201, JSON.stringify(r.json));
+    const { items, latestByCategory: atual } = await consentimentos();
+    assert.equal(items.length, 3, "só o que foi enviado");
+    assert.deepEqual([atual.privacy_notice.status, atual.procedure.status, atual.communication_whatsapp.status], ["granted", "granted", "declined"]);
+    assert.deepEqual([atual.procedure.scopeDetail, atual.procedure.evidenceChannel, atual.procedure.guardianName, atual.procedure.guardianDocument, atual.procedure.signatureId], ["Limpeza de pele", "whatsapp", "Rui Responsável", "52998224725", id]);
+    const desligado = () => db.prepare("SELECT auto_msgs_off_at AS v FROM patients WHERE id = ?").get(pid).v;
+    assert.ok(desligado(), "recusou WhatsApp: as mensagens automáticas param");
+    assert.equal((await rec("GET", `/patients/${pid}/consents`)).status, 403);
+    assert.equal((await rec("GET", `/assinaturas/${id}/documento`)).status, 403, "a recepção manda, mas não lê as respostas");
+    const comp = (await med("GET", `/assinaturas/${id}/comprovante`)).json;
+    assert.equal(comp.integro, true);
+    assert.match(comp.text, /COMUNICAÇÃO VIA WHATSAPP[\s\S]+Resposta: Não concordo/);
+    // Mudou de ideia: novo link, agora aceita. O registro antigo continua no histórico.
+    const t2 = (await mandar([{ category: "communication_whatsapp" }])).json.link.split("/assinar/")[1];
+    const e2 = (await pub(t2, "/entrar", { cpf: "98765432100" })).json;
+    assert.equal((await pub(t2, "/assinar", { ...ok, respostas: { communication_whatsapp: "sim" } }, e2.chave)).status, 201);
+    assert.equal(desligado(), null);
+    assert.equal((await consentimentos()).items.length, 4);
+    // Não quis assinar: nada é registrado.
+    const t3 = (await mandar([{ category: "ai_processing" }])).json.link.split("/assinar/")[1];
+    const e3 = (await pub(t3, "/entrar", { cpf: "98765432100" })).json;
+    assert.equal((await pub(t3, "/recusar", {}, e3.chave)).status, 200);
+    assert.equal((await consentimentos()).latestByCategory.ai_processing, undefined);
+    assert.equal((await dono("POST", `/patients/${pid}/consents`, { category: "communication_whatsapp", status: "revoked" })).status, 201);
+    assert.ok(desligado(), "revogado à mão também para");
+  });
+
   await test("LGPD: a exportação leva tudo e apagar limpa só quem nunca foi atendido", async () => {
     const pid = db.prepare("SELECT id FROM patients WHERE name = 'Paula Plano'").get().id;
     const ex = (await dono("GET", `/patients/${pid}/export`)).json;

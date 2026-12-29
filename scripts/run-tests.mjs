@@ -1950,6 +1950,51 @@ try {
     const intruso = await loginAs("intruso@teste.com", "nova-senha-bem-forte");
     assert.equal((await fetch(`${BASE}/api/admin/anexos/${up.json.anexo.id}/arquivo`, { headers: { Cookie: intruso.cookie } })).status, 404);
 
+    // Pelo WhatsApp vai o próprio arquivo; na conversa, que a recepção lê, não fica nome nem conteúdo.
+    const mandar = (id, headers) => httpJson(`/api/admin/anexos/${id}/whatsapp`, { method: "POST", headers, body: "{}" });
+    db.prepare("UPDATE patients SET phone = '11955550033' WHERE id = ?").run(pac.id);
+    const pedidos = [];
+    const gw = (await import("node:http")).createServer((rq, rs) => {
+      let b = "";
+      rq.on("data", (c) => (b += c));
+      rq.on("end", () => {
+        pedidos.push({ url: rq.url, body: JSON.parse(b) });
+        rs.writeHead(201).end("{}");
+      });
+    });
+    gw.listen(0, "127.0.0.1");
+    await new Promise((r) => gw.once("listening", r));
+    const provedor = async (provider, fields) => {
+      if (fields) assert.equal((await httpJson("/api/admin/whatsapp/config", { method: "PUT", headers: H, body: JSON.stringify({ provider, fields }) })).status, 200);
+      await httpJson("/api/admin/whatsapp/provider", { method: "POST", headers: H, body: JSON.stringify({ provider }) });
+    };
+    const url = `http://127.0.0.1:${gw.address().port}`;
+    try {
+      await provedor("baileys");
+      const semQr = await mandar(up.json.anexo.id, H);
+      assert.equal(semQr.json.enviado, false);
+      assert.match(semQr.json.erro, /QR/);
+      assert.match(semQr.json.whatsappUrl, /^https:\/\/wa\.me\/5511955550033\?/);
+      await provedor("waha", { url, apiKey: "k" });
+      assert.equal((await mandar(up.json.anexo.id, H)).json.enviado, true);
+      assert.deepEqual([pedidos.at(-1).url, pedidos.at(-1).body.chatId, pedidos.at(-1).body.file], ["/api/sendFile", "5511955550033@c.us", { mimetype: "application/pdf", filename: "laudo.pdf", data: pdf }]);
+      assert.equal((await mandar(foto.json.anexo.id, H)).json.enviado, true);
+      assert.equal(pedidos.at(-1).url, "/api/sendImage");
+      await provedor("evolution", { url, instancia: "x", apiKey: "k" });
+      await mandar(up.json.anexo.id, H);
+      assert.deepEqual([pedidos.at(-1).url, pedidos.at(-1).body.mediatype, pedidos.at(-1).body.media], ["/message/sendMedia/x", "document", pdf]);
+      const conversa = JSON.stringify(db.prepare("SELECT body, meta_json FROM wa_messages WHERE body LIKE '📎 Arquivo da ficha%'").all());
+      assert.ok(conversa.length > 10 && !conversa.includes("laudo") && !conversa.includes(pdf));
+      const n = pedidos.length;
+      assert.equal((await mandar(up.json.anexo.id, HR)).status, 403);
+      assert.equal((await mandar(up.json.anexo.id, { "Content-Type": "application/json", Cookie: intruso.cookie })).status, 404);
+      assert.equal(pedidos.length, n);
+      assert.ok((await httpJson(`/api/admin/anexos?patientId=${pac.id}`, { headers: H })).json.anexos.find((x) => x.id === up.json.anexo.id).sentAt);
+    } finally {
+      await provedor("baileys");
+      gw.close();
+    }
+
     // Apagar: quem anexou ou a gestão; outra pessoa da equipe clínica não.
     const lia = await loginAs("lia@clinica-a.com", "senha-inicial-forte");
     assert.equal((await httpJson(`/api/admin/anexos/${up.json.anexo.id}`, { method: "DELETE", headers: { "Content-Type": "application/json", Cookie: lia.cookie } })).status, 403);

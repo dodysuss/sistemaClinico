@@ -1,3 +1,4 @@
+import { pararMensagens } from "./termos-lgpd.mjs";
 import nodeCrypto from "node:crypto";
 import { audit, origemDoPainel, verifyAuditChain } from "./security.mjs";
 import express from "express";
@@ -3312,6 +3313,7 @@ export function createAdminRouter(db, { aoApagarPaciente, sinaisDosPacientes } =
     recordedBy: row.recorded_by || "",
     recordedAt: row.recorded_at,
     revocationReason: row.revocation_reason || "",
+    signatureId: row.signature_id || "",
   });
 
   /**
@@ -3398,6 +3400,7 @@ export function createAdminRouter(db, { aoApagarPaciente, sinaisDosPacientes } =
       scopeDetail, guardianName, guardianDocument, evidenceChannel,
       recordedBy, recordedAt, revocationReason,
     );
+    if (category === "communication_whatsapp" && status !== "granted") pararMensagens(db, pat.id, recordedAt);
     audit(db, req, "patient.consent_recorded", {
       userId: req.user?.id,
       clinicId: clinic.id,
@@ -4455,7 +4458,7 @@ export function createAdminRouter(db, { aoApagarPaciente, sinaisDosPacientes } =
       const rawItems = Array.isArray(body.items) ? body.items : [];
       const items = rawItems
         .map((it) => ({
-          name: String(it?.name || "").trim().slice(0, 160),
+          name: String(it?.name || it?.title || "").trim().slice(0, 160),
           description: String(it?.description || "").trim().slice(0, 300),
           qty: Math.max(1, Number(it?.qty || 1)),
           unit_cents: Math.max(0, Number(it?.unitCents ?? it?.unit_cents ?? 0)),

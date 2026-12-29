@@ -3,11 +3,12 @@ import { AlertCircle, ArrowRight, Camera, CheckCircle2, Download, Eraser, Loader
 import { paletaDe } from "../lib/paleta";
 import { PulsoLogo } from "../components/PulsoLogo";
 import { FichaPerguntas, FichaRespostas, problemaNaFicha } from "../components/FichaCelular";
-import { api, ApiError, type AssinarInfo, type CampoModelo } from "../lib/api";
+import { problemaNosTermos, TermosPerguntas, TermosRespostas } from "../components/TermosCelular";
+import { api, ApiError, type AssinarInfo, type CampoModelo, type TermoDoLink } from "../lib/api";
 import "../styles/estetica.css";
 import "../styles/assinar.css";
 
-type Doc = { title: string; kind: "pdf" | "texto" | "ficha"; text: string; campos?: CampoModelo[] };
+type Doc = { title: string; kind: "pdf" | "texto" | "ficha" | "termos"; text: string; campos?: CampoModelo[]; termos?: TermoDoLink[] };
 type Passo = "ler" | "assinar" | "selfie" | "revisar";
 const PASSOS: Array<{ id: Passo; label: string }> = [
   { id: "ler", label: "Ler" },
@@ -281,6 +282,8 @@ export const AssinarPage: React.FC<{ token: string }> = ({ token }) => {
   }, [token]);
 
   const ficha = doc?.kind === "ficha";
+  const termos = doc?.kind === "termos" ? doc.termos || [] : null;
+  const responde = ficha || Boolean(termos);
   const campos = doc?.campos || [];
   const irPara = (p: Passo) => {
     setMsg("");
@@ -323,7 +326,7 @@ export const AssinarPage: React.FC<{ token: string }> = ({ token }) => {
     setMsg("");
     try {
       const r = await api.assinar.assinar(token, chave, {
-        nome, cpf, relacao, assinatura: semPrefixo(assinatura), selfie: semPrefixo(selfie), aceiteDocumento: aceiteDoc, aceiteSelfie, respostas: ficha ? respostas : undefined,
+        nome, cpf, relacao, assinatura: semPrefixo(assinatura), selfie: semPrefixo(selfie), aceiteDocumento: aceiteDoc, aceiteSelfie, respostas: responde ? respostas : undefined,
       });
       setFim({ tipo: "assinado", codigo: r.codigo });
       window.scrollTo({ top: 0 });
@@ -383,7 +386,7 @@ export const AssinarPage: React.FC<{ token: string }> = ({ token }) => {
       </div>,
     );
 
-  if (fim?.tipo === "assinado") return recado(<CheckCircle2 size={40} />, ficha ? "Respostas enviadas" : "Documento assinado", `Pronto! A clínica já recebeu. Código da assinatura: ${fim.codigo}. Pode fechar esta página.`);
+  if (fim?.tipo === "assinado") return recado(<CheckCircle2 size={40} />, responde ? "Respostas enviadas" : "Documento assinado", `Pronto! A clínica já recebeu. Código da assinatura: ${fim.codigo}. Pode fechar esta página.`);
   if (fim) return recado(<CheckCircle2 size={36} />, "Recusa registrada", "A clínica vai ver que você preferiu não assinar. Pode fechar esta página.");
   if (erro) return recado(<AlertCircle size={36} />, "Não dá para abrir este link", erro);
   if (!info) return recado(<Loader2 size={28} className="cl-spin" />, "Abrindo…", "Um instante.");
@@ -426,31 +429,31 @@ export const AssinarPage: React.FC<{ token: string }> = ({ token }) => {
       <ol className="as-passos">
         {PASSOS.map((p, i) => (
           <li key={p.id} className={i < indice ? "is-feito" : i === indice ? "is-agora" : ""} aria-current={i === indice ? "step" : undefined}>
-            {p.id === "ler" && ficha ? "Responder" : p.label}
+            {p.id === "ler" && responde ? "Responder" : p.label}
           </li>
         ))}
       </ol>
       <section className="cl-pt-sheet">
         {alerta}
-        {passo === "ler" && ficha && (
+        {passo === "ler" && responde && (
           <form
             className="as-form"
             noValidate
             onSubmit={(e) => {
               e.preventDefault();
-              const falta = problemaNaFicha(campos, respostas);
+              const falta = termos ? problemaNosTermos(termos, respostas) : problemaNaFicha(campos, respostas);
               if (!falta) return irPara("assinar");
               setMsg(falta);
               window.scrollTo({ top: 0, behavior: "smooth" });
             }}
           >
             <h1 className="cl-pt-sec-title">{doc.title}</h1>
-            <p className="cl-pt-sub">Responda com calma. Só a equipe que cuida de você vê as respostas.</p>
-            <FichaPerguntas campos={campos} valores={respostas} onChange={setRespostas} />
+            <p className="cl-pt-sub">{termos ? "Leia e responda a cada termo. Você pode mudar de ideia depois, avisando a clínica." : "Responda com calma. Só a equipe que cuida de você vê as respostas."}</p>
+            {termos ? <TermosPerguntas termos={termos} valores={respostas} onChange={setRespostas} /> : <FichaPerguntas campos={campos} valores={respostas} onChange={setRespostas} />}
             <button type="submit" className="cl-cta"><span>Continuar</span> <ArrowRight size={18} /></button>
           </form>
         )}
-        {passo === "ler" && !ficha && (
+        {passo === "ler" && !responde && (
           <>
             <h1 className="cl-pt-sec-title">{doc.title}</h1>
             <div className="as-doc">{doc.kind === "texto" ? <p className="as-texto">{doc.text}</p> : pdf && <PdfVisor dados={pdf} onPronto={pdfPronto} />}</div>
@@ -460,20 +463,21 @@ export const AssinarPage: React.FC<{ token: string }> = ({ token }) => {
             <button type="button" className="cl-cta" disabled={!leu} onClick={() => irPara("assinar")}>
               <span>Li, quero assinar</span> <ArrowRight size={18} />
             </button>
-            {recusando ? (
-              <div className="as-recusa">
-                <label htmlFor="as-motivo" className="cl-pt-label">Quer dizer o motivo? (opcional)</label>
-                <textarea id="as-motivo" className="cl-pt-textarea" rows={2} maxLength={300} value={motivo} onChange={(e) => setMotivo(e.target.value)} />
-                <div className="cl-pt-actions">
-                  <button type="button" className="cl-sec" onClick={() => setRecusando(false)}>Voltar</button>
-                  <button type="button" className="cl-sec as-nao" disabled={busy} onClick={() => void recusar()}>Confirmar que não vou assinar</button>
-                </div>
-              </div>
-            ) : (
-              <button type="button" className="as-link" onClick={() => setRecusando(true)}>Não quero assinar</button>
-            )}
           </>
         )}
+
+        {passo === "ler" && !ficha && (recusando ? (
+          <div className="as-recusa">
+            <label htmlFor="as-motivo" className="cl-pt-label">Quer dizer o motivo? (opcional)</label>
+            <textarea id="as-motivo" className="cl-pt-textarea" rows={2} maxLength={300} value={motivo} onChange={(e) => setMotivo(e.target.value)} />
+            <div className="cl-pt-actions">
+              <button type="button" className="cl-sec" onClick={() => setRecusando(false)}>Voltar</button>
+              <button type="button" className="cl-sec as-nao" disabled={busy} onClick={() => void recusar()}>Confirmar que não vou assinar</button>
+            </div>
+          </div>
+        ) : (
+          <button type="button" className="as-link" onClick={() => setRecusando(true)}>Não quero assinar</button>
+        ))}
 
         {passo === "assinar" && (
           <>
@@ -542,13 +546,14 @@ export const AssinarPage: React.FC<{ token: string }> = ({ token }) => {
               {nome} · CPF {cpf}
               {relacao === "responsavel" ? ` · responsável por ${paciente}` : ""}
             </p>
+            {termos && <TermosRespostas termos={termos} valores={respostas} />}
             {ficha && <FichaRespostas campos={campos} valores={respostas} />}
             <div className="as-revisao">
               <img src={assinatura} alt="Sua assinatura" className="is-assinatura" />
               <img src={selfie} alt="Sua selfie" />
             </div>
             <label className="as-aceite">
-              <input type="checkbox" checked={aceiteDoc} onChange={(e) => setAceiteDoc(e.target.checked)} /> <span>{ficha ? info.aceite.ficha : info.aceite.documento}</span>
+              <input type="checkbox" checked={aceiteDoc} onChange={(e) => setAceiteDoc(e.target.checked)} /> <span>{termos ? info.aceite.termos : ficha ? info.aceite.ficha : info.aceite.documento}</span>
             </label>
             <label className="as-aceite">
               <input type="checkbox" checked={aceiteSelfie} onChange={(e) => setAceiteSelfie(e.target.checked)} /> <span>{info.aceite.selfie}</span>
@@ -557,7 +562,7 @@ export const AssinarPage: React.FC<{ token: string }> = ({ token }) => {
             <div className="cl-pt-actions">
               <button type="button" className="cl-sec" onClick={() => irPara("selfie")}>Voltar</button>
               <button type="button" className="cl-cta" disabled={busy || !aceiteDoc || !aceiteSelfie} onClick={() => void concluir()}>
-                {busy ? <Loader2 size={18} className="cl-spin" /> : <CheckCircle2 size={18} />} <span>{ficha ? "Assinar e enviar" : "Assinar documento"}</span>
+                {busy ? <Loader2 size={18} className="cl-spin" /> : <CheckCircle2 size={18} />} <span>{responde ? "Assinar e enviar" : "Assinar documento"}</span>
               </button>
             </div>
           </>

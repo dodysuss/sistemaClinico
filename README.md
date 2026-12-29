@@ -73,6 +73,9 @@ Quer só dar uma olhada antes? Rode `npm run demo` no lugar de `npm start`, abra
 
 ## Atualizações
 
+- **29/12/2026 · Anexos: correção e envio pelo WhatsApp.** Escolher um arquivo em Anexos não fazia nada; agora ele entra. Cada anexo ganha o botão **Enviar**, que manda o próprio arquivo ao WhatsApp do paciente. Na conversa fica só o aviso do envio, porque a recepção lê as conversas e os anexos são da equipe clínica.
+- **29/12/2026 · Orçamento da ficha corrigido.** A aba Orçamentos recusava todo orçamento como se valesse R$ 0,00. Valores como 1.500,00 também passam a ser lidos certo.
+- **29/12/2026 · Termos da LGPD pelo WhatsApp.** Em Cadastro > Consentimentos & Preferências, **Enviar pelo WhatsApp** manda um ou mais termos num link só. O paciente responde a cada um, assina e tira a selfie, e a resposta entra no registro. Quem recusa mensagens pelo WhatsApp deixa de receber as automáticas. Os textos são modelos: peça a um advogado para revisar.
 - **29/12/2026 · Paletas do site corrigidas.** Esmeralda e Vinho agora mudam mesmo o site e as páginas do paciente (antes ficava azul).
 - **29/12/2026 · Cores da logo.** Painel, entrada, textos legais e modo escuro passam de azul para rosé, creme e grafite. O site ganha a paleta **Rosé** em Estúdio do Site > Paleta & Pix. Continuam em azul só onde a cor tem significado: classificação de risco, receita B, etiqueta Azul e mapa de injetáveis.
 - **29/12/2026 · Símbolo novo.** A meia-lua da logo da clínica entra no lugar do coração azul: menu, entrada, páginas do paciente, aba do navegador e ícone do celular.

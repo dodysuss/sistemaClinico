@@ -48,6 +48,21 @@ export function pacienteDe(db, req, id) {
   return p;
 }
 
+/** Conversa do WhatsApp do paciente, já ligada à ficha. Sem telefone válido, `numero` vem vazio. */
+export function conversaDoPaciente(db, wa, clinicId, paciente) {
+  const fone = digitos(paciente.phone);
+  if (fone.length < 10 || fone.length > 15) return { numero: "", contato: () => null };
+  const numero = fone.length <= 11 ? `55${fone}` : fone;
+  return {
+    numero,
+    contato() {
+      const c = wa.upsertContact(clinicId, { phone: numero, name: paciente.name });
+      if (!c.patient_id) db.prepare("UPDATE wa_contacts SET patient_id = ? WHERE id = ?").run(paciente.id, c.id);
+      return c;
+    },
+  };
+}
+
 /** Atendimento do paciente (opcional): id vazio devolve null; id errado é recusado. */
 export function atendimentoDe(db, req, id, patientId) {
   if (!id) return null;

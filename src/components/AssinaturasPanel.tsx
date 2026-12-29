@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Copy, FileSignature, FileText, Loader2, MessageCircle, Send, ShieldCheck, Upload, X } from "lucide-react";
+import { FileSignature, FileText, Loader2, Send, ShieldCheck, Upload, X } from "lucide-react";
 import { api, ApiError, formatCurrency, type Assinatura, type AssinaturaEnvio, type Modelo, type VendaDoContrato } from "../lib/api";
 import { buildComprovanteHtml } from "../lib/comprovante-a4";
 import { openHtmlPrintWindow } from "../lib/a4-print";
+import { AvisoDeEnvio } from "./AvisoDeEnvio";
 import { fileToBase64 } from "./ExamesPanel";
 import { CamposForm } from "./ficha/CamposForm";
 
@@ -44,7 +45,6 @@ export const AssinaturasPanel: React.FC<{ patientId: string; clinical: boolean; 
   const [busy, setBusy] = useState("");
   const [err, setErr] = useState("");
   const [envio, setEnvio] = useState<AssinaturaEnvio | null>(null);
-  const [copiado, setCopiado] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
@@ -76,7 +76,6 @@ export const AssinaturasPanel: React.FC<{ patientId: string; clinical: boolean; 
   };
   const depoisDeEnviar = async (r: AssinaturaEnvio) => {
     setEnvio(r);
-    setCopiado(false);
     await load();
   };
 
@@ -266,29 +265,7 @@ export const AssinaturasPanel: React.FC<{ patientId: string; clinical: boolean; 
 
       {err && <p className="anx-err" role="alert">{err}</p>}
 
-      {envio && (
-        <div className={`asp-aviso${envio.enviado && !envio.soLocal ? "" : " is-warn"}`} role="status">
-          <p>
-            <strong>{envio.enviado ? "Link enviado pelo WhatsApp." : `O WhatsApp da clínica não enviou: ${envio.erro}`}</strong>
-            {!envio.enviado && " Copie o link ou envie pelo seu WhatsApp. Por segurança, ele não aparece de novo."}
-          </p>
-          {envio.soLocal ? (
-            <p>Este link só abre neste computador. Para o paciente abrir, o sistema precisa de um endereço na internet (PULSO_PUBLIC_URL).</p>
-          ) : (
-            envio.semHttps && <p>O endereço do sistema está sem HTTPS: a câmera não abre direto na página e o paciente vai precisar usar “Tirar foto pelo celular”.</p>
-          )}
-          <div className="asp-linha">
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => void navigator.clipboard?.writeText(envio.link).then(() => setCopiado(true), () => setErr("Não deu para copiar o link."))}>
-              <Copy size={14} /> {copiado ? "Copiado" : "Copiar link"}
-            </button>
-            {!envio.enviado && envio.whatsappUrl && (
-              <a className="btn btn-ghost btn-sm" href={envio.whatsappUrl} target="_blank" rel="noopener noreferrer">
-                <MessageCircle size={14} /> Abrir no meu WhatsApp
-              </a>
-            )}
-          </div>
-        </div>
-      )}
+      {envio && <AvisoDeEnvio key={envio.link} envio={envio} />}
 
       {lista === null ? (
         <p className="asp-vazio"><Loader2 size={14} className="wa-spin" /> Carregando…</p>

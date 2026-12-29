@@ -42,6 +42,7 @@ import { ExamesPanel } from "./ExamesPanel";
 import { AnexosPanel } from "./AnexosPanel";
 import { FolhaDeRosto } from "./FolhaDeRosto";
 import { AssinaturasPanel } from "./AssinaturasPanel";
+import { paraCentavos } from "../lib/estetica";
 import { ConsentimentosPanel } from "./ConsentimentosPanel";
 import { DocumentoClinico, type DocPrescriptionItem } from "./DocumentoClinico";
 import { ClinicalProvenancePanel } from "./ClinicalProvenancePanel";
@@ -655,15 +656,19 @@ export const PatientDrawer360: React.FC<{
   const handleCreateProposal = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!patient) return;
+    // Linha em branco não conta; linha pela metade avisa, em vez de sumir do total.
     const validItems = propItems
-      .filter((it) => it.title.trim())
-      .map((it) => ({
-        title: it.title.trim(),
-        qty: Math.max(1, Number(it.qty) || 1),
-        unitCents: Math.round((parseFloat(it.unitReais.replace(",", ".")) || 0) * 100),
-      }));
-    if (!propTitle.trim() || validItems.length === 0) {
-      setFeedback({ kind: "err", msg: "Informe o título e ao menos um item do orçamento." });
+      .filter((it) => it.title.trim() || it.unitReais.trim())
+      .map((it) => ({ name: it.title.trim(), qty: Math.max(1, Math.round(Number(it.qty)) || 1), unitCents: paraCentavos(it.unitReais) }));
+    const semNome = validItems.some((it) => !it.name);
+    const semValor = validItems.find((it) => !(it.unitCents > 0));
+    const falta =
+      propTitle.trim().length < 3 ? "Escreva o título do orçamento, com pelo menos 3 letras."
+        : !validItems.length ? "Informe ao menos um item, com o valor."
+          : semNome ? "Há um item com valor e sem nome."
+            : semValor ? `Informe o valor de “${semValor.name}”.` : "";
+    if (falta) {
+      setFeedback({ kind: "err", msg: falta });
       return;
     }
     try {
@@ -675,7 +680,7 @@ export const PatientDrawer360: React.FC<{
       setPropTitle("");
       setPropNotes("");
       setPropItems([{ title: "", qty: 1, unitReais: "" }]);
-      setFeedback({ kind: "ok", msg: "Orçamento criado com link Pix pronto." });
+      setFeedback({ kind: "ok", msg: "Orçamento criado. Copie o link para mandar ao paciente." });
       await loadPatient();
       onChanged();
     } catch (err) {
@@ -842,7 +847,7 @@ export const PatientDrawer360: React.FC<{
                 role="tab"
                 aria-selected={tab === id}
                 className={`p360-tab${tab === id ? " is-active" : ""}`}
-                onClick={() => { setEnviarFicha(false); setTab(id); }}
+                onClick={() => { setEnviarFicha(false); setFeedback(null); setTab(id); }}
               >
                 {Icon && <Icon size={14} />} {label}
               </button>
@@ -1003,7 +1008,7 @@ export const PatientDrawer360: React.FC<{
                 )}
 
                 {tab === "anexos" && patient && clinical && (
-                  <AnexosPanel patientId={patient.id} appointmentId={atendimento?.appointmentId} canDeleteAll={isGestao} />
+                  <AnexosPanel patientId={patient.id} phone={patient.phone} appointmentId={atendimento?.appointmentId} canDeleteAll={isGestao} />
                 )}
 
                 {tab === "resumo" && (
@@ -1358,7 +1363,7 @@ export const PatientDrawer360: React.FC<{
                   </label>
                 )}
 
-                {tab === "resumo" && patient?.id && (
+                {tab === "resumo" && patient?.id && isGestao && (
                   <ConsentimentosPanel patientId={patient.id} />
                 )}
 

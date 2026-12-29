@@ -308,6 +308,8 @@ export interface Anexo {
   sizeBytes: number;
   createdBy: string;
   createdAt: string;
+  /** Último envio pelo WhatsApp. */
+  sentAt: string | null;
   mine: boolean;
 }
 
@@ -2159,6 +2161,7 @@ export const api = {
     anexar: (body: { patientId: string; appointmentId?: string | null; title?: string; file: { name: string; mime: string; dataBase64: string } }) =>
       request<{ anexo: Anexo }>("/api/admin/anexos", { method: "POST", body }),
     anexoUrl: (id: string) => `/api/admin/anexos/${encodeURIComponent(id)}/arquivo`,
+    enviarAnexo: (id: string) => request<{ enviado: boolean; erro: string; whatsappUrl: string }>(`/api/admin/anexos/${encodeURIComponent(id)}/whatsapp`, { method: "POST", body: {} }),
     apagarAnexo: (id: string) => request<{ ok: boolean }>(`/api/admin/anexos/${encodeURIComponent(id)}`, { method: "DELETE" }),
     avaliarExame: (id: string, body: { resultNote: string; recado: string; acao: "entregar" | "agendar_retorno"; resultValue?: string; unit?: string; refRange?: string; isCritical?: boolean }) =>
       request<{ exam: Exame }>(`/api/admin/exames/${encodeURIComponent(id)}/avaliar`, { method: "POST", body }),
@@ -2583,6 +2586,7 @@ export const api = {
           recordedBy: string;
           recordedAt: string;
           revocationReason: string;
+          signatureId: string;
         }>;
         latestByCategory: Record<string, {
           id: string;
@@ -2598,6 +2602,7 @@ export const api = {
           recordedBy: string;
           recordedAt: string;
           revocationReason: string;
+          signatureId: string;
         }>;
       }>(`/api/admin/patients/${encodeURIComponent(patientId)}/consents`),
     recordPatientConsent: (
@@ -2823,8 +2828,9 @@ export const api = {
 
   /* ---------- DOCUMENTOS PARA ASSINAR ---------- */
   assinaturas: {
+    termos: () => request<{ termos: TermoModelo[] }>("/api/admin/assinaturas/termos"),
     listar: (patientId: string) => request<{ assinaturas: Assinatura[] }>("/api/admin/assinaturas", { query: { patientId } }),
-    criar: (body: { patientId: string; title?: string; days: number; templateId?: string; text?: string; file?: { name: string; dataBase64: string } }) =>
+    criar: (body: { patientId: string; title?: string; days: number; templateId?: string; termos?: Array<{ category: string; detalhe?: string }>; text?: string; file?: { name: string; dataBase64: string } }) =>
       request<AssinaturaEnvio>("/api/admin/assinaturas", { method: "POST", body }),
     reenviar: (id: string) => request<AssinaturaEnvio>(`/api/admin/assinaturas/${encodeURIComponent(id)}/reenviar`, { method: "POST", body: {} }),
     cancelar: (id: string) => request<{ ok: boolean }>(`/api/admin/assinaturas/${encodeURIComponent(id)}/cancelar`, { method: "POST", body: {} }),
@@ -2839,7 +2845,7 @@ export const api = {
   assinar: {
     info: (token: string) => request<AssinarInfo>(`/api/public/assinar/${encodeURIComponent(token)}`),
     entrar: (token: string, body: { cpf?: string; nascimento?: string }) =>
-      request<{ chave: string; paciente: string; documento: { title: string; kind: "pdf" | "texto" | "ficha"; text: string; campos?: CampoModelo[] } }>(`/api/public/assinar/${encodeURIComponent(token)}/entrar`, { method: "POST", body }),
+      request<{ chave: string; paciente: string; documento: { title: string; kind: "pdf" | "texto" | "ficha" | "termos"; text: string; campos?: CampoModelo[]; termos?: TermoDoLink[] } }>(`/api/public/assinar/${encodeURIComponent(token)}/entrar`, { method: "POST", body }),
     documento: (token: string, chave: string) => baixarArquivo(`/api/public/assinar/${encodeURIComponent(token)}/documento`, { "X-Assinatura-Chave": chave }),
     assinar: (
       token: string,
@@ -3416,7 +3422,7 @@ export interface Assinatura {
   id: string;
   patientId: string;
   title: string;
-  kind: "pdf" | "texto" | "ficha";
+  kind: "pdf" | "texto" | "ficha" | "termos";
   status: "pendente" | "visualizado" | "assinado" | "recusado" | "expirado" | "cancelado";
   blocked: boolean;
   createdBy: string;
@@ -3461,7 +3467,23 @@ export interface AssinarInfo {
   pede: "cpf" | "nascimento";
   signedAt: string | null;
   clinic: { name: string; logoUrl: string; palette: string; phone: string };
-  aceite: { versao: string; documento: string; ficha: string; selfie: string };
+  aceite: { versao: string; documento: string; ficha: string; termos: string; selfie: string };
+}
+
+/** Texto do termo como a equipe lê antes de enviar; `detalhe` é o que ela precisa preencher. */
+export interface TermoModelo {
+  category: string;
+  titulo: string;
+  detalhe: string;
+  texto: string;
+}
+
+/** Termo de privacidade no link: `ciencia` só pede para confirmar que leu. */
+export interface TermoDoLink {
+  category: string;
+  titulo: string;
+  texto: string;
+  ciencia: boolean;
 }
 
 export interface CboGrupo {

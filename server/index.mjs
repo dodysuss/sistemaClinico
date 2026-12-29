@@ -139,7 +139,7 @@ export function createApp({
   app.use("/api/admin", createClinicalRedactor());
   app.use(
     "/api/admin",
-    createDiaRouter(db, { requireAuth: createRequireAuth(db), activeClinic: createActiveClinicMiddleware(db), examesDir, ai }),
+    createDiaRouter(db, { requireAuth: createRequireAuth(db), activeClinic: createActiveClinicMiddleware(db), examesDir, ai, wa }),
   );
   app.use("/api/admin/assinaturas", assinaturas.admin);
   app.use("/api/admin/fotos", fotos.router);
