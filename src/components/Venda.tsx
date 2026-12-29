@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { CalendarCheck, Gift, Loader2, Minus, Package, Plus, Search, SlidersHorizontal, Sparkles, Trash2, X } from "lucide-react";
+import { CalendarCheck, Gift, Loader2, Minus, Package, Plus, Search, SlidersHorizontal, Sparkles, Trash2 } from "lucide-react";
 import { api, formatCurrency, type AtendimentoAReceber, type CaixaCatalogo, type CaixaEstado, type VendaKind } from "../lib/api";
 import { diaBr, erroTexto, hojeSp, maisDias, paraCentavos } from "../lib/estetica";
+import { EscolherPaciente } from "./EscolherPaciente";
 import { Janela } from "./Janela";
 import { PAGAMENTO_INICIAL, Pagamentos, paraEnviar, valoresPagos } from "./Pagamentos";
 
@@ -43,28 +44,12 @@ export const Venda: React.FC<{ onClose: () => void; onSalvo: (e: CaixaEstado, te
   const [campos, setCampos] = useState<Record<string, string>>({});
   const [paciente, setPaciente] = useState<{ id: string; name: string } | null>(null);
   const [aReceber, setAReceber] = useState<AtendimentoAReceber[]>([]);
-  const [buscaPac, setBuscaPac] = useState("");
-  const [achados, setAchados] = useState<Array<{ id: string; name: string; phone?: string }>>([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
 
   useEffect(() => {
     api.caixa.catalogo().then(setCat, (e) => setErr(erroTexto(e, "Não foi possível abrir a venda.")));
   }, []);
-  useEffect(() => {
-    const q = buscaPac.trim();
-    if (q.length < 2) return setAchados([]);
-    let vivo = true;
-    const t = window.setTimeout(() => {
-      api.admin.listPatients({ q, limit: 60 }).then((r) => {
-        // A busca do servidor olha a ficha toda; aqui só interessa nome ou telefone.
-        const fone = q.replace(/\D/g, "");
-        const bate = (p: (typeof achados)[number]) => simples(p.name).includes(simples(q)) || (fone.length > 2 && String(p.phone || "").includes(fone));
-        if (vivo) setAchados(((r.patients as typeof achados) || []).filter(bate).slice(0, 6));
-      }, () => undefined);
-    }, 250);
-    return () => { vivo = false; window.clearTimeout(t); };
-  }, [buscaPac]);
   const pacienteId = paciente?.id;
   useEffect(() => {
     setAReceber([]);
@@ -160,16 +145,7 @@ export const Venda: React.FC<{ onClose: () => void; onSalvo: (e: CaixaEstado, te
         {!cat ? !err && <p className="asp-vazio"><Loader2 size={14} className="wa-spin" /> Carregando…</p> : (
           <>
             <div className="es-campo">
-              <label className="field-label" htmlFor="vd-pac">Paciente (opcional)</label>
-              {paciente ? (
-                <span className="vd-pac"><strong>{paciente.name}</strong><button type="button" className="pulso-icon-btn" onClick={() => setPaciente(null)} aria-label="Tirar o paciente"><X size={15} /></button></span>
-              ) : (
-                <>
-                  <input id="vd-pac" className="input" autoComplete="off" placeholder="Nome ou telefone" value={buscaPac} onChange={(e) => setBuscaPac(e.target.value)} />
-                  {achados.length > 0 && <ul className="vd-achados">{achados.map((p) => <li key={p.id}><button type="button" onClick={() => { setPaciente({ id: p.id, name: p.name }); setBuscaPac(""); }}>{p.name}<small>{p.phone}</small></button></li>)}</ul>}
-                  <span className="field-hint">Com o paciente, aparecem os atendimentos dele que faltam pagar.</span>
-                </>
-              )}
+              <EscolherPaciente id="vd-pac" label="Paciente (opcional)" dica="Com o paciente, aparecem os atendimentos dele que faltam pagar." valor={paciente} onChange={setPaciente} />
             </div>
             {aReceber.some((a) => !linhas[`atendimento:${a.id}`]) && (
               <>

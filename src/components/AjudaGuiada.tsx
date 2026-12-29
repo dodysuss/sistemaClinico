@@ -22,9 +22,10 @@ const PASSOS: Partial<Record<AdminSection, Passo[]>> = {
     { alvo: "caixa-acoes", titulo: "Venda, lance e feche", texto: "Em Vender, junte serviços, atendimentos a receber e produtos na mesma venda, paga na hora ou em parte. Em Vendas, receba o que ficou em aberto. Lance entradas avulsas, despesas e sangrias. No fim do dia, conte a gaveta e feche: o Pulso mostra se bateu." },
   ],
   financeiro: [
-    { alvo: "fin-abas", titulo: "Resumo, contas e repasse", texto: "Em Contas, cadastre o banco e a taxa da maquininha: o saldo se atualiza sozinho. Em Repasse, veja quanto cada profissional tem a receber e registre o pagamento." },
+    { alvo: "fin-abas", titulo: "As partes do financeiro", texto: "Em A pagar e receber, controle vencimentos, repetições e parcelas. Em Contas bancárias, cadastre o banco e a taxa da maquininha: o saldo se atualiza sozinho. Em Repasse, veja quanto cada profissional tem a receber e registre o pagamento." },
     { alvo: "fin-periodo", titulo: "Hoje, semana ou mês", texto: "Veja quanto entrou, quanto saiu e quanto sobrou no período, e os serviços que mais venderam." },
-    { alvo: "fin-lancar", titulo: "Contas a pagar e a receber", texto: "Lance com a situação Pendente e a data de vencimento. Quando pagar ou receber, marque no extrato." },
+    { alvo: "fin-vencer", titulo: "O que está para vencer", texto: "Toque em Vencidas, Hoje ou Próximos 7 dias para ver as contas. Em Nova conta, escolha se ela é única, se repete ou é parcelada. Ao pagar, dá para registrar só uma parte, juros e desconto." },
+    { alvo: "fin-lancar", titulo: "Lançamento rápido", texto: "Para o que já foi pago ou recebido. Conta com vencimento, repetição ou parcela fica em A pagar e receber." },
   ],
   estoque: [
     { alvo: "estoque-filtros", titulo: "O que precisa de atenção", texto: "Acabando chegou no mínimo que você definiu. Vencendo são os lotes com até 60 dias de validade." },

@@ -846,6 +846,32 @@ export function buildRecoveryReport(
   };
 }
 
+/** Sinal pago confirma o horário e anda o paciente no funil. Devolve se havia atendimento para confirmar. */
+export function confirmarSinalPago(db, clinicId, tx, paidAt) {
+  if (!tx.appointment_id || tx.category !== "sinal_pix") return false;
+  const appt = db.prepare("SELECT id, patient_id FROM appointments WHERE id = ? AND clinic_id = ? LIMIT 1").get(tx.appointment_id, clinicId);
+  if (!appt) return false;
+  const nowIso = new Date().toISOString();
+  db.prepare(`
+    UPDATE appointments
+    SET deposit_status = 'paid',
+        deposit_paid_at = COALESCE(deposit_paid_at, ?),
+        status = CASE WHEN status = 'scheduled' THEN 'confirmed' ELSE status END,
+        confirmed_at = COALESCE(confirmed_at, ?),
+        updated_at = ?
+    WHERE id = ? AND clinic_id = ?
+  `).run(paidAt, paidAt, nowIso, appt.id, clinicId);
+  if (appt.patient_id) {
+    db.prepare(`
+      UPDATE patients
+      SET stage = CASE WHEN stage IN ('lead_site', 'agendado') THEN 'confirmado' ELSE stage END,
+          updated_at = ?
+      WHERE id = ? AND clinic_id = ?
+    `).run(nowIso, appt.patient_id, clinicId);
+  }
+  return true;
+}
+
 /**
  * Constrói resumo financeiro completo, repasse por profissional e lista de lançamentos.
  */
@@ -1534,33 +1560,7 @@ export function createGrowthAdminRouter(db) {
       WHERE id = ? AND clinic_id = ?
     `).run(method, paidAt, existing.id, clinic.id);
 
-    let appointmentSynced = false;
-    if (existing.appointment_id && existing.type === "income" && existing.category === "sinal_pix") {
-      const appt = db
-        .prepare("SELECT id, status, patient_id FROM appointments WHERE id = ? AND clinic_id = ? LIMIT 1")
-        .get(existing.appointment_id, clinic.id);
-      if (appt) {
-        db.prepare(`
-          UPDATE appointments
-          SET deposit_status = 'paid',
-              deposit_paid_at = COALESCE(deposit_paid_at, ?),
-              status = CASE WHEN status = 'scheduled' THEN 'confirmed' ELSE status END,
-              confirmed_at = COALESCE(confirmed_at, ?),
-              updated_at = ?
-          WHERE id = ? AND clinic_id = ?
-        `).run(paidAt, paidAt, nowIso, appt.id, clinic.id);
-        appointmentSynced = true;
-
-        if (appt.patient_id) {
-          db.prepare(`
-            UPDATE patients
-            SET stage = CASE WHEN stage IN ('lead_site', 'agendado') THEN 'confirmado' ELSE stage END,
-                updated_at = ?
-            WHERE id = ? AND clinic_id = ?
-          `).run(nowIso, appt.patient_id, clinic.id);
-        }
-      }
-    }
+    const appointmentSynced = existing.type === "income" && confirmarSinalPago(db, clinic.id, existing, paidAt);
 
     const updated = db
       .prepare(`

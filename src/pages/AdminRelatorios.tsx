@@ -5,7 +5,6 @@ import { ChevronLeft, ChevronRight, FileDown, FileText, Loader2 } from "lucide-r
 import { api, ApiError, formatCurrency, type AdminContextResponse, type MonthReport } from "../lib/api";
 import { OrigensDoMes } from "../components/ComoConheceu";
 import { compare, openMonthReport } from "../lib/relatorio-executivo";
-import { nomeDaDespesa } from "../lib/despesas";
 import "../styles/relatorios.css";
 
 const thisMonth = () => new Date(Date.now() - 3 * 3600 * 1000).toISOString().slice(0, 7);
@@ -54,7 +53,7 @@ function downloadCsv(r: MonthReport) {
     ...r.byService.map((x) => [x.name, x.completed, reais(x.producedCents), reais(x.costCents), reais(x.commissionCents), reais(sobra(x))]),
     [],
     ["Despesa por tipo", "Valor (R$)"],
-    ...r.byExpense.map((x) => [nomeDaDespesa(x.category), reais(x.cents)]),
+    ...r.byExpense.map((x) => [x.name, reais(x.cents)]),
     [],
     ["Pagador", "Atendimentos", "Produção (R$)"],
     ...r.byPayer.map((x) => [x.name, x.completed, reais(x.producedCents)]),
@@ -374,7 +373,7 @@ export const AdminRelatorios: React.FC<{ context: AdminContextResponse }> = ({ c
                   <tbody>
                     {data.byExpense.map((x) => (
                       <tr key={x.category}>
-                        <td>{nomeDaDespesa(x.category)}</td>
+                        <td>{x.name}</td>
                         <td className="mono">{formatCurrency(x.cents)}</td>
                       </tr>
                     ))}

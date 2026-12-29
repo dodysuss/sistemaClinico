@@ -1,3 +1,4 @@
+import { nomeadorDeCategorias } from "./lancamentos.mjs";
 import { comissoes, configDoRepasse, custoDeEstoque } from "./repasses.mjs";
 import express from "express";
 import { createActiveClinicMiddleware, createRequireAuth } from "./auth.mjs";
@@ -145,6 +146,7 @@ export function buildMonthReport(db, clinicId, month) {
   const byProf = new Map(profs.map((p) => [p.id, { professionalId: p.id, name: p.name, role: p.role, active: Boolean(p.active), commissionPct: Number(p.commission_pct || 0), scheduled: 0, completed: 0, noShow: 0, cancelled: 0, producedCents: 0, receivedCents: 0, payoutCents: 0 }]));
   const byService = new Map();
   const byExpense = new Map();
+  const nomeDaCategoria = nomeadorDeCategorias(db, clinicId);
   const comissao = new Map(comissoes(db, clinicId).map((c) => [c.id, c]));
   const gasto = custoDeEstoque(db, clinicId);
   const cfg = configDoRepasse(db, clinicId);
@@ -260,7 +262,7 @@ export function buildMonthReport(db, clinicId, month) {
       .map((p) => ({ ...p, noShowRate: p.completed + p.noShow ? Math.round((p.noShow / (p.completed + p.noShow)) * 1000) / 10 : 0 }))
       .sort((a, b) => b.completed - a.completed || a.name.localeCompare(b.name)),
     byService: [...byService.values()].sort((a, b) => b.producedCents - a.producedCents),
-    byExpense: [...byExpense].map(([category, cents]) => ({ category, cents })).sort((a, b) => b.cents - a.cents),
+    byExpense: [...byExpense].map(([category, cents]) => ({ category, name: nomeDaCategoria(category).name, cents })).sort((a, b) => b.cents - a.cents),
     byPayer: [...byPayer.values()].sort((a, b) => b.producedCents - a.producedCents),
     daily: [...days.values()].sort((a, b) => a.date.localeCompare(b.date)),
   };
@@ -344,7 +346,12 @@ function production(db, c, month) {
   const totalCents = done.reduce((n, r) => n + r.valueCents, 0);
   const billed = c.monthly_cap_cents > 0 ? Math.min(totalCents, c.monthly_cap_cents) : totalCents;
   const charge = db
-    .prepare("SELECT id, amount_cents, status FROM transactions WHERE contract_id = ? AND category = 'convenio' AND substr(due_date, 1, 7) = ? AND status != 'cancelled' LIMIT 1")
+    .prepare(`
+      WITH RECURSIVE c(id) AS (
+        SELECT id FROM (SELECT id FROM transactions WHERE contract_id = ? AND category = 'convenio' AND substr(due_date, 1, 7) = ? AND status != 'cancelled' AND split_from IS NULL LIMIT 1)
+        UNION SELECT t.id FROM transactions t JOIN c ON t.split_from = c.id WHERE t.status != 'cancelled'
+      )
+      SELECT MIN(CASE WHEN status = 'pending' THEN id END) AS aberta, MIN(id) AS id, SUM(amount_cents - extra_cents + abate_cents) AS amount_cents FROM transactions WHERE id IN (SELECT id FROM c) HAVING COUNT(*) > 0`)
     .get(c.id, addMonths(`${month}-01`, 1).slice(0, 7));
   return {
     month,
@@ -354,7 +361,8 @@ function production(db, c, month) {
     totalCents,
     billableCents: billed,
     overCapCents: totalCents - billed,
-    charge: charge ? { id: charge.id, amountCents: charge.amount_cents, status: charge.status } : null,
+    // Recebida em partes: só fica paga quando a última parte entra.
+    charge: charge ? { id: charge.aberta || charge.id, amountCents: charge.amount_cents, status: charge.aberta ? "pending" : "paid" } : null,
   };
 }
 

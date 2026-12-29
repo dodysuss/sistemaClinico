@@ -909,7 +909,7 @@ export interface MonthReport {
     payoutCents: number;
   }[];
   byService: { serviceId: string | null; name: string; completed: number; producedCents: number; costCents: number; commissionCents: number }[];
-  byExpense: { category: string; cents: number }[];
+  byExpense: { category: string; name: string; cents: number }[];
   byPayer: { contractId: string | null; name: string; completed: number; producedCents: number }[];
   daily: { date: string; completed: number; noShow: number }[];
 }
@@ -1593,6 +1593,64 @@ export interface FormaDaConta {
   taxas?: Record<string, number>;
   mensal?: boolean;
 }
+/* ---------- Contas a pagar e a receber ---------- */
+export type TipoLancamento = "income" | "expense";
+export interface CategoriaFinanceira {
+  id: string;
+  type: TipoLancamento;
+  name: string;
+  parentId: string | null;
+  /** O sistema lança nela sozinho: muda o nome, não sai de uso. */
+  fixa: boolean;
+  active: boolean;
+  uso: number;
+}
+export interface Lancamento {
+  id: string;
+  type: TipoLancamento;
+  description: string;
+  categoria: string;
+  categoriaNome: string;
+  amountCents: number;
+  jurosCents: number;
+  abateCents: number;
+  taxaCents: number;
+  method: string;
+  status: "pending" | "paid" | "cancelled";
+  situacao: "aberta" | "vencida" | "paga" | "cancelada";
+  vence: string;
+  pagoEm: string | null;
+  pacienteId: string | null;
+  paciente: string;
+  fornecedorId: string | null;
+  fornecedor: string;
+  conta: string;
+  note: string;
+  serie: { tipo: "repetir" | "parcelar"; freq: string; n: number; total: number } | null;
+  resto: boolean;
+  origem: "manual" | "caixa" | "repasse" | "estoque" | "plano" | "contrato" | "orcamento" | "atendimento";
+}
+export interface SomaLancamentos { n: number; cents: number }
+interface LadoLancamentos { total: SomaLancamentos; abertas: SomaLancamentos; pagas: SomaLancamentos }
+interface ResumoLado { vencidas: SomaLancamentos; hoje: SomaLancamentos; semana: SomaLancamentos; abertas: SomaLancamentos }
+export interface LancamentosResposta {
+  lancamentos: Lancamento[];
+  cortado: boolean;
+  totais: { receita: LadoLancamentos; despesa: LadoLancamentos };
+  resumo: { pagar: ResumoLado; receber: ResumoLado };
+  fornecedores: Array<{ id: string; name: string; active: boolean }>;
+}
+export interface FiltroLancamentos {
+  type?: string;
+  por?: string;
+  de?: string;
+  ate?: string;
+  situacao?: string;
+  categoria?: string;
+  fornecedor?: string;
+  q?: string;
+}
+
 export interface ContasEstado {
   contas: ContaFinanceira[];
   formas: FormaDaConta[];
@@ -2811,6 +2869,18 @@ export const api = {
     desfazer: (id: string) => request<ContasEstado>(`/api/admin/finance/contas/movimentos/${encodeURIComponent(id)}/desfazer`, { method: "POST", body: {} }),
     extrato: (id: string, query: { de: string; ate: string }) => request<ExtratoConta>(`/api/admin/finance/contas/${encodeURIComponent(id)}/extrato`, { query }),
     corrigir: (id: string, body: { accountId: string | null; feeCents?: number; dia?: string }) => request<ContasEstado>(`/api/admin/finance/contas/lancamentos/${encodeURIComponent(id)}`, { method: "PUT", body }),
+  },
+  lancamentos: {
+    listar: (query: FiltroLancamentos) => request<LancamentosResposta>("/api/admin/finance/lancamentos", { query: { ...query } }),
+    criar: (body: Record<string, unknown>) => request<{ lancamento: Lancamento; criadas: number }>("/api/admin/finance/lancamentos", { method: "POST", body }),
+    salvar: (id: string, body: Record<string, unknown>) => request<{ lancamento: Lancamento; mudadas: number }>(`/api/admin/finance/lancamentos/${encodeURIComponent(id)}`, { method: "PATCH", body }),
+    pagar: (id: string, body: Record<string, unknown>) => request<{ lancamento: Lancamento; resto: Lancamento | null }>(`/api/admin/finance/lancamentos/${encodeURIComponent(id)}/pagar`, { method: "POST", body }),
+    desfazer: (id: string) => request<{ lancamento: Lancamento }>(`/api/admin/finance/lancamentos/${encodeURIComponent(id)}/desfazer`, { method: "POST", body: {} }),
+    apagar: (id: string, proximas: boolean) => request<{ ok: boolean; apagadas: number }>(`/api/admin/finance/lancamentos/${encodeURIComponent(id)}`, { method: "DELETE", query: proximas ? { abrangencia: "proximas" } : {} }),
+    categorias: () => request<{ categorias: CategoriaFinanceira[] }>("/api/admin/finance/categorias"),
+    criarCategoria: (body: { type: TipoLancamento; name: string; parentId?: string }) => request<{ categorias: CategoriaFinanceira[]; id: string }>("/api/admin/finance/categorias", { method: "POST", body }),
+    salvarCategoria: (id: string, body: { name?: string; active?: boolean }) => request<{ categorias: CategoriaFinanceira[] }>(`/api/admin/finance/categorias/${encodeURIComponent(id)}`, { method: "PATCH", body }),
+    apagarCategoria: (id: string) => request<{ categorias: CategoriaFinanceira[] }>(`/api/admin/finance/categorias/${encodeURIComponent(id)}`, { method: "DELETE" }),
   },
   repasses: {
     estado: (query: { de: string; ate: string }) => request<RepassesEstado>("/api/admin/finance/repasses", { query }),

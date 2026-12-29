@@ -1035,6 +1035,72 @@ try {
     assert.ok(rel.some((x) => x.nome === "Não informado"));
   });
 
+  await test("Contas a pagar e a receber: repetição, parcelas, pagamento em partes, juros, desfazer e só gestão", async () => {
+    const L = "/finance/lancamentos";
+    assert.equal((await rec("GET", L)).status, 403);
+    assert.equal((await med("POST", L, {})).status, 403);
+    assert.equal((await rec("GET", "/finance/categorias")).status, 403);
+    // Categorias próprias, com subcategoria; as do sistema não saem de uso.
+    const novaCat = await dono("POST", "/finance/categorias", { type: "expense", name: "Anúncios", parentId: "marketing" });
+    assert.equal(novaCat.status, 201, JSON.stringify(novaCat.json));
+    assert.equal((await dono("POST", "/finance/categorias", { type: "expense", name: "anúncios", parentId: "marketing" })).code, "DUPLICATE_NAME");
+    assert.equal((await dono("POST", "/finance/categorias", { type: "expense", name: "X y", parentId: novaCat.json.id })).code, "INVALID_PARENT");
+    assert.equal((await dono("PATCH", "/finance/categorias/estoque", { active: false })).code, "FIXED_CATEGORY");
+    assert.equal((await dono("DELETE", "/finance/categorias/marketing")).code, "CATEGORY_IN_USE");
+
+    const base = { type: "expense", description: "Conta fictícia", amountCents: 10000, vence: "2031-01-31", categoria: novaCat.json.id };
+    assert.equal((await dono("POST", L, { ...base, categoria: "repasse" })).code, "INVALID_CATEGORY");
+    assert.equal((await dono("POST", L, { ...base, categoria: "consulta" })).code, "INVALID_CATEGORY");
+    assert.equal((await dono("POST", L, { ...base, amountCents: 0 })).code, "INVALID_AMOUNT");
+    assert.equal((await dono("POST", L, { ...base, modo: "repetir", freq: "mensal", vezes: 61 })).code, "INVALID_COUNT");
+    assert.equal((await dono("POST", L, { ...base, modo: "repetir", freq: "toString", vezes: 3 })).code, "INVALID_FREQUENCY");
+    // Dia 31 vira 28 em fevereiro e volta ao 31 em março.
+    assert.equal((await dono("POST", L, { ...base, modo: "repetir", freq: "mensal", vezes: 4 })).json.criadas, 4);
+    const ver = async (q = "") => (await dono("GET", `${L}?type=expense&q=ficticia${q}`)).json.lancamentos;
+    assert.deepEqual((await ver()).map((x) => x.vence), ["2031-01-31", "2031-02-28", "2031-03-31", "2031-04-30"]);
+    assert.equal((await ver("&categoria=marketing")).length, 4);
+    assert.equal((await ver("&categoria=aluguel")).length, 0);
+    assert.equal((await ver("&de=2031-02-01&ate=2031-03-31")).length, 2);
+    // Muda esta e as próximas; as anteriores ficam.
+    const [, seg] = await ver();
+    assert.equal((await dono("PATCH", `${L}/${seg.id}`, { amountCents: 12000, vence: "2031-02-10", abrangencia: "proximas" })).json.mudadas, 3);
+    assert.deepEqual((await ver()).map((x) => [x.vence, x.amountCents]), [["2031-01-31", 10000], ["2031-02-10", 12000], ["2031-03-10", 12000], ["2031-04-10", 12000]]);
+
+    // Parte do valor + juros: a conta fecha com o que saiu, e o resto continua em aberto.
+    assert.equal((await dono("POST", `${L}/${seg.id}/pagar`, { principalCents: 12001 })).code, "INVALID_AMOUNT");
+    assert.equal((await dono("POST", `${L}/${seg.id}/pagar`, { pagoEm: addDaysToDateStr(hoje, 1) })).code, "INVALID_DATE");
+    const pg = (await dono("POST", `${L}/${seg.id}/pagar`, { principalCents: 5000, jurosCents: 300, descontoCents: 100, method: "pix", pagoEm: addDaysToDateStr(hoje, -2), venceResto: "2031-05-05" })).json;
+    assert.deepEqual([pg.lancamento.amountCents, pg.lancamento.pagoEm, pg.resto.amountCents, pg.resto.vence], [5200, addDaysToDateStr(hoje, -2), 7000, "2031-05-05"]);
+    assert.equal((await dono("POST", `${L}/${seg.id}/pagar`, {})).code, "ALREADY_PAID");
+    assert.equal((await dono("DELETE", `${L}/${seg.id}`)).code, "ALREADY_PAID");
+    assert.equal((await dono("PATCH", `${L}/${seg.id}`, { note: "x" })).code, "ALREADY_PAID");
+    const volta = (await dono("POST", `${L}/${seg.id}/desfazer`)).json.lancamento;
+    assert.deepEqual([volta.status, volta.amountCents, volta.jurosCents], ["pending", 12000, 0]);
+    assert.equal((await ver()).length, 4);
+    assert.equal((await dono("DELETE", `${L}/${seg.id}?abrangencia=proximas`)).json.apagadas, 3);
+    assert.equal((await ver()).length, 1);
+
+    // Parcelas somam o total exato.
+    const pac = await paciente("Parcela Teste");
+    await dono("POST", L, { type: "income", description: "Parceria xyzw", amountCents: 10000, vence: hoje, modo: "parcelar", vezes: 3, categoria: "avulso", pacienteId: pac, pago: true, method: "dinheiro" });
+    const par = (await dono("GET", `${L}?type=income&q=xyzw`)).json;
+    assert.deepEqual(par.lancamentos.map((x) => [x.amountCents, x.status]), [[3334, "paid"], [3333, "pending"], [3333, "pending"]]);
+    assert.equal(par.totais.receita.abertas.cents, 6666);
+    assert.equal(par.lancamentos[0].paciente, "Parcela Teste");
+
+    // O que veio de outra tela não muda de valor aqui.
+    const tx = `tx_t_${crypto.randomUUID().slice(0, 8)}`;
+    db.prepare("INSERT INTO transactions (id, clinic_id, patient_id, patient_plan_id, type, category, description, amount_cents, status, due_date, created_at) VALUES (?, ?, ?, 'plano_x', 'income', 'plano', 'Plano teste', 5000, 'pending', ?, ?)").run(tx, C, pac, hoje, agora());
+    assert.equal((await dono("PATCH", `${L}/${tx}`, { amountCents: 1 })).code, "ORIGIN_LOCKED");
+    assert.equal((await dono("PATCH", `${L}/${tx}`, { vence: "2031-01-01" })).status, 200);
+    assert.equal((await dono("DELETE", `${L}/${tx}`)).code, "ORIGIN_LOCKED");
+    // Nomes das categorias chegam ao relatório do mês, inclusive os antigos.
+    await dono("PATCH", "/finance/categorias/aluguel", { name: "Aluguel da sala" });
+    await dono("POST", "/finance/transactions", { type: "expense", description: "Aluguel", amountCents: 100, method: "pix", status: "paid", category: "aluguel" });
+    const rel = (await dono("GET", `/reports/month?month=${hoje.slice(0, 7)}`)).json;
+    assert.ok(rel.byExpense.some((x) => x.name === "Aluguel da sala"), JSON.stringify(rel.byExpense));
+  });
+
   await test("Agenda: expediente por dia, pontos na faixa de dias e horários livres sugeridos", async () => {
     let dia = addDaysToDateStr(hoje, 30);
     while (new Date(`${dia}T12:00:00Z`).getUTCDay() !== 3) dia = addDaysToDateStr(dia, 1);

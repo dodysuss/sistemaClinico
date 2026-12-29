@@ -1,5 +1,5 @@
 /* Financeiro: abas, contas e repasse */
-.fin-abas { display: grid; grid-template-columns: repeat(3, minmax(0, 150px)); gap: 4px; padding: 4px; border-radius: 14px; background: var(--rebaixo); justify-self: start; }
+.fin-abas { display: grid; grid-template-columns: repeat(4, minmax(0, 170px)); gap: 4px; padding: 4px; border-radius: 14px; background: var(--rebaixo); justify-self: start; }
 .fin-abas button { min-height: 44px; border: 0; border-radius: 11px; background: none; color: var(--tinta-2); font: inherit; font-weight: 650; cursor: pointer; }
 .fin-abas button.is-on { background: var(--superficie); color: var(--tinta-1); box-shadow: var(--sombra-sm); }
 .ct { display: grid; gap: 16px; }
@@ -66,7 +66,7 @@
 .rp-pagos li { grid-template-columns: minmax(0, 1fr) auto auto; }
 .rp-botoes { display: flex; }
 @media (max-width: 720px) {
-  .fin-abas { width: 100%; grid-template-columns: repeat(3, 1fr); }
+  .fin-abas { width: 100%; grid-template-columns: repeat(2, 1fr); }
   .ct .btn { min-height: 44px; }
   .ct-topo .ct-acoes { width: 100%; }
   .ct-topo .ct-acoes > * { flex: 1 1 auto; }
@@ -88,4 +88,50 @@
   .rp-prof > header { flex-wrap: wrap; gap: 8px 12px; }
   .rp-prof > header .btn { flex: 1 1 100%; }
   .rp-conta { flex-wrap: wrap; }
+}
+
+/* Contas a pagar e a receber */
+.la-resumo { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.panel.la-lado { padding: 18px 20px; display: grid; gap: 12px; }
+.la-lado header { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.la-lado header strong { font-size: 24px; letter-spacing: -0.02em; }
+.la-lado > div { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.la-lado button { display: grid; gap: 2px; align-content: start; padding: 10px 12px; border: 1px solid var(--linha); border-radius: 12px; background: none; color: var(--tinta-1); font: inherit; text-align: left; cursor: pointer; min-width: 0; }
+.la-lado button:hover { background: var(--hover); }
+.la-lado button.is-venceu { background: var(--erro-suave); border-color: transparent; }
+.la-lado button span, .la-lado button small { font-size: 12.5px; color: var(--tinta-2); }
+.la-lado button b { font-size: 15px; overflow-wrap: anywhere; }
+.la-barra { display: flex; flex-wrap: wrap; gap: 8px; }
+.la-filtros { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.la-filtros label { display: grid; gap: 4px; font-size: 12.5px; font-weight: 650; color: var(--tinta-2); min-width: 0; }
+.la-filtros .input, .la-filtros .select { width: 100%; min-width: 0; }
+.la-totais { display: grid; gap: 4px; margin: 14px 0 6px; font-size: 13.5px; color: var(--tinta-2); }
+.la-totais b { color: var(--tinta-1); }
+.la-linhas li { grid-template-columns: 52px minmax(0, 1fr) auto 210px; }
+.la-linhas time small { display: block; font-size: 11px; }
+.la-linhas .ct-valor { gap: 3px; }
+.la-acoes { display: flex; justify-content: flex-end; align-items: center; gap: 2px; }
+.la-acoes small { font-size: 12.5px; color: var(--tinta-2); }
+.cx-tipos.la-modo { grid-template-columns: repeat(3, 1fr); }
+.la-nova-cat .btn { align-self: end; min-height: 44px; }
+.la-cats { list-style: none; margin: 0; padding: 0; }
+.la-cats li { display: flex; align-items: center; gap: 4px; min-height: 48px; border-top: 1px solid var(--linha); }
+.la-cats li.is-sub { padding-left: 24px; }
+.la-cats li.is-off strong { color: var(--tinta-2); font-weight: 500; }
+.la-cats li > span { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-size: 14px; overflow-wrap: anywhere; }
+.la-cats small { font-size: 12px; color: var(--tinta-2); }
+.la-cats form { flex: 1; display: flex; gap: 8px; }
+.la-cats form .input { flex: 1; min-width: 0; }
+.la-apagar { display: grid; gap: 10px; }
+@media (max-width: 900px) {
+  .la-resumo { grid-template-columns: minmax(0, 1fr); }
+  .la-linhas li { grid-template-columns: 46px minmax(0, 1fr) auto; }
+  .la-acoes { grid-column: 1 / -1; }
+}
+@media (max-width: 720px) {
+  .la-barra > * { flex: 1 1 40%; }
+  .la-filtros { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .panel.la-lado { padding: 16px 14px; }
+  .la-lado button { padding: 8px; }
+  .la-lado button b { font-size: 13.5px; }
 }

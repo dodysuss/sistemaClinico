@@ -3,7 +3,7 @@ import { FinancePainelView } from "../components/FinancePainel";
 import { FinancePeriodo } from "../components/FinancePeriodo";
 import { EscolherConta, FinanceContas } from "../components/FinanceContas";
 import { FinanceRepasse } from "../components/FinanceRepasse";
-import { TIPOS_DESPESA } from "../lib/despesas";
+import { FinanceLancamentos, OpcoesCategoria } from "../components/FinanceLancamentos";
 import { navigate } from "../lib/router";
 import "../styles/caixa.css";
 import { Paginacao, usePaginacao } from "../components/Paginacao";
@@ -21,12 +21,13 @@ import {
   RefreshCw,
   Trash2,
 } from "lucide-react";
-import { api, ApiError, formatCurrency, formatDateBr, type AdminContextResponse, type FinancePainel } from "../lib/api";
+import { api, ApiError, formatCurrency, formatDateBr, type AdminContextResponse, type CategoriaFinanceira, type FinancePainel } from "../lib/api";
 import { reaisToCents } from "../lib/money";
 
 const ABAS = [
   { id: "", label: "Resumo" },
-  { id: "contas", label: "Contas" },
+  { id: "lancamentos", label: "A pagar e receber" },
+  { id: "contas", label: "Contas bancárias" },
   { id: "repasse", label: "Repasse" },
 ];
 
@@ -58,7 +59,7 @@ interface PixChargeResult {
 
 export const AdminFinance: React.FC<{
   context: AdminContextResponse | null;
-  /** Parte aberta: contas, repasse ou (vazio) o resumo. */
+  /** Parte aberta: lancamentos, contas, repasse ou (vazio) o resumo. */
   aba?: string | null;
   onRefreshContext?: () => void;
 }> = ({ context, aba, onRefreshContext }) => {
@@ -76,7 +77,11 @@ export const AdminFinance: React.FC<{
   const [txMethod, setTxMethod] = useState("dinheiro");
   const [txVence, setTxVence] = useState("");
   const [txConta, setTxConta] = useState("");
-  const [txCategoria, setTxCategoria] = useState<string>(TIPOS_DESPESA[0].id);
+  const [txCategoria, setTxCategoria] = useState("consulta");
+  const [cats, setCats] = useState<CategoriaFinanceira[]>([]);
+  useEffect(() => {
+    if (parte === "") api.lancamentos.categorias().then((r) => setCats(r.categorias), () => undefined);
+  }, [parte, context?.clinic?.id]);
   const [txStatus, setTxStatus] = useState<"paid" | "pending">("paid");
 
   // Gerador Pix EMVCo ao vivo
@@ -110,8 +115,8 @@ export const AdminFinance: React.FC<{
   }, [kindFilter, statusFilter]);
 
   useEffect(() => {
-    loadFinance();
-  }, [loadFinance, context?.clinic?.id]);
+    if (parte === "") void loadFinance();
+  }, [loadFinance, context?.clinic?.id, parte]);
 
   const handlePayTx = async (id: string, method: string) => {
     try {
@@ -153,7 +158,7 @@ export const AdminFinance: React.FC<{
       method: txMethod,
       status: txStatus,
       dueDate: txStatus === "pending" && txVence ? txVence : undefined,
-      category: txType === "expense" ? txCategoria : "consulta",
+      category: txCategoria,
       accountId: txStatus === "paid" && txConta ? txConta : undefined,
       });
     } catch (err) {
@@ -202,7 +207,7 @@ export const AdminFinance: React.FC<{
       <div className="page-head">
         <div>
           <h1 className="page-title">Financeiro</h1>
-          <p className="page-sub">{parte === "contas" ? "O saldo de cada conta e o que ainda vai cair." : parte === "repasse" ? "Quanto cada profissional tem a receber e o que já foi pago." : "Quanto entrou, quanto sobrou, o que falta receber e quem pagou por último."}</p>
+          <p className="page-sub">{parte === "lancamentos" ? "O que vence, o que já venceu e o que foi pago." : parte === "contas" ? "O saldo de cada conta e o que ainda vai cair." : parte === "repasse" ? "Quanto cada profissional tem a receber e o que já foi pago." : "Quanto entrou, quanto sobrou, o que falta receber e quem pagou por último."}</p>
         </div>
         {parte === "" && (
           <div className="page-actions">
@@ -220,6 +225,7 @@ export const AdminFinance: React.FC<{
           </button>
         ))}
       </nav>
+      {parte === "lancamentos" && <FinanceLancamentos key={context?.clinic?.id} clinica={context?.clinic?.name || "Clínica"} onMudou={() => onRefreshContext?.()} />}
       {parte === "contas" && <FinanceContas key={context?.clinic?.id} />}
       {parte === "repasse" && <FinanceRepasse key={context?.clinic?.id} clinica={context?.clinic?.name || "Clínica"} onMudou={loadFinance} />}
 
@@ -249,7 +255,10 @@ export const AdminFinance: React.FC<{
               <select
                 className="select"
                 value={txType}
-                onChange={(e) => setTxType(e.target.value as "income" | "expense")}
+                onChange={(e) => {
+                  setTxType(e.target.value as "income" | "expense");
+                  setTxCategoria(e.target.value === "expense" ? "despesa_operacional" : "consulta");
+                }}
               >
                 <option value="income">Receita</option>
                 <option value="expense">Despesa</option>
@@ -296,14 +305,12 @@ export const AdminFinance: React.FC<{
                 <option value="pending">Pendente</option>
               </select>
             </div>
-            {txType === "expense" && (
-              <div>
-                <label className="field-label" htmlFor="fin-categoria">Tipo de despesa</label>
-                <select id="fin-categoria" className="select" value={txCategoria} onChange={(e) => setTxCategoria(e.target.value)}>
-                  {TIPOS_DESPESA.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
-                </select>
-              </div>
-            )}
+            <div>
+              <label className="field-label" htmlFor="fin-categoria">Categoria</label>
+              <select id="fin-categoria" className="select" value={txCategoria} onChange={(e) => setTxCategoria(e.target.value)}>
+                <OpcoesCategoria categorias={cats} type={txType} />
+              </select>
+            </div>
             {txStatus === "paid" && <EscolherConta id="fin-conta" valor={txConta} onChange={setTxConta} />}
             {txStatus === "pending" && (
               <div>
