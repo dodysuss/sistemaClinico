@@ -8,7 +8,6 @@ import {
   Play,
   Plus,
   RefreshCw,
-  Rocket,
   Trash2,
   Webhook,
 } from "lucide-react";
@@ -65,12 +64,6 @@ export const AdminAgency: React.FC<{
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState("");
 
-  // Clonador de clínica-demo em 15s
-  const [cloneName, setCloneName] = useState("");
-  const [cloneSpecialty, setCloneSpecialty] = useState("Clínica de Estética");
-  const [cloneCity, setCloneCity] = useState("Curitiba");
-  const [cloneBusy, setCloneBusy] = useState(false);
-
   // Nova API key
   const [keyName, setKeyName] = useState("");
   const [keyWrite, setKeyWrite] = useState(false);
@@ -93,32 +86,6 @@ export const AdminAgency: React.FC<{
   useEffect(() => {
     loadAll();
   }, [loadAll, context?.clinic?.id]);
-
-  const handleCloneDemo = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!cloneName.trim()) return;
-    setCloneBusy(true);
-    setFeedback("");
-    try {
-      const res = await api.growth.cloneAgencyClinic({
-        name: cloneName.trim(),
-        specialty: cloneSpecialty.trim(),
-        city: cloneCity.trim(),
-        sourceClinicId: context?.clinic?.id,
-      });
-      setCloneName("");
-      await loadAll();
-      onRefreshContext?.();
-      const created = res.clinic as AgencyClinic | undefined;
-      setFeedback(
-        created
-          ? `Clínica-demo "${created.name}" criada com agenda, serviços e pacientes prontos.`
-          : "Clínica-demo criada com sucesso.",
-      );
-    } finally {
-      setCloneBusy(false);
-    }
-  };
 
   const handleCreateKey = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -171,7 +138,7 @@ export const AdminAgency: React.FC<{
           <span className="page-eyebrow">Multi-Clínica · API v1 · Webhooks HMAC</span>
           <h1 className="page-title">Agência & integrações</h1>
           <p className="page-sub">
-            Clone uma clínica-demo em segundos para prospecção, gere chaves API v1 (<span className="mono">pls_...</span>) e conecte ZapFlow, n8n ou Garimpo via Webhooks.
+            Veja as suas clínicas, gere chaves API v1 (<span className="mono">pls_...</span>) e conecte ZapFlow, n8n ou Garimpo via Webhooks.
           </p>
         </div>
         <div className="page-actions">
@@ -210,45 +177,9 @@ export const AdminAgency: React.FC<{
       {tab === "clinics" && (
         <div style={{ display: "grid", gap: 16 }}>
           {context?.user?.donoSistema && (
-            <>
-              <p className="field-hint">
-                Isto cria só uma demonstração, com os dados desta clínica copiados (inclusive a chave Pix). Para cadastrar uma empresa de verdade, use <a href="/admin/empresas">Empresas</a>.
-              </p>
-          <form
-            className="panel inline-form-grid"
-            onSubmit={handleCloneDemo}
-          >
-            <div>
-              <label className="field-label">Clonar Clínica-Demo em 15s (Nome do prospect)</label>
-              <input
-                className="input"
-                placeholder="Ex: Instituto Sorriso Prime"
-                value={cloneName}
-                onChange={(e) => setCloneName(e.target.value)}
-                required
-              />
-            </div>
-            <div>
-              <label className="field-label">Especialidade</label>
-              <input
-                className="input"
-                value={cloneSpecialty}
-                onChange={(e) => setCloneSpecialty(e.target.value)}
-              />
-            </div>
-            <div>
-              <label className="field-label">Cidade</label>
-              <input
-                className="input"
-                value={cloneCity}
-                onChange={(e) => setCloneCity(e.target.value)}
-              />
-            </div>
-            <button type="submit" className="btn btn-primary" disabled={cloneBusy}>
-              <Rocket size={15} /> {cloneBusy ? "Clonando..." : "Gerar Demo"}
-            </button>
-          </form>
-            </>
+            <p className="field-hint">
+              Para cadastrar outra empresa, use <a href="/admin/empresas">Empresas</a>.
+            </p>
           )}
 
           <div

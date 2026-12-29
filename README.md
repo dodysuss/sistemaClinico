@@ -139,7 +139,7 @@ Sistema de gestão para clínicas de estética. Junta o site que agenda sozinho,
 - **CRM e recuperação:** funil Kanban, orçamentos parados, faltas e retornos vencidos com mensagem pronta.
 - **Financeiro:** quanto entrou, quanto sobrou, saldo das contas, taxas de cartão, repasse por profissional com comprovante, recibo A4 e cobrança Pix.
 - **Relatórios e contratos:** números do mês, acordos com empresas e convênios com teto.
-- **Agência e API:** clone uma clínica de exemplo, chaves de API e webhooks para n8n, ZapFlow e afins.
+- **Agência e API:** chaves de API e webhooks para n8n, ZapFlow e afins.
 
 ## Telas
 

@@ -396,8 +396,8 @@ try {
 
   });
 
-  await test("Isolamento Multi-Clinica: clonar clinica B nao vaza pacientes da clinica A", async () => {
-    const cloneRes = await httpJson("/api/admin/agency/clinics/clone", {
+  await test("Isolamento Multi-Clinica: criar clinica B nao vaza pacientes da clinica A", async () => {
+    const criada = await httpJson("/api/admin/agency/clinics", {
       method: "POST",
       headers: { "Content-Type": "application/json", Cookie: adminCookie, "X-Clinic-Id": clinicA.id },
       body: JSON.stringify({
@@ -407,8 +407,8 @@ try {
         state: "PR",
       }),
     });
-    assert.equal(cloneRes.status, 201, JSON.stringify(cloneRes.json));
-    clinicB = cloneRes.json.clinic;
+    assert.equal(criada.status, 201, JSON.stringify(criada.json));
+    clinicB = criada.json.clinic;
     assert.ok(clinicB && clinicB.id !== clinicA.id);
 
     const listB = await httpJson("/api/admin/patients", {
@@ -496,7 +496,7 @@ try {
   let intruder = null;
   let intruderCookie = "";
 
-  await test("Seguranca: usuario de outra clinica NAO acessa, lista, clona nem apaga a clinica A", async () => {
+  await test("Seguranca: usuario de outra clinica NAO acessa, lista, copia nem apaga a clinica A", async () => {
     intruder = createUserWithClinic("intruso@teste.com", "senha-do-intruso-123");
     const login = await loginAs("intruso@teste.com", "senha-do-intruso-123");
     assert.equal(login.status, 200, JSON.stringify(login.json));
@@ -526,15 +526,17 @@ try {
     assert.ok(db.prepare("SELECT id FROM clinics WHERE id = ?").get(clinicA.id), "Clinica A tem que continuar existindo");
 
     db.prepare("UPDATE users SET dono_sistema = (id != ? AND id = (SELECT user_id FROM clinic_members WHERE clinic_id = ? AND role = 'owner' ORDER BY created_at LIMIT 1))").run(intruder.userId, clinicA.id);
-    const clone = await httpJson("/api/admin/agency/clinics/clone", {
+    // A cópia de clínica (antigo "Gerar Demo") saiu: a rota não existe mais nem para quem administra.
+    const clone = (cookie) => httpJson("/api/admin/agency/clinics/clone", {
       method: "POST",
-      headers: { "Content-Type": "application/json", Cookie: intruderCookie },
-      body: JSON.stringify({ name: "Clone Pirata", sourceClinicId: clinicA.id, cloneSampleData: true }),
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({ name: "Clone Pirata", sourceClinicId: clinicA.id }),
     });
-    assert.equal(clone.status, 403, "So quem administra o sistema cria clinica");
-    assert.equal(clone.json.code, "SYSTEM_OWNER_ONLY");
+    assert.deepEqual([(await clone(intruderCookie)).status, (await clone(adminCookie)).status], [404, 404]);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM clinics WHERE name = 'Clone Pirata'").get().n, 0);
     const nova = await httpJson("/api/admin/agency/clinics", { method: "POST", headers: { "Content-Type": "application/json", Cookie: intruderCookie }, body: JSON.stringify({ name: "Pirata" }) });
     assert.equal(nova.status, 403);
+    assert.equal(nova.json.code, "SYSTEM_OWNER_ONLY");
 
     const denied = db
       .prepare("SELECT COUNT(*) AS n FROM audit_log WHERE user_id = ? AND action = 'access.denied_clinic'")

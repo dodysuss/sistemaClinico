@@ -170,7 +170,7 @@ const ALL_NAV_ITEMS: NavDef[] = [
   {
     id: "agencia",
     label: "Agência & API",
-    shortDesc: "Clonar clínicas-demo, chaves API v1 e webhooks",
+    shortDesc: "Suas clínicas, chaves API v1 e webhooks",
     group: "crescimento",
     icon: Building2,
   },

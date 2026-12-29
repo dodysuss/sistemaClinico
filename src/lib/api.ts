@@ -2888,8 +2888,6 @@ export const api = {
     listAgencyClinics: () => request<Record<string, unknown>>("/api/admin/agency/clinics"),
     createAgencyClinic: (body: Record<string, unknown>) =>
       request<Record<string, unknown>>("/api/admin/agency/clinics", { method: "POST", body }),
-    cloneAgencyClinic: (body: Record<string, unknown>) =>
-      request<Record<string, unknown>>("/api/admin/agency/clinics/clone", { method: "POST", body }),
     deleteAgencyClinic: (id: string) =>
       request<{ ok: boolean }>(`/api/admin/agency/clinics/${encodeURIComponent(id)}`, {
         method: "DELETE",
