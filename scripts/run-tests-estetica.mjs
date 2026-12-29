@@ -9,6 +9,7 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pulso-est-"));
 Object.assign(process.env, { PULSO_SECRET_KEY_FILE: path.join(dir, ".secret.key"), PULSO_DEMO: "1", PULSO_QUIET_SEED: "1", PULSO_PUBLIC_RATE_MAX: "100000" });
@@ -302,10 +303,10 @@ try {
   await test("Pacientes: quem está bloqueado não agenda pelo link, com ou sem o nono dígito; a equipe agenda", async () => {
     const id = await paciente("Link Bloqueado", { phone: "11988887777" });
     const { slug } = db.prepare("SELECT slug FROM clinics WHERE id = ?").get(C);
-    const { json: h } = { json: await (await fetch(`${BASE}/api/public/clinic/${slug}/slots?serviceId=${servico.id}&days=14`)).json() };
+    const { json: h } = { json: await (await fetch(`${BASE}/api/public/clinic/dra-helena-vilar/slots?serviceId=${servico.id}&days=14`)).json() };
     const vago = JSON.stringify(h).match(/"startsAt":"([^"]+)"/)[1];
     const agendar = async (phone) => {
-      const r = await fetch(`${BASE}/api/public/clinic/${slug}/book`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ patient: { name: "Link Bloqueado", phone }, serviceId: servico.id, startsAt: vago }) });
+      const r = await fetch(`${BASE}/api/public/clinic/dra-helena-vilar/book`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ patient: { name: "Link Bloqueado", phone }, serviceId: servico.id, startsAt: vago }) });
       return { status: r.status, json: await r.json() };
     };
     assert.equal((await med("PUT", `/clientes/${id}/link`, { pode: false })).status, 403);
@@ -1359,7 +1360,7 @@ try {
     assert.equal(ok.json.empresa.endereco.bairro, "Centro");
     assert.equal(ok.json.empresa.enderecoAntigo, "");
     const slug = db.prepare("SELECT slug FROM clinics WHERE id = ?").get(C).slug;
-    const site = await (await fetch(`${BASE}/api/public/clinic/${slug}`)).json();
+    const site = await (await fetch(`${BASE}/api/public/clinic/dra-helena-vilar`)).json();
     assert.equal(site.clinic.address, "Rua das Flores, 10 · Sala 2 · Centro · CEP 01000-000");
     const texto = JSON.stringify(site);
     assert.ok(!texto.includes("Clínica Teste Ltda") && !texto.includes("Responsável Fictícia"), "dado interno não vai para o site");
@@ -1425,8 +1426,8 @@ try {
       const r = await fetch(`${BASE}/api/public${url}`, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : undefined);
       return { status: r.status, json: await r.json() };
     };
-    const livres = async (extra = "") => (await pub(`/clinic/${slug}/slots?date=${hoje}&days=14&serviceId=${s.id}${extra}`)).json.slots;
-    const marcar = async (fone, slot) => pub(`/clinic/${slug}/book`, { serviceId: s.id, startsAt: slot.startsAt, professionalId: slot.professionalIds[0], patient: { name: "Site Fictícia", phone: fone } });
+    const livres = async (extra = "") => (await pub(`/clinic/dra-helena-vilar/slots?date=${hoje}&days=14&serviceId=${s.id}${extra}`)).json.slots;
+    const marcar = async (fone, slot) => pub(`/clinic/dra-helena-vilar/book`, { serviceId: s.id, startsAt: slot.startsAt, professionalId: slot.professionalIds[0], patient: { name: "Site Fictícia", phone: fone } });
 
     assert.equal((await dono("PUT", "/configuracoes/online", { antecedenciaMin: 7 })).code, "INVALID_NOTICE");
     assert.equal((await dono("PUT", "/configuracoes/online", { aviso: "x".repeat(201) })).code, "NOTICE_TOO_LONG");
@@ -1434,7 +1435,7 @@ try {
     await dono("PUT", "/configuracoes/online", { antecedenciaMin: 4320, aviso: "Chegue 10 minutos antes." });
     assert.ok((await livres()).every((x) => Date.parse(x.startsAt) >= Date.now() + 4319 * 60_000));
     if (Date.parse(cedo.startsAt) < Date.now() + 70 * 3_600_000) assert.equal((await marcar("11900006611", cedo)).status, 409, "não dá para furar a antecedência");
-    assert.equal((await pub(`/clinic/${slug}`)).json.clinic.online.aviso, "Chegue 10 minutos antes.");
+    assert.equal((await pub(`/clinic/dra-helena-vilar`)).json.clinic.online.aviso, "Chegue 10 minutos antes.");
 
     const longe = (await livres()).slice(-6);
     const antigo = await marcar("11900006612", longe[0]);
@@ -1560,12 +1561,12 @@ try {
 
     // Link: some da lista e é recusado se tentar direto.
     const nove = `${dia}T09:00:00-03:00`;
-    const slots = async (q) => (await pub(`/clinic/${slug}/slots?date=${dia}&days=1&${q}`)).json.slots.map((x) => x.startsAt).join();
+    const slots = async (q) => (await pub(`/clinic/dra-helena-vilar/slots?date=${dia}&days=1&${q}`)).json.slots.map((x) => x.startsAt).join();
     assert.ok(!(await slots(`serviceId=${s.id}`)).includes("T09:00"));
     const pessoa = { name: "Lia Link", phone: "11900008802", lgpdConsent: true, consent: true };
     const terceiro = db.prepare("SELECT id FROM professionals WHERE clinic_id = ? AND active = 1 AND id NOT IN (?, ?) LIMIT 1").get(C, p1, p2)?.id || p2;
-    assert.equal((await pub(`/clinic/${slug}/book`, { serviceId: s.id, professionalId: terceiro, startsAt: nove, patient: pessoa, ...pessoa })).status, 409);
-    const ok = await pub(`/clinic/${slug}/book`, { serviceId: s.id, professionalId: p1, startsAt: `${dia}T14:00:00-03:00`, patient: pessoa, ...pessoa });
+    assert.equal((await pub(`/clinic/dra-helena-vilar/book`, { serviceId: s.id, professionalId: terceiro, startsAt: nove, patient: pessoa, ...pessoa })).status, 409);
+    const ok = await pub(`/clinic/dra-helena-vilar/book`, { serviceId: s.id, professionalId: p1, startsAt: `${dia}T14:00:00-03:00`, patient: pessoa, ...pessoa });
     assert.equal(ok.status, 201, JSON.stringify(ok.json));
     const linha = db.prepare("SELECT * FROM appointments WHERE service_id = ? AND substr(starts_at, 12, 5) = '14:00'").get(s.id);
     assert.equal(linha.room_id, sala);
@@ -1591,17 +1592,17 @@ try {
 
   await test("Serviços: link respeita quem aparece, quem atende e o preço escondido", async () => {
     const slug = db.prepare("SELECT slug FROM clinics WHERE id = ?").get(C).slug;
-    const pagina = async () => (await fetch(`${BASE}/api/public/clinic/${slug}`)).json();
+    const pagina = async () => (await fetch(`${BASE}/api/public/clinic/dra-helena-vilar`)).json();
     const s = (await dono("POST", "/studio/services", { name: "Serviço discreto", category: "Facial", durationMin: 30, priceCents: 45678, hidePrice: true, onlineProfessionalIds: [prof] })).json.service;
     const dado = JSON.stringify(await pagina());
     assert.ok(dado.includes("Serviço discreto") && !dado.includes("45678"));
     let dia = addDaysToDateStr(hoje, 14);
     while (new Date(`${dia}T12:00:00Z`).getUTCDay() !== 3) dia = addDaysToDateStr(dia, 1);
     const outro = db.prepare("SELECT id FROM professionals WHERE clinic_id = ? AND active = 1 AND id != ? LIMIT 1").get(C, prof).id;
-    const slots = async (q) => (await (await fetch(`${BASE}/api/public/clinic/${slug}/slots?date=${dia}&days=1&serviceId=${s.id}${q}`)).json()).slots;
+    const slots = async (q) => (await (await fetch(`${BASE}/api/public/clinic/dra-helena-vilar/slots?date=${dia}&days=1&serviceId=${s.id}${q}`)).json()).slots;
     assert.ok((await slots("")).length > 0);
     assert.equal((await slots(`&professionalId=${outro}`)).length, 0);
-    const book = (professionalId, hora) => fetch(`${BASE}/api/public/clinic/${slug}/book`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ serviceId: s.id, professionalId, startsAt: `${dia}T${hora}:00-03:00`, name: "Dora Discreta", phone: "11900008803", lgpdConsent: true, consent: true, patient: { name: "Dora Discreta", phone: "11900008803", lgpdConsent: true } }) });
+    const book = (professionalId, hora) => fetch(`${BASE}/api/public/clinic/dra-helena-vilar/book`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ serviceId: s.id, professionalId, startsAt: `${dia}T${hora}:00-03:00`, name: "Dora Discreta", phone: "11900008803", lgpdConsent: true, consent: true, patient: { name: "Dora Discreta", phone: "11900008803", lgpdConsent: true } }) });
     assert.ok((await book(outro, "16:00")).status >= 400);
     const r = await book(prof, "16:00");
     const corpo = await r.text();
@@ -2180,6 +2181,85 @@ try {
     assert.equal((await novo()).clausulas.length, 7);
     await rec("POST", `/contracts/${a.id}/status`, { status: "cancelado" });
     assert.equal((await rec("PUT", `/contracts/${a.id}`, { clausulas: minha })).code, "CONTRACT_CLOSED");
+  });
+
+  await test("Site: partes, páginas, rascunho, fotos e conflito", async () => {
+    const pub = async () => (await fetch(`${BASE}/api/public/clinic/dra-helena-vilar`)).json();
+    const antes = await pub();
+    assert.deepEqual(antes.site.paginas.map((p) => p.endereco), [""]);
+    assert.deepEqual(antes.site.paginas[0].blocos.map((b) => b.tipo).slice(0, 3), ["capa", "faixa", "servicos"]);
+    assert.equal((await rec("GET", "/site")).status, 403);
+    assert.equal((await med("PUT", "/site", {})).status, 403);
+    const g = (await dono("GET", "/site")).json;
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64").toString("base64");
+    const foto = (await dono("POST", "/midia", { alvo: "site", file: { name: "a.png", mime: "image/png", dataBase64: png } })).json.url;
+    const site = structuredClone(g.site);
+    const capa = site.paginas[0].blocos[0];
+    delete capa.dados.imagem; delete capa.dados.apoio;
+    capa.dados.titulo = "Título pelo editor";
+    site.paginas[0].blocos[1].oculto = true;
+    site.paginas[0].blocos[1].dados = { linhas: "Segredo escondido" };
+    const nova = (id, titulo, publicada, dados) => ({ id, titulo, endereco: "", publicada, noMenu: true, blocos: [{ id: `b${id}`, tipo: "foto_texto", dados }, { id: "capa_x", tipo: "inventado", dados: {} }] });
+    site.paginas.push(nova("p_um", "Ação & Beleza", true, { titulo: "<b>oi</b>", imagem: foto, extra: 1, botao: { texto: "Ir", acao: "link", destino: "https://exemplo.com/a" } }), nova("p_dois", "Rascunho", false, { titulo: "Ainda não" }));
+    const put = (x, versao = g.versao) => dono("PUT", "/site", { site: x, versao });
+    const com = (fn) => { const x = structuredClone(site); fn(x); return x; };
+    assert.equal((await put(com((x) => { x.paginas[1].blocos[0].dados.botao.destino = "javascript:alert(1)"; }))).code, "INVALID_LINK");
+    assert.equal((await put(com((x) => { x.paginas[1].blocos[0].dados.imagem = "/midia/outra/img_a.png"; }))).code, "INVALID_IMAGE");
+    assert.equal((await put(com((x) => { x.paginas[2].titulo = "acao beleza"; }))).code, "ADDRESS_IN_USE");
+    assert.equal((await put(com((x) => { x.paginas.shift(); }))).code, "HOME_REQUIRED");
+    const ok = await put(site);
+    assert.equal(ok.status, 200, JSON.stringify(ok.json));
+    assert.equal((await put(site)).code, "SITE_CHANGED");
+    const d = await pub();
+    assert.equal(d.clinic.heroHeadline, "Título pelo editor");
+    assert.equal(d.clinic.heroImage, antes.clinic.heroImage, "foto da capa não mexida fica");
+    assert.ok(!JSON.stringify(d).includes("Segredo escondido") && !JSON.stringify(d).includes("Ainda não"));
+    assert.deepEqual(d.site.paginas.map((p) => p.endereco), ["", "acao-beleza"]);
+    assert.deepEqual(d.site.paginas[1].blocos.map((b) => [b.tipo, Object.keys(b.dados).sort().join()]), [["foto_texto", "botao,imagem,titulo"]]);
+    assert.equal((await fetch(BASE + foto)).status, 200);
+    const s2 = structuredClone(ok.json.site);
+    s2.paginas.length = 1;
+    s2.paginas[0].blocos[1] = { ...s2.paginas[0].blocos[1], oculto: false, dados: {} };
+    s2.paginas[0].blocos[0].dados.titulo = antes.clinic.heroHeadline;
+    assert.equal((await put(s2, ok.json.versao)).status, 200);
+    assert.equal((await fetch(BASE + foto)).status, 404, "foto que saiu do site sai do ar");
+    assert.deepEqual((await pub()).site, antes.site);
+  });
+
+  await test("Atualizador: só vai para a frente, preserva os dados e desfaz se falhar", async () => {
+    const { versaoNova, instalar } = await import("./atualizar.mjs");
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "atualiza-"));
+    const [A, N] = ["a".repeat(40), "b".repeat(40)];
+    const por = (dir, arqs) => { for (const [f, t] of Object.entries(arqs)) { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), t); } };
+    const app = path.join(tmp, "app");
+    por(app, { VERSAO: `${A} 2026-12-01T00:00:00Z`, "server/index.mjs": "velho", "package-lock.json": "1", "node_modules/express/x": "1", "dist/index.html": "velho", "data/pulso.sqlite": "dados", "data/chave": "k", ".env": "S=1", "meu.txt": "meu" });
+    por(path.join(tmp, "pac", "repo"), { VERSAO: `${N} 2026-12-20T00:00:00Z`, "server/index.mjs": "novo", "package-lock.json": "1", "data/pulso.sqlite": "NÃO", ".env": "NÃO" });
+    spawnSync("tar", ["-czf", path.join(tmp, "p.tgz"), "-C", path.join(tmp, "pac"), "repo"]);
+    let status = "ahead";
+    const srv = http.createServer((q, r) => {
+      if (q.url.startsWith("/commits")) return r.end(JSON.stringify({ sha: N, commit: { committer: { date: "2026-12-20T00:00:00Z" } } }));
+      if (q.url.startsWith("/compare")) return r.end(JSON.stringify({ status }));
+      return r.end(fs.readFileSync(path.join(tmp, "p.tgz")));
+    });
+    await new Promise((f) => srv.listen(0, "127.0.0.1", f));
+    const u = `http://127.0.0.1:${srv.address().port}`;
+    const github = { api: u, pacote: () => `${u}/p` };
+    const le = (f) => fs.readFileSync(path.join(app, f), "utf8");
+    try {
+      assert.equal(await versaoNova(app, github), N);
+      status = "behind"; assert.equal(await versaoNova(app, github), null);
+      status = "diverged"; assert.equal(await versaoNova(app, github), N);
+      por(app, { VERSAO: `${A} 2026-12-25T00:00:00Z` }); assert.equal(await versaoNova(app, github), null, "não volta no tempo");
+      await assert.rejects(instalar(app, N, { github, montar: () => { throw new Error("quebrou"); } }), /quebrou/);
+      assert.equal(le("server/index.mjs"), "velho");
+      assert.equal(le("node_modules/express/x"), "1");
+      await instalar(app, N, { github, montar: (dir, pacotes) => { assert.equal(pacotes, false); por(dir, { "dist/index.html": "novo" }); } });
+      assert.deepEqual(["server/index.mjs", "dist/index.html", "data/pulso.sqlite", "data/chave", ".env", "meu.txt", "node_modules/express/x", "data/antes-da-atualizacao/pulso.sqlite", ".atualizacao/anterior/server/index.mjs"].map(le), ["novo", "novo", "dados", "k", "S=1", "meu", "1", "dados", "velho"]);
+      assert.equal(await versaoNova(app, github), null);
+    } finally {
+      srv.close();
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
   });
 
   await test("LGPD: a exportação leva tudo e apagar limpa só quem nunca foi atendido", async () => {

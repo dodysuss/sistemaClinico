@@ -10,10 +10,11 @@ import {
 import { api, type AdminContextResponse } from "../lib/api";
 import { navigate } from "../lib/router";
 import { PALETAS, paletaDe } from "../lib/paleta";
+import { EditorDoSite } from "../components/EditorDoSite";
 import { FotosDoSite } from "../components/FotosDoSite";
 import { CboPicker } from "../components/CboPicker";
 
-type StudioTab = "identidade" | "fotos" | "pix" | "servicos" | "equipe" | "faqs";
+type StudioTab = "paginas" | "identidade" | "fotos" | "pix" | "servicos" | "equipe" | "faqs";
 
 interface StudioPayload {
   clinic: Record<string, unknown>;
@@ -43,8 +44,8 @@ export const AdminSiteStudio: React.FC<{
   onRefreshContext?: () => void;
 }> = ({ context, onRefreshContext }) => {
   const [data, setData] = useState<StudioPayload | null>(null);
-  const [tab, setTab] = useState<StudioTab>("identidade");
-  const [viewport, setViewport] = useState<"desktop" | "mobile">("desktop");
+  const [tab, setTab] = useState<StudioTab>("paginas");
+  const [viewport, setViewport] = useState<"desktop" | "mobile">(() => (window.innerWidth < 760 ? "mobile" : "desktop"));
   const [previewRev, setPreviewRev] = useState(1);
   const [savedMsg, setSavedMsg] = useState("");
   const [saving, setSaving] = useState(false);
@@ -134,17 +135,17 @@ export const AdminSiteStudio: React.FC<{
     notifySaved("Perguntas frequentes salvas.");
   };
 
-  const slug = String(data?.clinic?.slug || context?.clinic?.slug || "dra-helena-vilar");
-  const previewUrl = `/?clinic=${encodeURIComponent(slug)}&v=${previewRev}`;
+  const slug = String(data?.clinic?.slug || context?.clinic?.slug || "");
+  const previewUrl = `/c/${encodeURIComponent(slug)}?v=${previewRev}`;
 
   return (
     <div style={{ display: "grid", gap: 16 }}>
       <div className="page-head">
         <div>
-          <span className="page-eyebrow">Mini-PageCraft Ao Vivo</span>
+          <span className="page-eyebrow">Site da clínica</span>
           <h1 className="page-title">Estúdio do site</h1>
           <p className="page-sub">
-            Edite headline, paleta, chave Pix, procedimentos e equipe vendo a Landing Page pública atualizar ao lado.
+            Mude cada parte do site, crie páginas novas e veja o resultado ao lado antes de salvar.
           </p>
         </div>
         <div className="page-actions">
@@ -154,17 +155,17 @@ export const AdminSiteStudio: React.FC<{
               className={`btn btn-sm ${viewport === "desktop" ? "btn-primary" : "btn-secondary"}`}
               onClick={() => setViewport("desktop")}
             >
-              <Monitor size={14} /> Desktop
+              <Monitor size={14} /> Computador
             </button>
             <button
               type="button"
               className={`btn btn-sm ${viewport === "mobile" ? "btn-primary" : "btn-secondary"}`}
               onClick={() => setViewport("mobile")}
             >
-              <Smartphone size={14} /> 390px
+              <Smartphone size={14} /> Celular
             </button>
           </div>
-          <a href={`/?clinic=${encodeURIComponent(slug)}`} target="_blank" rel="noreferrer" className="btn btn-secondary btn-sm">
+          <a href={`/c/${encodeURIComponent(slug)}`} target="_blank" rel="noreferrer" className="btn btn-secondary btn-sm">
             <ExternalLink size={14} /> Abrir site
           </a>
         </div>
@@ -172,29 +173,33 @@ export const AdminSiteStudio: React.FC<{
 
       {savedMsg && <div className="p360-feedback-ok">{savedMsg}</div>}
 
-      <div className="split-5-7">
+        <div className="seg-tabs" style={{ marginBottom: 0 }}>
+          {(
+            [
+              ["paginas", "Páginas e partes"],
+              ["identidade", "Identidade"],
+              ["fotos", "Fotos"],
+              ["pix", "Paleta & Pix"],
+              ["servicos", "Serviços"],
+              ["equipe", "Equipe"],
+              ["faqs", "FAQs"],
+            ] as Array<[StudioTab, string]>
+          ).map(([k, lbl]) => (
+            <button
+              key={k}
+              type="button"
+              className={`seg-tab${tab === k ? " is-active" : ""}`}
+              onClick={() => setTab(k)}
+            >
+              {lbl}
+            </button>
+          ))}
+        </div>
+
+      {tab === "paginas" && slug && <EditorDoSite key={slug} slug={slug} viewport={viewport} onSalvo={notifySaved} />}
+
+      <div className="split-5-7" hidden={tab === "paginas"} style={tab === "paginas" ? { display: "none" } : undefined}>
         <div className="panel" style={{ padding: 18, display: "grid", gap: 14 }}>
-          <div className="seg-tabs" style={{ marginBottom: 0 }}>
-            {(
-              [
-                ["identidade", "Identidade"],
-                ["fotos", "Fotos"],
-                ["pix", "Paleta & Pix"],
-                ["servicos", "Serviços"],
-                ["equipe", "Equipe"],
-                ["faqs", "FAQs"],
-              ] as Array<[StudioTab, string]>
-            ).map(([k, lbl]) => (
-              <button
-                key={k}
-                type="button"
-                className={`seg-tab${tab === k ? " is-active" : ""}`}
-                onClick={() => setTab(k)}
-              >
-                {lbl}
-              </button>
-            ))}
-          </div>
 
           {tab === "identidade" && (
             <form onSubmit={handleSaveClinic} style={{ display: "grid", gap: 10 }}>
@@ -465,7 +470,7 @@ export const AdminSiteStudio: React.FC<{
         <div
           className="studio-frame-wrap"
         >
-          <iframe
+          {tab !== "paginas" && slug && <iframe
             key={previewRev}
             src={previewUrl}
             title="Preview ao vivo da Landing Page"
@@ -477,7 +482,7 @@ export const AdminSiteStudio: React.FC<{
               background: "var(--papel)",
               transition: "width 0.2s ease",
             }}
-          />
+          />}
         </div>
       </div>
     </div>

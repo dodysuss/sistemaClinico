@@ -1,3 +1,4 @@
+import { sitePublico } from "./site.mjs";
 import crypto from "node:crypto";
 import { isDemoEnabled, origemPublica } from "./security.mjs";
 import express from "express";
@@ -549,6 +550,7 @@ export function createPublicRouter(db) {
 
     return res.json({
       clinic: formatClinicPublic(clinic),
+      site: sitePublico(clinic),
       professionals,
       services,
       nextAvailableSlot: online(clinic).ativo ? previewSlots.firstAvailable : null,

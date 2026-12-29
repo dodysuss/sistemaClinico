@@ -71,8 +71,14 @@ Abra <http://127.0.0.1:4320/admin> e crie a conta de quem manda na clínica. Pre
 
 Quer só dar uma olhada antes? Rode `npm run demo` no lugar de `npm start`, abra <http://127.0.0.1:4320/admin?demo> e entre na clínica de exemplo, cheia de pacientes, agenda e financeiro. A demonstração fica desligada no `npm start` e não tem senha fixa: cada instalação gera a sua e mostra no terminal. Também dá para ver como cada pessoa da equipe enxerga o sistema: `?demo=recepcao`, `?demo=enfermagem` ou `?demo=medico`.
 
+## Atualizar sozinho (Windows)
+
+Abra o sistema sempre por **`iniciar.bat`** (dois cliques). Antes de ligar, ele olha a branch `main` deste repositório: se há versão nova, baixa, monta e só então troca. Sem internet, ou se algo der errado, abre a versão que já estava. A pasta `data` (os dados da clínica) não é trocada nem enviada; o banco é copiado para `data/antes-da-atualizacao` antes de cada troca, e a versão anterior do programa fica em `.atualizacao/anterior`.
+
 ## Atualizações
 
+- **29/12/2026 · Site por partes e páginas novas.** Em **Estúdio do site → Páginas e partes**, cada parte do site pode ser mudada, escondida, tirada ou trocada de lugar, com a prévia ao lado antes de salvar. Dá para **criar páginas** com endereço próprio, rascunho ou publicadas, no menu ou não.
+- **29/12/2026 · Atualização automática no Windows** pelo `iniciar.bat`.
 - **29/12/2026 · Contratos, planos e pacotes.** Vender um plano, pacote, serviço ou orçamento **cria o contrato na ficha do paciente**, com os pagamentos da própria venda; dá para imprimir ou mandar assinar pelo WhatsApp. O texto do contrato é **editado cláusula por cláusula**, e a clínica pode ter o próprio texto padrão. **Planos e Pacotes têm cadastros separados**, o pacote é montado marcando os serviços cadastrados, e o orçamento puxa serviços, planos e pacotes com o preço.
 - **29/12/2026 · Mapa de injetáveis.** O mapa facial usa a **mesma cabeça do Planejamento 3D** (ou o rosto do paciente) e pode ser enviado em **PDF pelo WhatsApp**, com as fotos dos pontos.
 - **29/12/2026 · Materiais e custo no cadastro do serviço.** Escolha o material do estoque ou cadastre na hora, com quantidade e **preço de custo** por unidade (já vem o da última compra). O sistema soma os materiais aos outros custos e mostra quanto sobra. Injetável entra no custo, e a baixa continua pelo mapa do paciente.

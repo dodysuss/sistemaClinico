@@ -1,0 +1,3 @@
+# O ZIP do GitHub sai com o codigo da versao escrito aqui (scripts/atualizar.mjs usa).
+VERSAO export-subst
+*.bat -text

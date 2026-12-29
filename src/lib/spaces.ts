@@ -67,7 +67,6 @@ export const SPACES: Record<Access, SpaceDef> = {
       "configuracoes",
       "ia",
       "perfil",
-      "pedagio",
     ],
     home: "dashboard",
   },

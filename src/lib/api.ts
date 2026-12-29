@@ -1,3 +1,4 @@
+import type { Site } from "./site";
 import type { Periodo, Semana } from "./expediente";
 import { readVerComo } from "./ver-como";
 /* ==========================================================================
@@ -428,6 +429,7 @@ export interface PublicClinicPayload {
     testimonials?: PublicTestimonialItem[];
     faqs?: PublicFaqItem[];
   };
+  site: Site;
   professionals: ProfessionalItem[];
   services: ServiceItem[];
   nextAvailableSlot?: PublicSlot | null;
@@ -2387,7 +2389,7 @@ export const api = {
     meuPerfil: () => request<MeuPerfil>("/api/admin/me/perfil"),
     minhaFoto: (file: FotoArquivo) => request<{ avatarUrl: string }>("/api/admin/midia/minha-foto", { method: "POST", body: { file } }),
     fotos: () => request<FotosDaClinica>("/api/admin/midia"),
-    enviarFoto: (body: { alvo: "logo" | "capa" | "galeria" | "profissional"; professionalId?: string; legenda?: string; file: FotoArquivo }) =>
+    enviarFoto: (body: { alvo: "logo" | "capa" | "galeria" | "profissional" | "site"; professionalId?: string; legenda?: string; file: FotoArquivo }) =>
       request<FotosDaClinica & { url: string }>("/api/admin/midia", { method: "POST", body }),
     tirarFoto: (body: { alvo: "logo" | "galeria"; url?: string }) => request<FotosDaClinica>("/api/admin/midia", { method: "DELETE", body }),
     salvarMeuPerfil: (body: { name?: string; professional?: Partial<Omit<NonNullable<MeuPerfil["professional"]>, "id">> }) =>
@@ -2787,6 +2789,8 @@ export const api = {
     primeiroAcessoEuAtendo: (body: { funcao: string; registro: string; cboCode: string }) =>
       request<{ ok: boolean; professionalId: string }>("/api/admin/primeiro-acesso/eu-atendo", { method: "POST", body }),
     primeiroAcessoConcluir: () => request<{ ok: boolean }>("/api/admin/primeiro-acesso/concluir", { method: "POST", body: {} }),
+    site: () => request<{ site: Site; versao: string }>("/api/admin/site"),
+    salvarSite: (body: { site: Site; versao: string }) => request<{ site: Site; versao: string }>("/api/admin/site", { method: "PUT", body }),
     getStudio: () => request<Record<string, unknown>>("/api/admin/studio"),
     updateStudioClinic: (body: Record<string, unknown>) =>
       request<Record<string, unknown>>("/api/admin/studio/clinic", { method: "PUT", body }),

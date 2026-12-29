@@ -358,7 +358,7 @@ export const App: React.FC = () => {
   };
 
   if (route.kind === "landing") {
-    return <ClinicLandingPage slug={route.slug} />;
+    return <ClinicLandingPage key={`${route.slug}/${route.pagina || ""}`} slug={route.slug} pagina={route.pagina} />;
   }
   if (route.kind === "confirm") {
     return (

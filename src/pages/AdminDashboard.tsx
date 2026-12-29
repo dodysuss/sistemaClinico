@@ -8,8 +8,6 @@ import {
   Clock,
   Landmark,
   MessageCircle,
-  Minus,
-  Plus,
   QrCode,
   RefreshCw,
   ShieldCheck,
@@ -18,7 +16,6 @@ import {
 import {
   api,
   formatCurrency,
-  formatCurrencyReais,
   formatNumberBr,
   type AdminContextResponse,
   type OverviewImmediateAction,
@@ -322,7 +319,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [loadingWindow, setLoadingWindow] = useState(false);
   const [busyActionId, setBusyActionId] = useState<string | null>(null);
   const [doneActionIds, setDoneActionIds] = useState<Record<string, string>>({});
-  const [noShowsPerMonth, setNoShowsPerMonth] = useState<number>(10);
 
   const clinic = overview?.clinic || ctx.clinic;
   const kpis = overview?.kpis;
@@ -387,8 +383,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   }, [actions]);
 
   const weekStrip = useMemo(() => buildWeekStrip(today?.date), [today?.date]);
-  const avgTicket = 440;
-  const savedPerYear = Math.round(noShowsPerMonth * avgTicket * 0.75 * 12);
   const funnelMax = useMemo(
     () => Math.max(1, ...funnel.map((f) => f.estimatedValueCents || 0)),
     [funnel],
@@ -640,61 +634,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             >
               <CalendarClock size={15} strokeWidth={2} />
               <span>Abrir Agenda Blindada</span>
-            </button>
-          </section>
-
-          {/* Card Especialista / Economia com Sinal Pix (Estilo Medix Doctor Card) */}
-          <section className="bento-card bento-doctor-card">
-            <div className="bento-doctor-top">
-              <img
-                src={ctx.professionals?.[0]?.avatarUrl || "/clinica/medico-1.webp"}
-                alt={clinic?.name || "Especialista"}
-                width={58}
-                height={58}
-                className="bento-doctor-photo"
-              />
-              <div className="bento-doctor-meta">
-                <span className="bento-delta is-lime">Blindagem Pix</span>
-                <h3 className="bento-doctor-name">{clinic?.name || "Clínica Ativa"}</h3>
-                <span className="bento-doctor-spec">{clinic?.specialty || "Clínica Médica"}</span>
-              </div>
-            </div>
-
-            <div className="bento-calc-box">
-              <div className="bento-calc-row">
-                <span>Faltas/mês sem sinal</span>
-                <div className="bento-stepper">
-                  <button
-                    type="button"
-                    aria-label="Diminuir faltas por mês"
-                    onClick={() => setNoShowsPerMonth((v) => Math.max(1, v - 1))}
-                  >
-                    <Minus size={12} />
-                  </button>
-                  <strong className="num">{noShowsPerMonth}</strong>
-                  <button
-                    type="button"
-                    aria-label="Aumentar faltas por mês"
-                    onClick={() => setNoShowsPerMonth((v) => Math.min(40, v + 1))}
-                  >
-                    <Plus size={12} />
-                  </button>
-                </div>
-              </div>
-
-              <div className="bento-calc-highlight">
-                <span>Economia estimada/ano</span>
-                <strong>+ {formatCurrencyReais(savedPerYear)}</strong>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              className="bento-pill-btn is-full"
-              onClick={() => navigate(adminPathFor("site"))}
-            >
-              <span>Ajustar sinal Pix no site</span>
-              <ArrowUpRight size={14} />
             </button>
           </section>
 

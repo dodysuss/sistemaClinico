@@ -1,0 +1,778 @@
+{
+ "inicio": [
+  "capa",
+  "faixa",
+  "servicos",
+  "sobre",
+  "equipe",
+  "etapas",
+  "galeria",
+  "depoimentos",
+  "duvidas",
+  "contato"
+ ],
+ "geral": {
+  "nome": "Topo e rodapé",
+  "campos": [
+   {
+    "k": "botao",
+    "l": "Botão do topo",
+    "t": "botao",
+    "p": {
+     "texto": "Agendar agora",
+     "acao": "agendar",
+     "destino": ""
+    }
+   },
+   {
+    "k": "rodape",
+    "l": "Texto do rodapé",
+    "t": "longo",
+    "p": ""
+   }
+  ]
+ },
+ "blocos": {
+  "capa": {
+   "nome": "Capa",
+   "campos": [
+    {
+     "k": "titulo",
+     "l": "Título",
+     "t": "longo",
+     "p": "Atendimento com hora marcada de verdade em {{cidade}}.",
+     "max": 200
+    },
+    {
+     "k": "apoio",
+     "l": "Texto de apoio",
+     "t": "longo",
+     "p": "Veja os horários livres em tempo real, reserve direto no site sem fila de WhatsApp e chegue com a pré-triagem pronta."
+    },
+    {
+     "k": "imagem",
+     "l": "Foto",
+     "t": "imagem"
+    },
+    {
+     "k": "botao",
+     "l": "Botão principal",
+     "t": "botao",
+     "p": {
+      "texto": "Agendar com horário garantido",
+      "acao": "agendar",
+      "destino": ""
+     }
+    },
+    {
+     "k": "botao2",
+     "l": "Segundo botão",
+     "t": "botao",
+     "p": {
+      "texto": "Ver valores e especialidades",
+      "acao": "secao",
+      "destino": "servicos"
+     }
+    },
+    {
+     "k": "selos",
+     "l": "Mostrar os avisos sobre a foto",
+     "t": "liga",
+     "p": true
+    }
+   ]
+  },
+  "faixa": {
+   "nome": "Faixa que passa",
+   "campos": [
+    {
+     "k": "linhas",
+     "l": "Frases (uma por linha)",
+     "t": "linhas"
+    }
+   ]
+  },
+  "servicos": {
+   "nome": "Serviços e valores",
+   "ancora": "areas",
+   "campos": [
+    {
+     "k": "menu",
+     "l": "Nome no menu do site",
+     "t": "curto",
+     "p": "Especialidades",
+     "dica": "Vazio: não aparece no menu."
+    },
+    {
+     "k": "chip",
+     "l": "Etiqueta pequena",
+     "t": "curto",
+     "p": "Especialidades e valores"
+    },
+    {
+     "k": "titulo",
+     "l": "Título",
+     "t": "curto",
+     "p": "Preço, duração e sinal claros antes de marcar"
+    },
+    {
+     "k": "apoio",
+     "l": "Texto de apoio",
+     "t": "longo",
+     "p": "Nada de ficar esperando horas no WhatsApp só para descobrir quanto custa a consulta. Escolha o atendimento abaixo e trave seu horário em menos de 1 minuto."
+    },
+    {
+     "k": "nota",
+     "l": "Aviso sobre o sinal",
+     "t": "longo",
+     "p": "O sinal no Pix garante exclusividade na agenda e é 100% abatido no valor total no dia da consulta."
+    },
+    {
+     "k": "quais",
+     "l": "Quais serviços aparecem",
+     "t": "escolha",
+     "de": "servicos"
+    }
+   ]
+  },
+  "sobre": {
+   "nome": "Sobre a clínica",
+   "ancora": "quem",
+   "campos": [
+    {
+     "k": "menu",
+     "l": "Nome no menu do site",
+     "t": "curto",
+     "p": "Equipe",
+     "dica": "Vazio: não aparece no menu."
+    },
+    {
+     "k": "chip",
+     "l": "Etiqueta pequena",
+     "t": "curto",
+     "p": "Sobre a clínica"
+    },
+    {
+     "k": "titulo",
+     "l": "Título",
+     "t": "curto",
+     "p": "Quem vai receber você"
+    },
+    {
+     "k": "texto",
+     "l": "Texto",
+     "t": "longo",
+     "p": "{{especialidade}} com tempo real para ouvir seu histórico, revisar exames com calma e entregar um plano clínico claro no final da consulta."
+    },
+    {
+     "k": "imagem",
+     "l": "Foto",
+     "t": "imagem"
+    },
+    {
+     "k": "itens",
+     "l": "Destaques",
+     "t": "itens",
+     "p": [
+      {
+       "titulo": "Pontualidade protegida",
+       "texto": "a reserva com sinal elimina faltas e evita que você espere 1 hora na recepção."
+      },
+      {
+       "titulo": "Pré-triagem digital em 2 minutos",
+       "texto": "o especialista já lê suas queixas e medicações antes de você entrar na sala."
+      },
+      {
+       "titulo": "Reagendamento fácil e nota fiscal",
+       "texto": "altere seu horário em 1 clique com 12h de aviso e receba NF para reembolso."
+      }
+     ],
+     "campos": [
+      {
+       "k": "titulo",
+       "l": "Título",
+       "t": "curto"
+      },
+      {
+       "k": "texto",
+       "l": "Texto",
+       "t": "longo"
+      }
+     ],
+     "um": "destaque"
+    }
+   ]
+  },
+  "equipe": {
+   "nome": "Equipe",
+   "ancora": "equipe",
+   "campos": [
+    {
+     "k": "menu",
+     "l": "Nome no menu do site",
+     "t": "curto",
+     "p": "",
+     "dica": "Vazio: não aparece no menu."
+    },
+    {
+     "k": "chip",
+     "l": "Etiqueta pequena",
+     "t": "curto",
+     "p": "Corpo clínico"
+    },
+    {
+     "k": "titulo",
+     "l": "Título",
+     "t": "curto",
+     "p": "Especialistas com agenda aberta nesta unidade"
+    },
+    {
+     "k": "botao",
+     "l": "Botão",
+     "t": "botao",
+     "p": {
+      "texto": "Consultar horários da equipe",
+      "acao": "agendar",
+      "destino": ""
+     }
+    },
+    {
+     "k": "quais",
+     "l": "Quem aparece",
+     "t": "escolha",
+     "de": "equipe"
+    }
+   ]
+  },
+  "etapas": {
+   "nome": "Passo a passo",
+   "ancora": "como",
+   "campos": [
+    {
+     "k": "menu",
+     "l": "Nome no menu do site",
+     "t": "curto",
+     "p": "Como funciona",
+     "dica": "Vazio: não aparece no menu."
+    },
+    {
+     "k": "chip",
+     "l": "Etiqueta pequena",
+     "t": "curto",
+     "p": "Passo a passo"
+    },
+    {
+     "k": "titulo",
+     "l": "Título",
+     "t": "curto",
+     "p": "Como funciona da reserva até o consultório"
+    },
+    {
+     "k": "itens",
+     "l": "Passos",
+     "t": "itens",
+     "p": [
+      {
+       "titulo": "Escolha o horário livre agora",
+       "texto": "Você vê a agenda real da equipe 24 horas por dia — inclusive à noite ou no domingo — sem esperar resposta da recepção."
+      },
+      {
+       "titulo": "Confirme com sinal Pix abatido",
+       "texto": "O QR Code Pix trava sua vaga imediatamente. O valor pago é descontado integralmente da sua consulta no dia do atendimento."
+      },
+      {
+       "titulo": "Pré-triagem rápida e consulta no horário",
+       "texto": "Você responde sua ficha em 2 minutos no celular e entra no consultório com o especialista já por dentro da sua história."
+      }
+     ],
+     "campos": [
+      {
+       "k": "titulo",
+       "l": "Título",
+       "t": "curto"
+      },
+      {
+       "k": "texto",
+       "l": "Texto",
+       "t": "longo"
+      }
+     ],
+     "um": "passo"
+    },
+    {
+     "k": "desenhos",
+     "l": "Mostrar os desenhos dos passos",
+     "t": "liga",
+     "p": true
+    }
+   ]
+  },
+  "galeria": {
+   "nome": "Galeria de fotos",
+   "ancora": "fotos",
+   "campos": [
+    {
+     "k": "menu",
+     "l": "Nome no menu do site",
+     "t": "curto",
+     "p": "",
+     "dica": "Vazio: não aparece no menu."
+    },
+    {
+     "k": "titulo",
+     "l": "Título",
+     "t": "curto",
+     "p": ""
+    },
+    {
+     "k": "fotos",
+     "l": "Fotos",
+     "t": "fotos",
+     "herda": "Usando as fotos da aba Fotos."
+    }
+   ]
+  },
+  "depoimentos": {
+   "nome": "Avaliações",
+   "ancora": "avaliacoes",
+   "dica": "Só aparece quando a clínica tem avaliações cadastradas.",
+   "campos": [
+    {
+     "k": "menu",
+     "l": "Nome no menu do site",
+     "t": "curto",
+     "p": "Avaliações",
+     "dica": "Vazio: não aparece no menu."
+    },
+    {
+     "k": "chip",
+     "l": "Etiqueta pequena",
+     "t": "curto",
+     "p": "Avaliações no Google"
+    },
+    {
+     "k": "titulo",
+     "l": "Título",
+     "t": "curto",
+     "p": "Quem já passou por aqui conta como foi"
+    }
+   ]
+  },
+  "duvidas": {
+   "nome": "Perguntas frequentes",
+   "ancora": "duvidas",
+   "campos": [
+    {
+     "k": "menu",
+     "l": "Nome no menu do site",
+     "t": "curto",
+     "p": "Dúvidas",
+     "dica": "Vazio: não aparece no menu."
+    },
+    {
+     "k": "chip",
+     "l": "Etiqueta pequena",
+     "t": "curto",
+     "p": "Dúvidas"
+    },
+    {
+     "k": "titulo",
+     "l": "Título",
+     "t": "curto",
+     "p": "Perguntas frequentes"
+    },
+    {
+     "k": "itens",
+     "l": "Perguntas",
+     "t": "itens",
+     "campos": [
+      {
+       "k": "titulo",
+       "l": "Pergunta",
+       "t": "curto"
+      },
+      {
+       "k": "texto",
+       "l": "Resposta",
+       "t": "longo"
+      }
+     ],
+     "um": "pergunta",
+     "herda": "Usando as perguntas da aba FAQs."
+    },
+    {
+     "k": "apoio",
+     "l": "Texto ao lado do botão",
+     "t": "longo",
+     "p": "Ficou alguma dúvida sobre convênio, preparo ou horários?"
+    },
+    {
+     "k": "botao",
+     "l": "Botão",
+     "t": "botao",
+     "p": {
+      "texto": "Falar no WhatsApp",
+      "acao": "whatsapp",
+      "destino": ""
+     }
+    }
+   ]
+  },
+  "contato": {
+   "nome": "Contato e chamada final",
+   "ancora": "contato",
+   "campos": [
+    {
+     "k": "menu",
+     "l": "Nome no menu do site",
+     "t": "curto",
+     "p": "",
+     "dica": "Vazio: não aparece no menu."
+    },
+    {
+     "k": "chip",
+     "l": "Etiqueta pequena",
+     "t": "curto",
+     "p": "Agenda aberta 24h"
+    },
+    {
+     "k": "titulo",
+     "l": "Título",
+     "t": "curto",
+     "p": "Reserve seu horário agora, sem esperar resposta no WhatsApp"
+    },
+    {
+     "k": "apoio",
+     "l": "Texto de apoio",
+     "t": "longo",
+     "p": "Escolha o melhor dia, garanta sua vaga com sinal Pix abatido na consulta e receba confirmação imediata."
+    },
+    {
+     "k": "botao",
+     "l": "Botão principal",
+     "t": "botao",
+     "p": {
+      "texto": "Agendar consulta agora",
+      "acao": "agendar",
+      "destino": ""
+     }
+    },
+    {
+     "k": "botao2",
+     "l": "Segundo botão",
+     "t": "botao",
+     "p": {
+      "texto": "Tirar dúvida no WhatsApp",
+      "acao": "whatsapp",
+      "destino": ""
+     }
+    },
+    {
+     "k": "dados",
+     "l": "Mostrar telefone, endereço e horário",
+     "t": "liga",
+     "p": true
+    },
+    {
+     "k": "imagem",
+     "l": "Foto de fundo",
+     "t": "imagem",
+     "p": "/clinica/06.webp"
+    }
+   ]
+  },
+  "texto": {
+   "nome": "Texto",
+   "livre": true,
+   "campos": [
+    {
+     "k": "menu",
+     "l": "Nome no menu do site",
+     "t": "curto",
+     "p": "",
+     "dica": "Vazio: não aparece no menu."
+    },
+    {
+     "k": "chip",
+     "l": "Etiqueta pequena",
+     "t": "curto",
+     "p": ""
+    },
+    {
+     "k": "titulo",
+     "l": "Título",
+     "t": "curto",
+     "p": "Título do texto"
+    },
+    {
+     "k": "texto",
+     "l": "Texto",
+     "t": "longo",
+     "p": "Escreva aqui. Deixe uma linha em branco para separar os parágrafos.",
+     "max": 8000
+    },
+    {
+     "k": "botao",
+     "l": "Botão",
+     "t": "botao",
+     "p": {
+      "texto": "",
+      "acao": "agendar",
+      "destino": ""
+     }
+    },
+    {
+     "k": "fundo",
+     "l": "Fundo",
+     "t": "opcao",
+     "p": "claro",
+     "opcoes": [
+      [
+       "claro",
+       "Claro"
+      ],
+      [
+       "suave",
+       "Colorido suave"
+      ],
+      [
+       "escuro",
+       "Escuro"
+      ]
+     ]
+    }
+   ]
+  },
+  "foto_texto": {
+   "nome": "Foto com texto",
+   "livre": true,
+   "campos": [
+    {
+     "k": "menu",
+     "l": "Nome no menu do site",
+     "t": "curto",
+     "p": "",
+     "dica": "Vazio: não aparece no menu."
+    },
+    {
+     "k": "chip",
+     "l": "Etiqueta pequena",
+     "t": "curto",
+     "p": ""
+    },
+    {
+     "k": "titulo",
+     "l": "Título",
+     "t": "curto",
+     "p": "Título ao lado da foto"
+    },
+    {
+     "k": "texto",
+     "l": "Texto",
+     "t": "longo",
+     "p": "Conte aqui sobre o tratamento, a clínica ou a equipe.",
+     "max": 8000
+    },
+    {
+     "k": "imagem",
+     "l": "Foto",
+     "t": "imagem"
+    },
+    {
+     "k": "lado",
+     "l": "Lado da foto",
+     "t": "opcao",
+     "p": "esquerda",
+     "opcoes": [
+      [
+       "esquerda",
+       "Esquerda"
+      ],
+      [
+       "direita",
+       "Direita"
+      ]
+     ]
+    },
+    {
+     "k": "botao",
+     "l": "Botão",
+     "t": "botao",
+     "p": {
+      "texto": "",
+      "acao": "agendar",
+      "destino": ""
+     }
+    },
+    {
+     "k": "fundo",
+     "l": "Fundo",
+     "t": "opcao",
+     "p": "claro",
+     "opcoes": [
+      [
+       "claro",
+       "Claro"
+      ],
+      [
+       "suave",
+       "Colorido suave"
+      ],
+      [
+       "escuro",
+       "Escuro"
+      ]
+     ]
+    }
+   ]
+  },
+  "foto": {
+   "nome": "Foto grande",
+   "livre": true,
+   "campos": [
+    {
+     "k": "imagem",
+     "l": "Foto",
+     "t": "imagem"
+    },
+    {
+     "k": "legenda",
+     "l": "Legenda",
+     "t": "curto",
+     "p": ""
+    }
+   ]
+  },
+  "cartoes": {
+   "nome": "Cartões",
+   "livre": true,
+   "campos": [
+    {
+     "k": "menu",
+     "l": "Nome no menu do site",
+     "t": "curto",
+     "p": "",
+     "dica": "Vazio: não aparece no menu."
+    },
+    {
+     "k": "chip",
+     "l": "Etiqueta pequena",
+     "t": "curto",
+     "p": ""
+    },
+    {
+     "k": "titulo",
+     "l": "Título",
+     "t": "curto",
+     "p": "Título dos cartões"
+    },
+    {
+     "k": "apoio",
+     "l": "Texto de apoio",
+     "t": "longo",
+     "p": ""
+    },
+    {
+     "k": "itens",
+     "l": "Cartões",
+     "t": "itens",
+     "p": [
+      {
+       "titulo": "Primeiro cartão",
+       "texto": "Explique em uma ou duas frases."
+      },
+      {
+       "titulo": "Segundo cartão",
+       "texto": "Explique em uma ou duas frases."
+      },
+      {
+       "titulo": "Terceiro cartão",
+       "texto": "Explique em uma ou duas frases."
+      }
+     ],
+     "campos": [
+      {
+       "k": "titulo",
+       "l": "Título",
+       "t": "curto"
+      },
+      {
+       "k": "texto",
+       "l": "Texto",
+       "t": "longo"
+      }
+     ],
+     "um": "cartão"
+    },
+    {
+     "k": "fundo",
+     "l": "Fundo",
+     "t": "opcao",
+     "p": "claro",
+     "opcoes": [
+      [
+       "claro",
+       "Claro"
+      ],
+      [
+       "suave",
+       "Colorido suave"
+      ],
+      [
+       "escuro",
+       "Escuro"
+      ]
+     ]
+    }
+   ]
+  },
+  "chamada": {
+   "nome": "Chamada com botão",
+   "livre": true,
+   "campos": [
+    {
+     "k": "titulo",
+     "l": "Título",
+     "t": "curto",
+     "p": "Vamos marcar seu horário?"
+    },
+    {
+     "k": "texto",
+     "l": "Texto",
+     "t": "longo",
+     "p": ""
+    },
+    {
+     "k": "botao",
+     "l": "Botão",
+     "t": "botao",
+     "p": {
+      "texto": "Agendar agora",
+      "acao": "agendar",
+      "destino": ""
+     }
+    },
+    {
+     "k": "fundo",
+     "l": "Fundo",
+     "t": "opcao",
+     "p": "suave",
+     "opcoes": [
+      [
+       "claro",
+       "Claro"
+      ],
+      [
+       "suave",
+       "Colorido suave"
+      ],
+      [
+       "escuro",
+       "Escuro"
+      ]
+     ]
+    }
+   ]
+  }
+ }
+}
