@@ -1,5 +1,5 @@
 $ErrorActionPreference = "Stop"
-Write-Host "Instalando Pulso..." -ForegroundColor Cyan
+Write-Host "Instalando o sistema..." -ForegroundColor Cyan
 npm.cmd install
 if ($LASTEXITCODE -ne 0) { Write-Host "A instalacao parou. Copie as linhas com npm error para pedir ajuda." -ForegroundColor Red; exit 1 }
 npm.cmd run build

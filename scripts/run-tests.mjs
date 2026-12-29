@@ -3462,7 +3462,7 @@ try {
     const setup = await httpJson("/api/auth/2fa/setup", { method: "POST", headers: UH, body: "{}" });
     assert.equal(setup.status, 200, JSON.stringify(setup.json));
     assert.ok(setup.json.secret && setup.json.secret.length >= 16);
-    assert.ok(setup.json.otpauthUrl.startsWith("otpauth://totp/Pulso:"));
+    assert.ok(setup.json.otpauthUrl.startsWith(`otpauth://totp/${encodeURIComponent("Sistema de Atendimento em Estética")}:`));
     const dbUser = db.prepare("SELECT totp_secret_enc, totp_enabled FROM users WHERE email = ?").get(mfaEmail);
     assert.ok(dbUser.totp_secret_enc.startsWith("enc1:"), "segredo TOTP deve ser criptografado no banco");
     assert.notEqual(dbUser.totp_secret_enc, setup.json.secret);

@@ -140,7 +140,7 @@ export const AssinaturasPanel: React.FC<{ patientId: string; clinical: boolean; 
     });
   const abrirComprovante = (a: Assinatura) =>
     void fazer(a.id, async () => {
-      if (!openHtmlPrintWindow(buildComprovanteHtml(await api.assinaturas.comprovante(a.id)))) throw new Error("O navegador bloqueou a janela. Libere os pop-ups do Pulso.");
+      if (!openHtmlPrintWindow(buildComprovanteHtml(await api.assinaturas.comprovante(a.id)))) throw new Error("O navegador bloqueou a janela. Libere os pop-ups do sistema.");
     });
 
   return (
@@ -273,9 +273,9 @@ export const AssinaturasPanel: React.FC<{ patientId: string; clinical: boolean; 
             {!envio.enviado && " Copie o link ou envie pelo seu WhatsApp. Por segurança, ele não aparece de novo."}
           </p>
           {envio.soLocal ? (
-            <p>Este link só abre neste computador. Para o paciente abrir, o Pulso precisa de um endereço na internet (PULSO_PUBLIC_URL).</p>
+            <p>Este link só abre neste computador. Para o paciente abrir, o sistema precisa de um endereço na internet (PULSO_PUBLIC_URL).</p>
           ) : (
-            envio.semHttps && <p>O endereço do Pulso está sem HTTPS: a câmera não abre direto na página e o paciente vai precisar usar “Tirar foto pelo celular”.</p>
+            envio.semHttps && <p>O endereço do sistema está sem HTTPS: a câmera não abre direto na página e o paciente vai precisar usar “Tirar foto pelo celular”.</p>
           )}
           <div className="asp-linha">
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => void navigator.clipboard?.writeText(envio.link).then(() => setCopiado(true), () => setErr("Não deu para copiar o link."))}>

@@ -1250,7 +1250,7 @@ try {
     const ag = (await ver("&area=agenda")).find((l) => l[3] === "Mudou");
     assert.match(ag[5], /Horário: 10\/05\/2033 10:00/);
     assert.match(ag[6], /Horário: 11\/05\/2033 11:00/);
-    assert.notEqual(ag[1], "Pulso (automático)");
+    assert.notEqual(ag[1], "Sistema (automático)");
     const fi = (await ver("&area=ficha")).find((l) => l[3] === "Mudou");
     assert.match(fi[6], /Nome: Audita Mudou.*Também mudou:.*CPF/);
     assert.ok(!JSON.stringify(db.prepare("SELECT diff_json FROM change_log WHERE patient_id = ?").all(pid)).includes("789"));

@@ -372,7 +372,7 @@ export const FinanceLancamentos: React.FC<{ clinica: string; onMudou: () => void
         <button type="button" className="btn btn-primary" onClick={() => setJanela("nova")}><Plus size={15} /> Nova conta</button>
         <button type="button" className="btn btn-secondary" onClick={() => setJanela("categorias")}><Tags size={15} /> Categorias</button>
         <button type="button" className="btn btn-secondary" disabled={!d?.lancamentos.length} onClick={() => baixarPlanilha(`contas-${datas.de || "todas"}`, [tabela()])}><FileDown size={15} /> Planilha</button>
-        <button type="button" className="btn btn-secondary" disabled={!d?.lancamentos.length} onClick={() => !imprimirTabelas({ titulo: type === "expense" ? "Contas a pagar" : type === "income" ? "Contas a receber" : "Contas a pagar e a receber", sub: quando, clinica, tabelas: [tabela()], pacientes: true }) && setAviso({ tone: "err", text: "O navegador bloqueou a janela. Libere os pop-ups do Pulso." })}><Printer size={15} /> Imprimir</button>
+        <button type="button" className="btn btn-secondary" disabled={!d?.lancamentos.length} onClick={() => !imprimirTabelas({ titulo: type === "expense" ? "Contas a pagar" : type === "income" ? "Contas a receber" : "Contas a pagar e a receber", sub: quando, clinica, tabelas: [tabela()], pacientes: true }) && setAviso({ tone: "err", text: "O navegador bloqueou a janela. Libere os pop-ups do sistema." })}><Printer size={15} /> Imprimir</button>
       </div>
 
       <section className="panel ct-extrato" aria-label="Contas">

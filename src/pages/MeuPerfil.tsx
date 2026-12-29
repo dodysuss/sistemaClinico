@@ -479,7 +479,7 @@ export const MeuPerfil: React.FC<{ theme: "light" | "dark"; onToggleTheme: () =>
                 <ClinicIcon name="shieldCheck" tone="menta" />
                 <div>
                   <h2>Segurança</h2>
-                  <p>Esqueceu o Pulso aberto em outro computador? Encerre aqui.</p>
+                  <p>Esqueceu o sistema aberto em outro computador? Encerre aqui.</p>
                 </div>
               </header>
               <Aparelhos />

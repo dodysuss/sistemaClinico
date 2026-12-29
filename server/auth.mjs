@@ -1134,8 +1134,8 @@ export function createAuthRouter(db, { rateLimiter = createRateLimiter() } = {})
     audit(db, req, "auth.totp_setup_started", { userId: row.id, status: 200 });
     return res.json({
       secret,
-      otpauthUrl: buildOtpAuthUri({ secret, accountName: row.email, issuer: "Pulso" }),
-      issuer: "Pulso",
+      otpauthUrl: buildOtpAuthUri({ secret, accountName: row.email, issuer: "Sistema de Atendimento em Estética" }),
+      issuer: "Sistema de Atendimento em Estética",
       accountName: row.email,
     });
   });

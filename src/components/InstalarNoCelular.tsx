@@ -12,12 +12,12 @@ export const InstalarNoCelular: React.FC = () => {
     <section className="panel fpe-app">
       <Smartphone size={22} aria-hidden="true" />
       <div>
-        <h2>Pulso na tela inicial</h2>
+        <h2>Sistema na tela inicial</h2>
         <p>
           {podeInstalar()
-            ? "Abra o Pulso como um aplicativo, sem loja."
+            ? "Abra o sistema como um aplicativo, sem loja."
             : !window.isSecureContext
-              ? "Para instalar, o Pulso precisa estar em um endereço com HTTPS. Peça a quem cuida do seu servidor."
+              ? "Para instalar, o sistema precisa estar em um endereço com HTTPS. Peça a quem cuida do seu servidor."
               : iphone
                 ? "No Safari, toque em Compartilhar e depois em Adicionar à Tela de Início."
                 : "No menu do navegador, toque em Instalar aplicativo ou Adicionar à tela inicial."}

@@ -156,7 +156,7 @@ export const PixDaClinica: React.FC<{ onSalvo?: () => void }> = ({ onSalvo }) =>
             <QrCode size={16} />
           </span>
           <div>
-            <strong>O Pulso monta o código</strong>
+            <strong>O sistema monta o código</strong>
             <p>Com a sua chave, o valor e um número de identificação, no padrão do Banco Central. Sai o QR e o copia e cola.</p>
           </div>
         </li>
@@ -175,7 +175,7 @@ export const PixDaClinica: React.FC<{ onSalvo?: () => void }> = ({ onSalvo }) =>
           </span>
           <div>
             <strong>O dinheiro cai direto na conta da clínica</strong>
-            <p>Sem passar pelo Pulso e sem taxa nossa.</p>
+            <p>Sem passar pelo sistema e sem taxa nossa.</p>
           </div>
         </li>
         <li>
@@ -184,7 +184,7 @@ export const PixDaClinica: React.FC<{ onSalvo?: () => void }> = ({ onSalvo }) =>
           </span>
           <div>
             <strong>Quem confere clica em "Recebi"</strong>
-            <p>Este Pix não avisa o Pulso sozinho: confira no app do banco e dê baixa aqui. Baixa automática precisa de Pix cobrança pela API de um banco.</p>
+            <p>Este Pix não avisa o sistema sozinho: confira no app do banco e dê baixa aqui. Baixa automática precisa de Pix cobrança pela API de um banco.</p>
           </div>
         </li>
       </ol>

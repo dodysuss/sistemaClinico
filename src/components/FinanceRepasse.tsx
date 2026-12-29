@@ -32,7 +32,7 @@ const Pagar: React.FC<{ p: RepasseProfissional; de: string; ate: string; onClose
         </>
       )}
       <label className="et-check es-largo"><input type="checkbox" checked={fora} onChange={(e) => setFora(e.target.checked)} /> Já paguei antes: só marcar, sem lançar despesa</label>
-      <p className="es-largo at-hint">{fora ? "Os recebimentos saem da lista e nada muda no saldo." : "O Pulso registra a despesa e dá baixa na lista. O pagamento de verdade você faz no banco."}{!fora && method === "dinheiro" ? " Se o dinheiro sair da gaveta, registre também uma sangria no Caixa." : ""}</p>
+      <p className="es-largo at-hint">{fora ? "Os recebimentos saem da lista e nada muda no saldo." : "O sistema registra a despesa e dá baixa na lista. O pagamento de verdade você faz no banco."}{!fora && method === "dinheiro" ? " Se o dinheiro sair da gaveta, registre também uma sangria no Caixa." : ""}</p>
     </Formulario>
   );
 };
@@ -85,7 +85,7 @@ export const FinanceRepasse: React.FC<{ clinica: string; onMudou: () => void }> 
 
   const comprovante = async (id: string) => {
     try {
-      if (!imprimirRepasse(await api.repasses.um(id), clinica)) setAviso({ tone: "err", text: "O navegador bloqueou a janela. Libere os pop-ups do Pulso." });
+      if (!imprimirRepasse(await api.repasses.um(id), clinica)) setAviso({ tone: "err", text: "O navegador bloqueou a janela. Libere os pop-ups do sistema." });
     } catch (e) {
       setAviso({ tone: "err", text: erroTexto(e, "Não foi possível abrir o comprovante.") });
     }

@@ -1061,7 +1061,7 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
       sala: (a) => nomeRecurso(a.roomId) || a.professional?.roomName || "",
     });
     if (abriu) setImpressao(null);
-    else showToast("erro", "O navegador bloqueou a janela de impressão. Libere os pop-ups do Pulso e tente de novo.");
+    else showToast("erro", "O navegador bloqueou a janela de impressão. Libere os pop-ups do sistema e tente de novo.");
   };
   const listaDoDia = (
     <ListaDoDia

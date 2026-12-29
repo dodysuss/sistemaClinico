@@ -240,9 +240,9 @@ export function createApp({
     app.get("/", (_req, res) => {
       res.status(200).type("text/html; charset=utf-8").send(`<!doctype html>
 <html lang="pt-BR">
-<head><meta charset="utf-8"><title>Pulso API</title></head>
+<head><meta charset="utf-8"><title>Sistema de Atendimento em Estética</title></head>
 <body style="font-family:system-ui,sans-serif;max-width:600px;margin:48px auto;padding:0 20px;color:#111318;">
-  <h1>Pulso · Servidor ativo</h1>
+  <h1>Sistema de Atendimento em Estética · Servidor ativo</h1>
   <p>A API esta rodando na porta 4320. Compile a interface com <code>npm run build</code> ou rode <code>npm run dev</code>.</p>
   <p><a href="/api/health">/api/health</a> · <a href="/api/public/clinic/dra-helena-vilar">/api/public/clinic/dra-helena-vilar</a></p>
 </body>
@@ -284,7 +284,7 @@ if (isDirectRun) {
   const host = process.env.HOST || "127.0.0.1";
   const { app, db, wa, automacoes } = createApp();
   app.listen(port, host, () => {
-    console.log(`Pulso rodando em http://${host}:${port}`);
+    console.log(`Sistema de Atendimento em Estética rodando em http://${host}:${port}`);
     // Avisos de configuração que mais pesam numa instalação de verdade.
     if (isProduction() && !String(process.env.PULSO_TRUST_PROXY || "").trim()) {
       console.warn("[pulso] Atenção: produção sem PULSO_TRUST_PROXY. Atrás de Traefik/Caddy/Dokploy, defina (ex.: PULSO_TRUST_PROXY=1) para o limite de login, a auditoria e o cookie Secure usarem o IP real.");

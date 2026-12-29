@@ -46,7 +46,7 @@ const EditarConta: React.FC<{ conta: ContaFinanceira | null; onClose: () => void
         </select>
       </Campo>
       {!conta && (
-        <Campo id="ct-saldo" label="Saldo agora (R$)" dica="Veja no aplicativo do banco. O Pulso soma e desconta a partir deste valor." largo>
+        <Campo id="ct-saldo" label="Saldo agora (R$)" dica="Veja no aplicativo do banco. O sistema soma e desconta a partir deste valor." largo>
           <input id="ct-saldo" className="input mono" inputMode="text" placeholder="0,00" value={saldo} onChange={(e) => setSaldo(e.target.value)} required />
         </Campo>
       )}

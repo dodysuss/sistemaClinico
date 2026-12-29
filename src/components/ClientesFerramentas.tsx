@@ -69,7 +69,7 @@ export const ImportarClientes: React.FC<{ onClose: () => void; onPronto: (aviso:
               <span>Arquivo .xlsx ou .csv, com os títulos na primeira linha</span>
               <input type="file" accept=".xlsx,.csv,.txt" className="sr-only" onChange={(e) => void escolher(e.target.files?.[0])} />
             </label>
-            <p className="field-hint">Quem já tem cadastro com o mesmo telefone ou CPF é pulado, e nada do que está no Pulso é alterado.</p>
+            <p className="field-hint">Quem já tem cadastro com o mesmo telefone ou CPF é pulado, e nada do que está no sistema é alterado.</p>
           </>
         )}
         {linhas && !previa && (

@@ -81,7 +81,7 @@ export const AdminPedagio: React.FC = () => {
             </>
           ) : (
             <>
-              O Pulso é de graça.
+              O sistema é de graça.
               <br />
               <em>O pedágio são dois cliques.</em>
             </>

@@ -27,7 +27,7 @@ export const NOVIDADES: Novidade[] = [
     arte: "abertura",
     para: TODOS,
     kicker: `Novidades · ${NOVIDADES_TITULO}`,
-    titulo: "O Pulso agora é da estética",
+    titulo: "O sistema agora é da estética",
     texto: "Anamnese, fotos, injetáveis, planos e vouchers no mesmo lugar. Leva um minuto para ver.",
   },
   {
@@ -45,7 +45,7 @@ export const NOVIDADES: Novidade[] = [
     para: ["gestao", "recepcao"],
     kicker: "Caixa",
     titulo: "Abra e feche o caixa do dia",
-    texto: "Comece com o troco, lance entradas, despesas e sangrias. No fim, conte a gaveta e o Pulso mostra se bateu.",
+    texto: "Comece com o troco, lance entradas, despesas e sangrias. No fim, conte a gaveta e o sistema mostra se bateu.",
     acao: { label: "Ir para o caixa", href: "/admin/caixa" },
   },
   {

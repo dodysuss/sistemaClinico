@@ -2900,7 +2900,7 @@ export function createGrowthAdminRouter(db) {
       clinicId: clinic.id,
       clinicSlug: clinic.slug,
       clinicName: clinic.name,
-      message: "Teste real assinado HMAC-SHA256 disparado pelo Pulso.",
+      message: "Teste real assinado HMAC-SHA256 disparado pelo sistema.",
       triggeredBy: req.user?.email || "admin",
     };
 

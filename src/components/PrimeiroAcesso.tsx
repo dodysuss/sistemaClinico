@@ -427,7 +427,7 @@ export const PrimeiroAcesso: React.FC<{
   /* ---------------- Cabeçalho de cada passo ---------------- */
   const cabeca: Record<PassoId, { titulo: string; texto: string }> = {
     oi: {
-      titulo: primeiroNome ? `Oi, ${primeiroNome}! Bora montar a sua clínica` : "Bem-vindo ao Pulso!",
+      titulo: primeiroNome ? `Oi, ${primeiroNome}! Bora montar a sua clínica` : "Bem-vindo ao sistema!",
       texto: criar
         ? `Você está vendo a clínica de exemplo, com pacientes de mentira para treinar. Agora vamos criar a sua: ${passos.length - 2} passos curtos, e cada um já fica salvo.`
         : `Falta pouco para a ${clinica.nome || "sua clínica"} receber paciente. São ${passos.length - 2} passos curtos, e cada um já fica salvo.`,
@@ -443,7 +443,7 @@ export const PrimeiroAcesso: React.FC<{
       titulo: "O que o paciente pode agendar?",
       texto: "Comece pelo principal. O resto você completa em Serviços.",
     },
-    pagamento: { titulo: "Como o paciente paga?", texto: "O Pix cai direto na conta da clínica, sem passar pelo Pulso. Dinheiro e cartão você registra no Financeiro." },
+    pagamento: { titulo: "Como o paciente paga?", texto: "O Pix cai direto na conta da clínica, sem passar pelo sistema. Dinheiro e cartão você registra no Financeiro." },
     pronto: { titulo: `${nomeClinica} está no ar!`, texto: "A agenda já recebe paciente pelo link. Quando quiser, ligue o resto." },
   };
 

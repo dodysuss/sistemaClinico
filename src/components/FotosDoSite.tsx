@@ -73,7 +73,7 @@ export const FotosDoSite: React.FC<{ onChanged?: () => void }> = ({ onChanged })
       <section className="fs-block">
         <div className="fs-head">
           <strong>Logo</strong>
-          <span>Aparece no topo do site e no menu do Pulso. Fundo transparente (PNG) fica melhor.</span>
+          <span>Aparece no topo do site e no menu do sistema. Fundo transparente (PNG) fica melhor.</span>
         </div>
         <div className="fs-logo-row">
           <div className="fs-logo">{d.logoUrl ? <img src={d.logoUrl} alt="Logo atual" /> : <span>Sem logo</span>}</div>

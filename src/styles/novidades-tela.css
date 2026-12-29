@@ -260,6 +260,8 @@
 @media (max-width: 760px) {
   .nt-topo { grid-template-columns: 1fr auto; padding: 14px 16px; }
   .nt-marca em { display: none; }
+  .nt-marca { white-space: normal; line-height: 1.2; text-wrap: balance; }
+  .nt-pular { white-space: nowrap; }
   .nt-progresso { grid-column: 1 / -1; grid-row: 2; justify-content: center; }
   .nt-progresso li { width: 28px; }
   .nt-cena { padding: 0 16px; }

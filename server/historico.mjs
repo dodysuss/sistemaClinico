@@ -14,7 +14,7 @@ export const lembrarAutor = (req, _res, next) => pedido.run(req, next);
 
 function autorAgora() {
   const req = pedido.getStore();
-  if (!req) return "Pulso (automático)";
+  if (!req) return "Sistema (automático)";
   if (req.user) return String(req.user.name || req.user.email || "Equipe").slice(0, 120);
   const url = String(req.originalUrl || "");
   return url.startsWith("/api/public/whatsapp") ? "WhatsApp" : url.startsWith("/api/v1") ? "Integração" : "Paciente, pelo link";

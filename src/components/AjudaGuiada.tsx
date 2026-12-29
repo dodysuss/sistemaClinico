@@ -12,14 +12,14 @@ interface Passo {
 const PASSOS: Partial<Record<AdminSection, Passo[]>> = {
   agenda: [
     { alvo: "dias", titulo: "Escolha o dia", texto: "Role para os lados. O ponto mostra os dias com horário marcado; a borda laranja, os que ainda têm paciente sem confirmar." },
-    { alvo: "visoes", titulo: "Veja do seu jeito", texto: "Lista, Dia, Semana ou Mês. O Pulso lembra a última que você usou neste aparelho." },
+    { alvo: "visoes", titulo: "Veja do seu jeito", texto: "Lista, Dia, Semana ou Mês. O sistema lembra a última que você usou neste aparelho." },
     { alvo: "lista", titulo: "O dia em uma linha do tempo", texto: "Aparecem os pacientes, a hora de agora e os horários livres. Toque em um paciente para confirmar, remarcar ou marcar a chegada." },
     { alvo: "agendar", titulo: "Marque um horário", texto: "Escolha o paciente e o serviço. Os horários livres do profissional aparecem prontos para tocar." },
   ],
   caixa: [
     { alvo: "caixa-saldo", titulo: "Comece pelo troco", texto: "Abra o caixa com o dinheiro que já está na gaveta. Depois, este número mostra quanto dinheiro vivo deveria ter nela." },
     { alvo: "caixa-formas", titulo: "O que já entrou", texto: "Tudo o que for recebido nos atendimentos entra aqui sozinho, separado por forma de pagamento." },
-    { alvo: "caixa-acoes", titulo: "Venda, lance e feche", texto: "Em Vender, junte serviços, atendimentos a receber e produtos na mesma venda, paga na hora ou em parte. Em Vendas, receba o que ficou em aberto. Lance entradas avulsas, despesas e sangrias. No fim do dia, conte a gaveta e feche: o Pulso mostra se bateu." },
+    { alvo: "caixa-acoes", titulo: "Venda, lance e feche", texto: "Em Vender, junte serviços, atendimentos a receber e produtos na mesma venda, paga na hora ou em parte. Em Vendas, receba o que ficou em aberto. Lance entradas avulsas, despesas e sangrias. No fim do dia, conte a gaveta e feche: o sistema mostra se bateu." },
   ],
   financeiro: [
     { alvo: "fin-abas", titulo: "As partes do financeiro", texto: "Em A pagar e receber, controle vencimentos, repetições e parcelas. Em Contas bancárias, cadastre o banco e a taxa da maquininha: o saldo se atualiza sozinho. Em Repasse, veja quanto cada profissional tem a receber e registre o pagamento." },

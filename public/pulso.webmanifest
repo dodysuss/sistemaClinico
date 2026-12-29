@@ -1,7 +1,7 @@
 {
   "id": "/admin",
-  "name": "Pulso",
-  "short_name": "Pulso",
+  "name": "Sistema de Atendimento em Estética",
+  "short_name": "Estética",
   "description": "Agenda, pacientes e caixa da clínica.",
   "lang": "pt-BR",
   "start_url": "/admin/agenda",

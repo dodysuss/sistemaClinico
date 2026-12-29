@@ -48,7 +48,7 @@ export function listarCbosLiberados() {
 }
 
 export const CBO_FORA_DA_LISTA =
-  "Esta profissão ainda não está no cadastro do Pulso. Escolha o CBO na lista.";
+  "Esta profissão ainda não está no cadastro do sistema. Escolha o CBO na lista.";
 
 export function formatCbo(value) {
   const code = normalizeCbo(value);

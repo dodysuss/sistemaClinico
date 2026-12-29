@@ -53,7 +53,7 @@ export const SiteOnline: React.FC<PainelProps> = ({ dados, onDados, avisar }) =>
         {f.sinalHoras > 0 && (
           <p className="cf-dica">
             {dados.online.sinalObrigatorio
-              ? "Vale para quem marcar a partir de agora, e o prazo aparece para a pessoa. Quem tocou em “Já paguei” e quem a equipe confirmou não perdem o horário. O Pulso não consulta o banco: marque o sinal como recebido na agenda."
+              ? "Vale para quem marcar a partir de agora, e o prazo aparece para a pessoa. Quem tocou em “Já paguei” e quem a equipe confirmou não perdem o horário. O sistema não consulta o banco: marque o sinal como recebido na agenda."
               : <>O sinal está desligado, então este prazo ainda não tem efeito. <button type="button" className="cf-elo" onClick={() => navigate("/admin/financeiro")}>Ligar o sinal no Financeiro</button></>}
           </p>
         )}

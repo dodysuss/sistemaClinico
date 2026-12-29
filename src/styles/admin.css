@@ -1047,6 +1047,7 @@ html.sem-transicao *::after {
 }
 
 .auth-rail-brand {
+  line-height: 1.2;
   display: inline-flex;
   align-items: center;
   gap: var(--sp-3);
@@ -1056,6 +1057,7 @@ html.sem-transicao *::after {
 }
 
 .auth-rail-mark {
+  flex: none;
   width: 40px;
   height: 40px;
   border-radius: var(--raio-controle);

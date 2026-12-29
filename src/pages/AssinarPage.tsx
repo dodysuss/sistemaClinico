@@ -368,7 +368,7 @@ export const AssinarPage: React.FC<{ token: string }> = ({ token }) => {
               <PulsoLogo size={20} />
             </span>
             <span style={{ minWidth: 0 }}>
-              <span className="cl-pt-brand-name" style={{ display: "block" }}>{info?.clinic.name || "Pulso"}</span>
+              <span className="cl-pt-brand-name" style={{ display: "block" }}>{info?.clinic.name || "Sistema de Atendimento em Estética"}</span>
               <span className="cl-pt-brand-sub" style={{ display: "block" }}>Assinatura de documento</span>
             </span>
           </span>

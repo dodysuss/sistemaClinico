@@ -92,10 +92,12 @@ h3,
 }
 
 .fx-brand-btn {
+  min-width: 0;
   gap: 10px;
 }
 
 .fx-brand-mark {
+  flex: none;
   position: relative;
   width: 34px;
   height: 34px;
@@ -126,9 +128,13 @@ h3,
 }
 
 .fx-brand-name {
-  font-size: 19px;
+  min-width: 0;
+  font-size: 14px;
   font-weight: 800;
-  letter-spacing: -0.045em;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  text-align: left;
+  text-wrap: balance;
 }
 
 /* Botoes de icone da lateral */
