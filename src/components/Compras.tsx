@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ApagarRegistro } from "./ApagarRegistro";
 import { createPortal } from "react-dom";
 import { ArrowLeft, Check, Download, FileUp, Loader2, PackagePlus, Plus, Trash2, Undo2, UserPlus } from "lucide-react";
 import { api, ApiError, formatCurrency, type Compra, type CompraDetalhe, type EstoqueEstado, type FornecedorInput, type PrecoRever } from "../lib/api";
@@ -316,7 +317,7 @@ const Detalhe: React.FC<{ id: string; onClose: () => void; onMudou: (e: EstoqueE
               </ul>
             )}
             <p className="es-fraco">{[c.note, c.chave && `Chave da nota: ${c.chave}`, `Registrada por ${c.por} em ${diaBr(c.em)}, chegou em ${diaBr(c.chegouEm)}.`, c.abertoCents ? "Para pagar, abra Financeiro > A pagar e receber." : ""].filter(Boolean).map((t) => <span key={t} className="cp-linha">{t}</span>)}</p>
-            {!c.canceladaEm && <footer className="at-modal-foot"><button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void cancelar()}>{busy ? <Loader2 size={16} className="wa-spin" /> : <Undo2 size={16} />} Cancelar compra</button></footer>}
+            <footer className="at-modal-foot"><ApagarRegistro tipo="compra" id={id} nome={`compra nº ${c.n}`} texto className="btn btn-ghost" onApagado={() => void api.estoque.ver().then((r) => onMudou(r, "Compra apagada. Está na lixeira se precisar de volta."), onClose)} />{!c.canceladaEm && <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void cancelar()}>{busy ? <Loader2 size={16} className="wa-spin" /> : <Undo2 size={16} />} Cancelar compra</button>}</footer>
           </>
         )}
       </div>

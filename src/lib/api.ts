@@ -2973,6 +2973,15 @@ export const api = {
   },
 
   /* ---------- MODELOS: CONTRATOS, TCLE E ANAMNESES ---------- */
+  /** Apagar qualquer registro e trazer de volta. Só a gestão. */
+  lixeira: {
+    registros: (query: { tipo: string; q: string; pagina: string }) => request<{ total: number; porPagina: number; itens: RegistroApagavel[] }>("/api/admin/lixeira/registros", { query }),
+    previa: (tipo: string, id: string) => request<PreviaDeApagar>("/api/admin/lixeira/previa", { query: { tipo, id } }),
+    apagar: (tipo: string, id: string, motivo: string) => request<{ id: string; protegido: boolean }>("/api/admin/lixeira", { method: "POST", body: { tipo, id, motivo } }),
+    listar: (query: { q: string; pagina: string }) => request<{ total: number; porPagina: number; tipos: Array<{ id: string; nome: string }>; itens: ItemDaLixeira[] }>("/api/admin/lixeira", { query }),
+    restaurar: (id: string) => request<{ ok: boolean }>(`/api/admin/lixeira/${encodeURIComponent(id)}/restaurar`, { method: "POST" }),
+    apagarDeVez: (id: string) => request<{ ok: boolean }>(`/api/admin/lixeira/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  },
   modelos: {
     listar: (query?: { kind?: ModeloKind; todos?: "1" }) => request<{ modelos: Modelo[] }>("/api/admin/modelos", { query }),
     criar: (body: ModeloInput) => request<{ modelo: Modelo }>("/api/admin/modelos", { method: "POST", body }),
@@ -3706,6 +3715,10 @@ export interface StructuredMedication {
   updatedAt?: string;
   updatedBy?: string;
 }
+
+export type RegistroApagavel = { id: string; titulo: string; detalhe: string; data: string; valorCents: number | null; situacao: string; patientId: string | null };
+export type PreviaDeApagar = { tipo: string; registro: RegistroApagavel; junto: Array<{ texto: string; valorCents: number; pagoCents: number }>; avisos: string[]; protegido: boolean; impedimento: string };
+export type ItemDaLixeira = { id: string; tipo: string; titulo: string; detalhe: string; valorCents: number | null; motivo: string; protegido: boolean; por: string; em: string };
 
 export type PrimeiroAcesso = {
   mostrar: boolean;

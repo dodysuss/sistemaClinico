@@ -77,6 +77,7 @@ Abra o sistema sempre por **`iniciar.bat`** (dois cliques). Antes de ligar, ele 
 
 ## Atualizações
 
+- **29/12/2026 · Apagar e restaurar.** A gestão apaga qualquer registro, mesmo confirmado, pago ou finalizado, pelo ícone da lixeira ao lado dele ou em **Sistema → Apagar e restaurar**. A confirmação mostra o que vai junto. Tudo vai para a lixeira e pode voltar. Prontuário e documento assinado não se apagam de vez: ficam guardados por 20 anos.
 - **29/12/2026 · Cores do site.** Em **Estúdio do site → Cores do site**, escolha uma paleta pronta ou **Minhas cores** (principal, escura e fundo), com prévia antes de salvar. Valem também nas páginas que o paciente abre. O tom é ajustado sozinho quando o texto ficaria difícil de ler.
 - **29/12/2026 · Modelo de contrato por cláusulas.** Em **Modelos e fichas → Contratos**, o contrato novo já começa com as cláusulas padrão e cada uma é editada, movida ou tirada separada. Os modelos antigos abrem do mesmo jeito.
 - **29/12/2026 · Site por partes e páginas novas.** Em **Estúdio do site → Páginas e partes**, cada parte do site pode ser mudada, escondida, tirada ou trocada de lugar, com a prévia ao lado antes de salvar. Dá para **criar páginas** com endereço próprio, rascunho ou publicadas, no menu ou não.

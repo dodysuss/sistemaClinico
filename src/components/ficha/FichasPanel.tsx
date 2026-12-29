@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { ApagarRegistro } from "../ApagarRegistro";
 import { AlertTriangle, ClipboardList, Loader2, Plus, Save, Smartphone } from "lucide-react";
 import { api, type Anamnese, type FichaKind, type Modelo } from "../../lib/api";
 import { AREA_LABEL, FICHA_LABEL, dataHora, erroTexto, respostaTexto } from "../../lib/estetica";
@@ -137,6 +138,7 @@ export const FichasPanel: React.FC<{ patientId: string; appointmentId?: string; 
                 {a.alerts.length > 0 && (
                   <span className="badge badge-err"><AlertTriangle size={12} /> {a.alerts.length} {a.alerts.length === 1 ? "alerta" : "alertas"}</span>
                 )}
+                <ApagarRegistro tipo="ficha" id={a.id} nome={a.name} onApagado={() => { void load(); onSaved?.(); }} />
               </summary>
               {a.alerts.length > 0 && (
                 <ul className="es-alertas">

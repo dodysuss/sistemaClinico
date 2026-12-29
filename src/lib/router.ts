@@ -25,6 +25,7 @@ export type AdminSection =
   | "caixa"
   | "estoque"
   | "automacoes"
+  | "lixeira"
   | "perfil";
 
 export type AppRoute =
@@ -82,6 +83,7 @@ const ADMIN_SECTIONS: Record<string, AdminSection> = {
   caixa: "caixa",
   estoque: "estoque",
   automacoes: "automacoes",
+  lixeira: "lixeira",
   perfil: "perfil",
   "meu-perfil": "perfil",
 };

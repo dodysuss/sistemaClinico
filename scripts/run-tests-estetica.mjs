@@ -2384,6 +2384,98 @@ try {
     db.prepare("UPDATE clinics SET palette = ?, primary_color = ? WHERE id = ?").run(antes.palette, antes.primary_color, C);
   });
 
+  await test("Lixeira: apagar e restaurar qualquer tipo devolve o banco igual, sem nada solto", async () => {
+    const { TIPOS } = await import("../server/lixeira.mjs");
+    const FORA = new Set(["audit_log", "change_log", "lixeira", "sessions"]);
+    const tabelas = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all().map((t) => t.name).filter((t) => !FORA.has(t));
+    // Só a data da última mudança pode ser outra depois de ir e voltar.
+    const retrato = () => new Map(tabelas.map((t) => [t, db.prepare(`SELECT * FROM ${t}`).all().map(({ updated_at, ...l }) => JSON.stringify(l)).sort().join("\n")]));
+    const contas = {};
+    const pl = await paciente("Lixeira Exemplos");
+    const al = atendimento(pl);
+    const põe = (t, o) => db.prepare(`INSERT INTO ${t} (${Object.keys(o).join(", ")}) VALUES (${Object.keys(o).map(() => "?").join(", ")})`).run(...Object.values(o));
+    const comum = (id) => ({ id, clinic_id: C, patient_id: pl });
+    põe("recepcao_tarefas", { ...comum("trf_lix"), appointment_id: al, kind: "avisar", title: "Ligar", created_at: agora() });
+    põe("patient_photos", { ...comum("fot_lix"), appointment_id: al, momento: "antes", area: "facial", angulo: "frente", taken_on: hoje, mime: "image/jpeg", size_bytes: 1, sha256: "x", created_at: agora() });
+    põe("anexos", { ...comum("anx_lix"), appointment_id: al, title: "Anexo", file_name: "a.pdf", file_path: "x", file_mime: "application/pdf", created_at: agora() });
+    põe("exames", { ...comum("exa_lix"), appointment_id: al, name: "Exame", status: "pedido", requested_at: agora() });
+    põe("patient_allergies", { ...comum("alg_ex"), substance: "Fictícia", verified_at: agora(), updated_at: agora() });
+    põe("patient_medications", { ...comum("med_ex"), name: "Fictício", verified_at: agora(), updated_at: agora() });
+    const foi = retrato();
+    for (const [tipo, d] of Object.entries(TIPOS)) {
+      const linhas = db.prepare(`SELECT r.id FROM ${d.tabela} r WHERE r.clinic_id = ? ${d.onde ? `AND ${d.onde}` : ""} ORDER BY r.rowid`).all(C).filter((_x, i, l) => i < 6 || i >= l.length - 8);
+      contas[tipo] = [0, 0];
+      for (const { id } of linhas) {
+        const previa = await dono("GET", `/lixeira/previa?tipo=${tipo}&id=${encodeURIComponent(id)}`);
+        assert.equal(previa.status, 200, `${tipo} ${JSON.stringify(previa.json)}`);
+        const r = await dono("POST", "/lixeira", { tipo, id, motivo: "teste" });
+        if (previa.json.impedimento) {
+          assert.deepEqual([r.status, r.code], [409, "DELETE_BLOCKED"], tipo);
+          contas[tipo][1] += 1;
+          continue;
+        }
+        assert.equal(r.status, 201, `${tipo} ${JSON.stringify(r.json)}`);
+        assert.equal(db.prepare(`SELECT 1 FROM ${d.tabela} WHERE id = ?`).get(id), undefined);
+        assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), [], tipo);
+        const v = await dono("POST", `/lixeira/${r.json.id}/restaurar`);
+        assert.equal(v.status, 200, `${tipo} ${JSON.stringify(v.json)}`);
+        const ficou = retrato();
+        for (const t of tabelas) if (ficou.get(t) !== foi.get(t)) {
+          const a = new Set(foi.get(t).split("\n"));
+          assert.fail(`${tipo} mudou ${t}: ${ficou.get(t).split("\n").filter((x) => !a.has(x)).slice(0, 2).join("\n")}\nantes: ${[...a].filter((x) => !ficou.get(t).includes(x)).slice(0, 2).join("\n")}`);
+        }
+        contas[tipo][0] += 1;
+      }
+    }
+    const vazios = Object.entries(contas).filter(([, [f, b]]) => !f && !b).map(([t]) => t);
+    if (process.env.VERBOSO) console.log(contas);
+    assert.deepEqual(vazios, [], "todo tipo precisa de um exemplo");
+  });
+
+  await test("Lixeira: só a gestão, venda leva o dinheiro junto, prontuário fica guardado e o horário ocupado não volta", async () => {
+    if (!(await rec("GET", "/caixa")).json.caixa) await rec("POST", "/caixa/abrir", { openingCents: 0 });
+    const pid = await paciente("Lixeira Têste");
+    const s = (await rec("POST", "/caixa/vendas", { patientId: pid, itens: [{ kind: "servico", id: servico.id, qty: 1 }], pagamentos: [{ method: "pix", amountCents: servico.price_cents }] })).json.venda;
+    const venda = { tipo: "venda", id: s.id };
+    for (const quem of [rec, med]) {
+      assert.equal((await quem("POST", "/lixeira", venda)).status, 403);
+      assert.equal((await quem("GET", "/lixeira/registros?tipo=nota")).status, 403);
+    }
+    assert.equal((await dono("GET", "/lixeira/registros?tipo=__proto__")).code, "INVALID_TYPE");
+    assert.equal((await dono("GET", "/lixeira/registros?tipo=venda&q=teste")).json.itens.filter((x) => x.id === s.id).length, 1, "busca sem acento");
+    const tx = db.prepare("SELECT id FROM transactions WHERE sale_id = ? AND status = 'paid'").get(s.id).id;
+    assert.match((await dono("POST", "/lixeira", { tipo: "lancamento", id: tx })).json.error, /Apague a venda/);
+    const pv = (await dono("GET", `/lixeira/previa?tipo=venda&id=${s.id}`)).json;
+    assert.equal(pv.protegido, false);
+    assert.equal(pv.junto.reduce((t, x) => t + x.pagoCents, 0), servico.price_cents);
+    const numero = db.prepare("SELECT number FROM contracts WHERE sale_id = ?").get(s.id).number;
+    const lix = (await dono("POST", "/lixeira", venda)).json.id;
+    assert.equal(db.prepare("SELECT 1 FROM transactions WHERE id = ?").get(tx), undefined);
+    const outro = (await rec("POST", "/contracts", { kind: "paciente", patientId: pid, title: "Depois", items: [{ name: "Item", qty: 1, unitCents: 1000 }] })).json.contract;
+    assert.notEqual(outro.number, numero, "número na lixeira não se repete");
+    assert.equal((await rec("DELETE", `/lixeira/${lix}`)).status, 403);
+    assert.equal((await dono("DELETE", `/lixeira/${lix}`)).status, 200);
+    assert.equal((await dono("POST", `/lixeira/${lix}/restaurar`)).status, 404);
+
+    // Prontuário: pede motivo, restaura, mas não se apaga de vez nem deixa apagar o paciente.
+    const al = db.prepare("INSERT INTO patient_allergies (id, clinic_id, patient_id, substance, verified_at, updated_at) VALUES ('alg_lix', ?, ?, 'Fictícia', ?, ?) RETURNING id").get(C, pid, agora(), agora()).id;
+    assert.equal((await dono("POST", "/lixeira", { tipo: "alergia", id: al })).code, "REASON_REQUIRED");
+    const guardada = (await dono("POST", "/lixeira", { tipo: "alergia", id: al, motivo: "paciente errado" })).json.id;
+    assert.equal((await dono("DELETE", `/lixeira/${guardada}`)).code, "RETENTION");
+    assert.ok(JSON.stringify((await dono("GET", `/patients/${pid}/export`)).json.registros_na_lixeira).includes("Fictícia"));
+    assert.equal((await dono("DELETE", `/patients/${pid}`)).json.archived, true);
+    assert.equal((await dono("POST", `/lixeira/${guardada}/restaurar`)).status, 200);
+
+    // Horário futuro que outro atendimento ocupou: nada volta pela metade.
+    const cria = (id) => db.prepare("INSERT INTO appointments (id, clinic_id, patient_id, professional_id, kind, title, starts_at, ends_at, duration_min, status, confirm_token, triage_token, created_at, updated_at) VALUES (?, ?, ?, ?, 'consultation', 'x', '2031-01-01T12:00:00.000Z', '2031-01-01T13:00:00.000Z', 60, 'scheduled', ?, ?, ?, ?)").run(id, C, pid, prof, `c${id}`, `t${id}`, agora(), agora());
+    cria("apt_lix1");
+    const h = (await dono("POST", "/lixeira", { tipo: "atendimento", id: "apt_lix1" })).json.id;
+    cria("apt_lix2");
+    assert.equal((await dono("POST", `/lixeira/${h}/restaurar`)).code, "SLOT_TAKEN");
+    assert.equal(db.prepare("SELECT 1 FROM appointments WHERE id = 'apt_lix1'").get(), undefined);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM lixeira WHERE id = ?").get(h).n, 1);
+  });
+
   await test("LGPD: a exportação leva tudo e apagar limpa só quem nunca foi atendido", async () => {
     const pid = db.prepare("SELECT id FROM patients WHERE name = 'Paula Plano'").get().id;
     const ex = (await dono("GET", `/patients/${pid}/export`)).json;

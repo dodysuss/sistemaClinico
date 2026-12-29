@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { ApagarRegistro } from "./ApagarRegistro";
 import { ChevronDown, HandCoins, Printer, Settings2, Undo2 } from "lucide-react";
 import { api, formatCurrency, type RepasseProfissional, type RepassesEstado } from "../lib/api";
 import { dataHora, diaBr, erroTexto } from "../lib/estetica";
@@ -173,6 +174,7 @@ export const FinanceRepasse: React.FC<{ clinica: string; onMudou: () => void }> 
                 <span className="rp-botoes">
                   <button type="button" className="btn btn-ghost btn-sm" onClick={() => void comprovante(r.id)} aria-label={`Comprovante de ${r.name}`}><Printer size={14} /> Comprovante</button>
                   <button type="button" className="btn btn-ghost btn-sm" onClick={() => void desfazer(r.id, r.name, r.repasse)} aria-label={`Desfazer repasse de ${r.name}`}><Undo2 size={14} /> Desfazer</button>
+                  <ApagarRegistro tipo="repasse" id={r.id} nome={`repasse de ${r.name}`} onApagado={() => void carregar()} />
                 </span>
               </li>
             ))}

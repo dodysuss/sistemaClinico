@@ -48,7 +48,7 @@ export const TIPOS = {
   anexo: { nome: "Anexos", um: "Anexo", tabela: "anexos", clinico: true, titulo: "COALESCE(NULLIF(r.title, ''), r.file_name)", sub: "r.created_by", data: "r.created_at" },
   exame: { nome: "Exames", um: "Exame", tabela: "exames", clinico: true, titulo: "r.name", sub: "r.requested_by", data: "r.requested_at", situacao: "r.status" },
   assinatura: { nome: "Documentos para assinar", um: "Documento", tabela: "signature_requests", titulo: "r.title", sub: "r.created_by", data: "COALESCE(r.signed_at, r.created_at)", situacao: "r.status" },
-  consentimento: { nome: "Consentimentos", um: "Consentimento", tabela: "patient_consents", clinico: true, titulo: "'Consentimento: ' || r.category", sub: "r.recorded_by", data: "r.recorded_at", situacao: "r.status" },
+  consentimento: { nome: "Consentimentos", um: "Consentimento", tabela: "patient_consents", clinico: true, titulo: "'Consentimento: ' || CASE r.category WHEN 'privacy_notice' THEN 'aviso de privacidade' WHEN 'procedure' THEN 'procedimento' WHEN 'communication_whatsapp' THEN 'mensagens pelo WhatsApp' WHEN 'communication_email' THEN 'mensagens por e-mail' WHEN 'ai_processing' THEN 'apoio de IA' WHEN 'data_sharing' THEN 'compartilhamento de dados' ELSE r.category END", sub: "r.recorded_by", data: "r.recorded_at", situacao: "r.status" },
   alergia: { nome: "Alergias", um: "Alergia", tabela: "patient_allergies", clinico: true, titulo: "'Alergia: ' || r.substance", sub: "r.recorded_by", data: "COALESCE(r.verified_at, r.updated_at)" },
   medicacao: { nome: "Medicações em uso", um: "Medicação", tabela: "patient_medications", clinico: true, titulo: "'Medicação: ' || r.name", sub: "r.recorded_by", data: "COALESCE(r.verified_at, r.updated_at)", situacao: "r.status" },
 };
@@ -79,7 +79,7 @@ const SOLTOS = {
   sales: [["proposals", "sale_id"]],
   contracts: [["appointments", "contract_id"], ["patients", "contract_id"]],
   transactions: [["stock_lots", "transaction_id"]],
-  signature_requests: [["patient_anamneses", "signature_id"], ["patient_consents", "signature_id"]],
+  signature_requests: [["patient_anamneses", "signature_id"], ["patient_consents", "signature_id", ""]],
   face_plans: [["injectable_maps", "face_plan_id"]],
 };
 /** Dono de um pagamento, do mais forte para o mais fraco: quem é só citado não leva o dinheiro junto. */
@@ -155,7 +155,7 @@ function criarMotor(db) {
           entrar(ft, f);
         }
       for (const f of chaves.filter((x) => x.para === t)) for (const x of filhos(f.de, f.col, l.id)) (f.some ? entrar(f.de, x) : soltar(f.de, x, f.col));
-      for (const [ft, c] of SOLTOS[t] || []) for (const x of filhos(ft, c, l.id)) soltar(ft, x, c);
+      for (const [ft, c, vazio = null] of SOLTOS[t] || []) for (const x of filhos(ft, c, l.id)) soltar(ft, x, c, vazio);
     }
     // Quem vai junto não precisa ser solto; a linha inteira já está guardada.
     for (const [k, s] of soltas) if (linhas.has(`${s.t}:${s.r}`)) soltas.delete(k);

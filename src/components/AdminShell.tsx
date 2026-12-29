@@ -20,6 +20,7 @@ import {
   Moon,
   Palette,
   Settings,
+  Trash2,
   UserCog,
   Radar,
   Search,
@@ -236,6 +237,13 @@ const ALL_NAV_ITEMS: NavDef[] = [
     shortDesc: "Agentes, modelo de cada uso, permissões e gasto",
     group: "sistema",
     icon: Sparkles,
+  },
+  {
+    id: "lixeira",
+    label: "Apagar e restaurar",
+    shortDesc: "Apagar qualquer registro e ver a lixeira",
+    group: "sistema",
+    icon: Trash2,
   },
   {
     id: "configuracoes",

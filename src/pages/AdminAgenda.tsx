@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ApagarRegistro } from "../components/ApagarRegistro";
 import {
   AlertTriangle,
   Ban,
@@ -2886,6 +2887,17 @@ export const AdminAgenda: React.FC<AdminAgendaProps> = ({ ctx, onRefreshGlobal, 
                         )}
                       </div>
 
+                      {!isBlock && (
+                        <div className="ag-drawer-foot">
+                          <ApagarRegistro tipo="atendimento" id={appt.id} nome="atendimento" texto className="btn-secondary ag-btn-h44 ag-btn-danger-outline" onApagado={() => {
+                            showToast("ok", "Atendimento apagado. Está na lixeira se precisar de volta.");
+                            setDrawerMode(null);
+                            setActiveAppointment(null);
+                            void loadAgenda(true);
+                            onRefreshGlobal();
+                          }} />
+                        </div>
+                      )}
                       {isBlock && (
                         <div className="ag-drawer-foot">
                           <button

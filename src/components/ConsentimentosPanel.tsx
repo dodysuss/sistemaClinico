@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { ApagarRegistro } from "./ApagarRegistro";
 import { ShieldCheck, Plus, Loader2, CheckCircle2, XCircle, Clock, Send } from "lucide-react";
 import { api, ApiError, type Assinatura, type AssinaturaEnvio } from "../lib/api";
 import { AvisoDeEnvio } from "./AvisoDeEnvio";
@@ -329,6 +330,7 @@ export const ConsentimentosPanel: React.FC<{ patientId: string }> = ({ patientId
                     {it.scopeDetail && <div>Escopo: {it.scopeDetail}</div>}
                     {it.guardianName && <div>Responsável: {it.guardianName}{it.guardianDocument ? ` (${it.guardianDocument})` : ""}</div>}
                     {it.revocationReason && <div>Motivo revogação: {it.revocationReason}</div>}
+                    <ApagarRegistro tipo="consentimento" id={it.id} nome="consentimento" onApagado={() => void load()} />
                   </li>
                 ))}
               </ul>

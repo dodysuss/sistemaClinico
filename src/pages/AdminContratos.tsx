@@ -1,6 +1,7 @@
 import { Paginacao, usePaginacao } from "../components/Paginacao";
 import { ReceberComo } from "../components/FormaPagamento";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { ApagarRegistro } from "../components/ApagarRegistro";
 import {
   AlertCircle,
   Building2,
@@ -966,6 +967,7 @@ export const ContractView: React.FC<{
             </button>
           </>
         )}
+        {c.status !== "rascunho" && <ApagarRegistro tipo="contrato" id={c.id} nome={c.number} texto className="btn btn-ghost" onApagado={() => onChanged(null, "Contrato apagado. Está na lixeira se precisar de volta.")} />}
         {c.status === "ativo" && (
           <>
             {!isPatient && (

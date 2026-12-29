@@ -1,4 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
+import { ApagarRegistro } from "../ApagarRegistro";
 import { Check, Copy, Download, Loader2, MessageCircle, Pencil, Plus, Save, Send, Trash2 } from "lucide-react";
 import { ApiError, api, type ArquivoEnviado, type EstoqueProduto, type MapaInjetaveis, type PontoInjetavel } from "../../lib/api";
 import { PLANOS_APLICACAO, PONTO_TIPOS, REGIOES, dataHora, doseTexto, erroTexto, numeroBr, pontoTipo } from "../../lib/estetica";
@@ -521,6 +522,7 @@ export const InjetaveisPanel: React.FC<{ patientId: string; phone?: string | nul
                   )}
                   {/* Lote e validade mudam de um atendimento para o outro: não vêm na cópia. */}
                   <button type="button" className="btn btn-ghost btn-sm" onClick={() => repetir(m)}><Copy size={14} /> Repetir</button>
+                  {m.status === "aplicado" && <ApagarRegistro tipo="injetavel" id={m.id} nome={nomeDoMapa(m)} texto onApagado={() => void load()} />}
                   {m.status === "planejado" && (
                     <button type="button" className="btn btn-ghost btn-sm" disabled={busy === m.id} onClick={() => { if (window.confirm("Apagar este planejamento?")) void fazer(m.id, () => api.injetaveis.apagar(m.id)); }}><Trash2 size={14} /> Apagar</button>
                   )}

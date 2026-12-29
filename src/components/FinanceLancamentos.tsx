@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { ApagarRegistro } from "./ApagarRegistro";
 import { CheckCircle2, FileDown, Loader2, Pencil, Plus, Printer, Tags, Trash2, Undo2 } from "lucide-react";
 import { api, formatCurrency, type CategoriaFinanceira, type Lancamento, type LancamentosResposta, type TipoLancamento } from "../lib/api";
 import { deCentavos, diaBr, erroTexto, hojeSp, maisDias, paraCentavos } from "../lib/estetica";
@@ -429,6 +430,7 @@ export const FinanceLancamentos: React.FC<{ clinica: string; onMudou: () => void
                         return "Pagamento desfeito.";
                       })}><Undo2 size={14} /> Desfazer</button>
                     )}
+                    {(l.status === "paid" || (l.origem !== "manual" && l.origem !== "caixa")) && <ApagarRegistro tipo="lancamento" id={l.id} nome={l.description} onApagado={() => void tentar(async () => "Apagado. Está na lixeira se precisar de volta.")} />}
                   </span>
                 </li>
               );

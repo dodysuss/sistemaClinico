@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { ApagarRegistro } from "./ApagarRegistro";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -1816,6 +1817,7 @@ export const PatientDrawer360: React.FC<{
                                 )}
                               </strong>
                               <div className="p360-inline-actions">
+                                {n.status !== "draft" && <ApagarRegistro tipo="nota" id={n.id} nome="nota" onApagado={() => void loadPatient()} />}
                                 {!n.parentNoteId && n.status !== "draft" && (
                                   <button
                                     type="button"
@@ -2098,6 +2100,7 @@ export const PatientDrawer360: React.FC<{
                                 </div>
                               </div>
                               <div className="p360-inline-actions">
+                                <ApagarRegistro tipo="orcamento" id={pr.id} nome={pr.title} onApagado={() => void loadPatient()} />
                                 <span className={`badge ${pr.saleId ? "badge-ok" : "badge-neutral"}`}>{pr.saleId ? "Virou venda" : STATUS_ORCAMENTO[pr.status] || pr.status}</span>
                                 {canMoney && !pr.saleId && pr.status !== "declined" && (
                                   <button type="button" className="btn btn-secondary btn-sm" onClick={() => navigate(`/admin/caixa/orcamento-${pr.id}`)}><ShoppingBag size={13} /> Transformar em venda</button>

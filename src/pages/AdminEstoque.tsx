@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { ApagarRegistro } from "../components/ApagarRegistro";
 import { Cadastros } from "../components/Cadastros";
 import { ArrowDownToLine, ChevronDown, Gift, History, Loader2, Minus, PackagePlus, Pencil, Plus, Search, Tags, Undo2 } from "lucide-react";
 import { api, formatCurrency, type EstoqueEstado, type EstoqueKit, type EstoqueLote, type EstoqueMovimento, type EstoqueProduto } from "../lib/api";
@@ -160,6 +161,7 @@ const Historico: React.FC<{ titulo: string; produtoId?: string; loteId?: string;
                 <span className="et-mov-fim">
                   <b className="mono">{m.qty > 0 ? "+" : ""}{numeroBr(m.qty)} {m.unit}</b>
                   {m.podeDesfazer && <button type="button" className="pulso-icon-btn" onClick={() => void desfazer(m)} aria-label={`Desfazer ${TIPO_MOV[m.kind].toLowerCase()}`} title="Desfazer"><Undo2 size={15} /></button>}
+                  <ApagarRegistro tipo="estoque" id={m.id} nome={TIPO_MOV[m.kind].toLowerCase()} className="pulso-icon-btn" onApagado={() => void load()} />
                 </span>
               </li>
             ))}

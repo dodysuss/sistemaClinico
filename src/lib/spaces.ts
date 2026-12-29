@@ -65,6 +65,7 @@ export const SPACES: Record<Access, SpaceDef> = {
       "site",
       "agencia",
       "empresas",
+      "lixeira",
       "configuracoes",
       "ia",
       "perfil",

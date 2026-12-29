@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { ApagarRegistro } from "../ApagarRegistro";
 import { Check, Copy, Loader2, Plus, QrCode, ShoppingBag, Undo2, X } from "lucide-react";
 import { api, formatCurrency, type Plano, type PlanoVendido } from "../../lib/api";
 import { diaBr, erroTexto, paraCentavos } from "../../lib/estetica";
@@ -265,6 +266,7 @@ export const PlanosPanel: React.FC<{ patientId: string; appointmentId?: string; 
                 </details>
               )}
 
+              <div className="asp-linha"><ApagarRegistro tipo="plano" id={v.id} nome={v.name} texto onApagado={() => { void load(); onChanged?.(); }} /></div>
               {isGestao && v.status !== "cancelado" && (
                 <div className="asp-linha">
                   <button

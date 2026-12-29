@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { ApagarRegistro } from "./ApagarRegistro";
 import { CheckCircle2, FileUp, FlaskConical, Inbox, MessageSquareText, Paperclip, Plus, Send } from "lucide-react";
 import { api, type Exame } from "../lib/api";
 import type { Access } from "../lib/spaces";
@@ -254,6 +255,7 @@ export const ExamesPanel: React.FC<{
                   {clinical && e.resultNote && <div className="ex-result">{e.resultNote}</div>}
                 </div>
                 <div className="ex-actions">
+                  <ApagarRegistro tipo="exame" id={e.id} nome={e.name} onApagado={() => { void load(); onChanged?.(); }} />
                   {canDesk && (e.status === "pedido" || e.status === "chegou") && (
                     <button
                       type="button"

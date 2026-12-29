@@ -11,6 +11,7 @@ import {
   type OverviewResponse,
 } from "./lib/api";
 import { navigate, useRoute } from "./lib/router";
+import { PodeApagar } from "./components/ApagarRegistro";
 import { SPACES, accessesOf, professionalIdOf, readSpace, saveSpace, sectionAllowed, type Access } from "./lib/spaces";
 import { AdminShell, type AdminShellBadges } from "./components/AdminShell";
 import { AuthGate } from "./components/AuthGate";
@@ -56,6 +57,7 @@ const AdminSiteStudio = lazy(() =>
 const AdminAgency = lazy(() =>
   import("./pages/AdminAgency").then((m) => ({ default: m.AdminAgency })),
 );
+const AdminLixeira = lazy(() => import("./pages/AdminLixeira").then((m) => ({ default: m.AdminLixeira })));
 const AdminModelos = lazy(() => import("./pages/AdminModelos").then((m) => ({ default: m.AdminModelos })));
 const AdminPlanos = lazy(() => import("./pages/AdminPlanos").then((m) => ({ default: m.AdminPlanos })));
 const AdminCaixa = lazy(() => import("./pages/AdminCaixa").then((m) => ({ default: m.AdminCaixa })));
@@ -518,6 +520,7 @@ export const App: React.FC = () => {
       )}
 
       {adminCtx ? (
+        <PodeApagar.Provider value={accesses.includes("gestao")}>
         <Suspense fallback={<ModuleFallback />}>
           {route.section === "dashboard" && (
             <AdminDashboard
@@ -560,6 +563,7 @@ export const App: React.FC = () => {
             <AdminPacientes key={route.id || "lista"} context={adminCtx} onRefreshContext={refreshActive} initialOpenId={route.id || null} />
           )}
           {route.section === "modelos" && <AdminModelos />}
+          {route.section === "lixeira" && <AdminLixeira key={adminCtx.clinic?.id} />}
           {(route.section === "planos" || route.section === "pacotes") && <AdminPlanos key={route.section} kind={route.section === "pacotes" ? "pacote" : "plano"} context={adminCtx} accesses={accesses} />}
           {route.section === "vouchers" && <AdminVouchers context={adminCtx} accesses={accesses} />}
           {route.section === "estoque" && <AdminEstoque key={adminCtx.clinic?.id} accesses={accesses} />}
@@ -575,6 +579,7 @@ export const App: React.FC = () => {
           {route.section === "contratos" && <AdminContratos context={adminCtx} soPaciente={space === "recepcao"} />}
           {route.section === "atendimentos" && <AdminAtendimentos context={adminCtx} space={space} accesses={accesses} />}
         </Suspense>
+        </PodeApagar.Provider>
       ) : adminError ? null : (
         <div className="panel">
           <p className="panel-title">Carregando clínica ativa...</p>

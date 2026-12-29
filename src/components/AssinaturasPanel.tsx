@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { ApagarRegistro } from "./ApagarRegistro";
 import { FileSignature, FileText, Loader2, Send, ShieldCheck, Upload, X } from "lucide-react";
 import { api, ApiError, formatCurrency, type Assinatura, type AssinaturaEnvio, type Modelo, type VendaDoContrato } from "../lib/api";
 import { buildComprovanteHtml } from "../lib/comprovante-a4";
@@ -309,6 +310,7 @@ export const AssinaturasPanel: React.FC<{ patientId: string; clinical: boolean; 
                     <X size={14} /> Cancelar
                   </button>
                 )}
+                <ApagarRegistro tipo="assinatura" id={a.id} nome={a.title} onApagado={() => void load()} />
               </div>
             </li>
           ))}

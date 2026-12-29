@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { ApagarRegistro } from "./ApagarRegistro";
 import { ArrowDown, ArrowUp, Loader2, Plus, Undo2 } from "lucide-react";
 import { api, formatCurrency, type AjustesDaVenda, type CaixaAnterior, type CaixaEstado, type CampoDaVenda, type VendaDetalhe, type VendaResumo } from "../lib/api";
 import { dataHora, diaBr, erroTexto, hojeSp, maisDias } from "../lib/estetica";
@@ -135,6 +136,7 @@ export const VendaVer: React.FC<{ id: string; caixaDesde: string | null; onClose
         )}
         {err && <div className="auth-error" role="alert">{err}</div>}
         <footer className="at-modal-foot cx-rodape">
+          {v && !recebendo && <ApagarRegistro tipo="venda" id={id} nome="venda" texto className="btn btn-ghost" onApagado={() => void agir(() => api.caixa.estado(), () => "Venda apagada. Está na lixeira se precisar de volta.")} />}
           {v?.podeDesfazer && !recebendo && <button type="button" className="btn btn-ghost" disabled={busy} onClick={desfazer}><Undo2 size={15} /> Desfazer venda</button>}
           <button type="button" className="btn btn-secondary" onClick={recebendo ? () => setRecebendo(false) : onClose}>{recebendo ? "Voltar" : "Fechar"}</button>
           {/* key separa os dois botões: sem ela, o clique que abre o formulário já o enviaria. */}

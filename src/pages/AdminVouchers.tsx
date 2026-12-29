@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { ApagarRegistro } from "../components/ApagarRegistro";
 import { Copy, Gift, Loader2, Percent, Plus, Save, Tag, Ticket } from "lucide-react";
 import { api, formatCurrency, type AdminContextResponse, type Voucher, type VoucherKind, type VoucherUso } from "../lib/api";
 import { dataHora, diaBr, erroTexto, paraCentavos } from "../lib/estetica";
@@ -177,6 +178,7 @@ export const AdminVouchers: React.FC<{ context: AdminContextResponse; accesses: 
                   <button type="button" className="es-codigo mono" title="Copiar código" onClick={() => copiar(v.code, v.id)}>{copiado === v.id ? "Copiado" : v.code} <Copy size={13} /></button>
                   <button type="button" className="btn btn-ghost btn-sm" onClick={() => void fazer(async () => setUsos((await api.vouchers.ver(v.id)).voucher))}>Usos</button>
                   {isGestao && <button type="button" className="btn btn-ghost btn-sm" onClick={() => void fazer(async () => { await api.vouchers.ativo(v.id, v.status === "desativado"); await load(); })}>{v.status === "desativado" ? "Ativar" : "Desativar"}</button>}
+                  <ApagarRegistro tipo="voucher" id={v.id} nome={v.title} onApagado={() => void load()} />
                 </div>
               </li>
             ))}
