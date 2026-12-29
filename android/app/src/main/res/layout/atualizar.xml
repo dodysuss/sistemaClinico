@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fillViewport="true"
+    android:fitsSystemWindows="true">
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:padding="24dp">
+        <ImageView android:layout_width="112dp" android:layout_height="112dp" android:importantForAccessibility="no" android:src="@drawable/simbolo" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="16dp" android:gravity="center" android:text="@string/atualizar_titulo" android:textColor="@color/tinta" android:textSize="22sp" android:textStyle="bold" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:gravity="center" android:text="@string/atualizar_ajuda" android:textColor="@color/tinta_fraca" android:textSize="16sp" />
+        <TextView android:id="@+id/erro" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:accessibilityLiveRegion="polite" android:gravity="center" android:textColor="@color/erro" android:textSize="15sp" android:visibility="gone" />
+        <Button android:id="@+id/agora" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="24dp" android:backgroundTint="@color/marca" android:minHeight="56dp" android:text="@string/atualizar_agora" android:textAllCaps="false" android:textColor="@android:color/white" android:textSize="17sp" />
+        <Button android:id="@+id/depois" style="@android:style/Widget.Material.Button.Borderless" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="56dp" android:text="@string/depois" android:textAllCaps="false" android:textColor="@color/tinta" android:textSize="17sp" />
+    </LinearLayout>
+</ScrollView>

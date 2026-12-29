@@ -2178,6 +2178,8 @@ export const api = {
 
   /* ---------- PUBLICO (LANDING, AGENDAMENTO, PORTAL, TV) ---------- */
   pub: {
+    /** Última versão do aplicativo Android publicada no GitHub. */
+    aplicativo: () => request<{ versao: number | null; link: string }>("/api/public/aplicativo"),
     listClinics: () =>
       request<{ clinics: ClinicBrief[] }>("/api/public/clinics", { includeClinic: false }),
     getClinic: (slug?: string | null) =>

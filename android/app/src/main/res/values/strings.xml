@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nome">Sistema de Atendimento em Estética</string>
+    <string name="nome_curto">Estética</string>
+    <string name="endereco_titulo">Qual é o endereço do seu sistema?</string>
+    <string name="endereco_ajuda">É o mesmo endereço que você abre no navegador. Você só precisa informar uma vez neste aparelho.</string>
+    <string name="endereco_exemplo">sistema.suaclinica.com.br</string>
+    <string name="entrar">Entrar</string>
+    <string name="conferindo">Conferindo…</string>
+    <string name="endereco_invalido">Confira o endereço. Ele precisa ser um site com HTTPS, como sistema.suaclinica.com.br.</string>
+    <string name="endereco_sem_sistema">Este endereço abriu, mas não é o do sistema. Confira se está igual ao do navegador.</string>
+    <string name="endereco_sem_resposta">Não deu para chegar a este endereço. Confira a internet e se o servidor está ligado.</string>
+    <string name="trocar_endereco">Trocar endereço</string>
+    <string name="atualizar_titulo">Tem versão nova do aplicativo</string>
+    <string name="atualizar_ajuda">Leva alguns segundos e nada do sistema se perde. O Android pode pedir para você permitir a instalação uma vez.</string>
+    <string name="atualizar_agora">Atualizar agora</string>
+    <string name="depois">Depois</string>
+    <string name="atualizar_falhou">Não deu para atualizar agora. O aplicativo tenta de novo depois.</string>
+</resources>

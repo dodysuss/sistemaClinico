@@ -21,6 +21,7 @@ import { createFotos } from "./fotos.mjs";
 import { createClientesRouter, sinaisDosPacientes } from "./clientes.mjs";
 import { createEstoqueRouter } from "./estoque.mjs";
 import { createLixeiraRouter } from "./lixeira.mjs";
+import { createAplicativoRouter } from "./aplicativo.mjs";
 import { createRecursosRouter } from "./recursos.mjs";
 import { createInjetaveisRouter } from "./injetaveis.mjs";
 import { createPlanejamento3d } from "./planejamento3d.mjs";
@@ -141,6 +142,7 @@ export function createApp({
   });
 
   // Rotas de autenticacao e rotas publicas
+  app.use(createAplicativoRouter());
   app.use("/api/auth/convite", createConviteRouter(db));
   app.use("/api/auth", createAuthRouter(db, { rateLimiter }));
   app.use("/api/public/whatsapp", createWhatsAppWebhookRouter(db, wa));

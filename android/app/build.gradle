@@ -1,0 +1,49 @@
+plugins {
+    id "com.android.application"
+}
+
+// Tudo isto vem do GitHub na hora de montar (.github/workflows/android.yml). Nada de chave nem de endereço aqui.
+def versao = (System.getenv("APP_VERSAO") ?: "1").toInteger()
+def repositorio = System.getenv("GITHUB_REPOSITORY") ?: ""
+def chave = System.getenv("APP_CHAVE_ARQUIVO")
+
+android {
+    namespace "app.atendimentoestetica"
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "app.atendimentoestetica"
+        minSdk 26
+        targetSdk 35
+        versionCode versao
+        versionName "1.${versao}"
+        buildConfigField "String", "REPOSITORIO", "\"${repositorio}\""
+    }
+    buildFeatures { buildConfig true }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    signingConfigs {
+        if (chave) {
+            oficial {
+                storeFile file(chave)
+                storeType "PKCS12"
+                storePassword System.getenv("APP_CHAVE_SENHA")
+                keyAlias "app"
+                keyPassword System.getenv("APP_CHAVE_SENHA")
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (chave) signingConfig signingConfigs.oficial
+        }
+    }
+}
+
+dependencies {
+    implementation "com.google.androidbrowserhelper:androidbrowserhelper:2.5.0"
+    testImplementation "junit:junit:4.13.2"
+}

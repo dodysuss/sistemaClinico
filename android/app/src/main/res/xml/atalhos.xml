@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="endereco"
+        android:enabled="true"
+        android:icon="@mipmap/icone"
+        android:shortcutShortLabel="@string/trocar_endereco">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="app.atendimentoestetica.EnderecoActivity"
+            android:targetPackage="app.atendimentoestetica" />
+    </shortcut>
+</shortcuts>

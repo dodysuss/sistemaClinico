@@ -1,0 +1,65 @@
+# Monta o aplicativo Android a cada mudança nele e publica em Releases. Os aparelhos baixam a versão nova sozinhos.
+# Precisa do segredo ANDROID_CHAVE (veja android/LEIAME.md). Sem ele, só confere se o aplicativo monta.
+name: Aplicativo Android
+on:
+  push:
+    branches: [main]
+    paths: ["android/**", ".github/workflows/android.yml"]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: android
+jobs:
+  montar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      APP_VERSAO: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+      - name: Conferir
+        run: gradle -p android testDebugUnitTest lintDebug
+      - name: Preparar a chave
+        id: chave
+        env:
+          ANDROID_CHAVE: ${{ secrets.ANDROID_CHAVE }}
+        run: |
+          if [ -z "$ANDROID_CHAVE" ]; then
+            echo "::warning::Falta o segredo ANDROID_CHAVE. O aplicativo monta, mas não foi publicado. Veja android/LEIAME.md."
+            exit 0
+          fi
+          umask 077
+          senha=$(openssl rand -hex 24)
+          echo "::add-mask::$senha"
+          printf '%s\n' "$ANDROID_CHAVE" | tr -d '\r' > "$RUNNER_TEMP/chave.pem"
+          SENHA="$senha" openssl pkcs12 -export -name app -in "$RUNNER_TEMP/chave.pem" -out "$RUNNER_TEMP/chave.p12" -passout env:SENHA
+          digital=$(openssl x509 -in "$RUNNER_TEMP/chave.pem" -noout -fingerprint -sha256 | cut -d= -f2)
+          rm "$RUNNER_TEMP/chave.pem"
+          {
+            echo "APP_CHAVE_ARQUIVO=$RUNNER_TEMP/chave.p12"
+            echo "APP_CHAVE_SENHA=$senha"
+          } >> "$GITHUB_ENV"
+          mkdir -p saida
+          printf '{"versao":%s,"sha256":"%s"}\n' "$APP_VERSAO" "$digital" > saida/aplicativo.json
+          echo "pronta=sim" >> "$GITHUB_OUTPUT"
+      - name: Montar e publicar
+        if: steps.chave.outputs.pronta == 'sim' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gradle -p android assembleRelease
+          cp android/app/build/outputs/apk/release/app-release.apk saida/atendimento-estetica.apk
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify saida/atendimento-estetica.apk
+          gh release create "android-$APP_VERSAO" saida/atendimento-estetica.apk saida/aplicativo.json \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
+            --title "Aplicativo Android 1.$APP_VERSAO" --notes "Baixe atendimento-estetica.apk no celular e abra para instalar."

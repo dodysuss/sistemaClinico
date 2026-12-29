@@ -2476,6 +2476,29 @@ try {
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM lixeira WHERE id = ?").get(h).n, 1);
   });
 
+  await test("Aplicativo Android: vínculo só com digital válida, guarda a resposta e aguenta o GitHub fora do ar", async () => {
+    const { createAplicativoRouter, repositorioDe } = await import("../server/aplicativo.mjs");
+    const { default: express } = await import("express");
+    for (const u of ["https://github.com/dono/repo.git", "git@github.com:dono/repo.git", "https://github.com/dono/repo"]) assert.equal(repositorioDe(`[core]\n\tbare = false\n[remote "origin"]\n\turl = ${u}\n\tfetch = x\n`), "dono/repo");
+    assert.equal(repositorioDe('[remote "origin"]\n\turl = /outra/pasta\n'), "");
+    const sha256 = Array(32).fill("AB").join(":");
+    const ver = async (buscar, repositorio = "dono/repo") => {
+      const a = express().use(createAplicativoRouter({ repositorio, buscar })).listen(0, "127.0.0.1");
+      await new Promise((r) => a.once("listening", r));
+      const le = async (u) => (await fetch(`http://127.0.0.1:${a.address().port}${u}`)).json();
+      const r = [await le("/.well-known/assetlinks.json"), await le("/api/public/aplicativo")];
+      a.close();
+      return r;
+    };
+    let vezes = 0;
+    const [v, p] = await ver(async () => { vezes += 1; return Response.json({ versao: 7, sha256 }); });
+    assert.equal(v[0].target.package_name, "app.atendimentoestetica");
+    assert.deepEqual(v[0].target.sha256_cert_fingerprints, [sha256]);
+    assert.deepEqual([p.versao, vezes], [7, 1], "uma busca só");
+    for (const ruim of [async () => Response.json({ versao: 7, sha256: "x" }), async () => new Response("", { status: 404 }), async () => { throw new Error("sem rede"); }]) assert.deepEqual(await ver(ruim), [[], { versao: null, link: "" }]);
+    assert.deepEqual((await ver(() => assert.fail("não busca"), ""))[0], []);
+  });
+
   await test("LGPD: a exportação leva tudo e apagar limpa só quem nunca foi atendido", async () => {
     const pid = db.prepare("SELECT id FROM patients WHERE name = 'Paula Plano'").get().id;
     const ex = (await dono("GET", `/patients/${pid}/export`)).json;

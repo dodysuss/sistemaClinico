@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="fundo">#F6EFEA</color>
+    <color name="tinta">#2A1F20</color>
+    <color name="tinta_fraca">#6B5A5B</color>
+    <color name="marca">#93575C</color>
+    <color name="erro">#B3261E</color>
+    <style name="Tema" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">@color/marca</item>
+        <item name="android:colorPrimary">@color/marca</item>
+        <item name="android:windowBackground">@color/fundo</item>
+        <item name="android:statusBarColor">@color/fundo</item>
+        <item name="android:navigationBarColor">@color/fundo</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:textColorPrimary">@color/tinta</item>
+    </style>
+    <style name="TemaAbrir" parent="@android:style/Theme.Translucent.NoTitleBar" />
+</resources>

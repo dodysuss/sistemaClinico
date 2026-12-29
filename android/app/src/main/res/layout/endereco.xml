@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fillViewport="true"
+    android:fitsSystemWindows="true">
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:padding="24dp">
+        <ImageView android:layout_width="112dp" android:layout_height="112dp" android:importantForAccessibility="no" android:src="@drawable/simbolo" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="16dp" android:gravity="center" android:text="@string/endereco_titulo" android:textColor="@color/tinta" android:textSize="22sp" android:textStyle="bold" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:gravity="center" android:text="@string/endereco_ajuda" android:textColor="@color/tinta_fraca" android:textSize="16sp" />
+        <EditText android:id="@+id/endereco" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="24dp" android:autofillHints="" android:hint="@string/endereco_exemplo" android:imeOptions="actionGo" android:inputType="textUri" android:maxLines="1" android:minHeight="52dp" android:textColor="@color/tinta" android:textColorHint="@color/tinta_fraca" />
+        <TextView android:id="@+id/erro" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:accessibilityLiveRegion="polite" android:textColor="@color/erro" android:textSize="15sp" android:visibility="gone" />
+        <Button android:id="@+id/entrar" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="16dp" android:backgroundTint="@color/marca" android:minHeight="56dp" android:text="@string/entrar" android:textAllCaps="false" android:textColor="@android:color/white" android:textSize="17sp" />
+    </LinearLayout>
+</ScrollView>
