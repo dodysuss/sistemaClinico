@@ -6,7 +6,7 @@
 .pgn-btn { min-width: 36px; height: 36px; padding: 0 10px; border: 0; border-radius: 999px; display: inline-grid; place-items: center; background: transparent; color: var(--tinta-2); font: 650 13.5px/1 var(--fonte-texto); font-variant-numeric: tabular-nums; cursor: pointer; transition: background-color 140ms, color 140ms, transform 140ms; }
 .pgn-btn:hover:not(:disabled):not(.is-on) { background: var(--rebaixo); color: var(--tinta-1); }
 .pgn-btn:active:not(:disabled) { transform: scale(0.94); }
-.pgn-btn.is-on { background: var(--tinta-1); color: var(--superficie); }
+.pgn-btn.is-on { background: var(--acao); color: var(--acao-texto); }
 .pgn-btn:disabled { opacity: 0.35; cursor: default; }
 .pgn-btn:focus-visible { outline: 2px solid var(--foco); outline-offset: 2px; }
 .pgn-gap { padding: 0 4px; color: var(--tinta-3); }

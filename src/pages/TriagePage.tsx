@@ -206,7 +206,7 @@ export const TriagePage: React.FC<TriagePageProps> = ({ token }) => {
 
   if (loading) {
     return (
-      <div className="cl cl-pt" data-palette="rose">
+      <div className="cl cl-pt" data-palette="roxo">
         <div className="cl-pt-wrap cl-pt-wrap--narrow">
           <div className="cl-pt-sheet cl-pt-empty">
             <Loader2 size={28} className="cl-spin" aria-hidden="true" />
@@ -220,7 +220,7 @@ export const TriagePage: React.FC<TriagePageProps> = ({ token }) => {
 
   if (error || !data) {
     return (
-      <div className="cl cl-pt" data-palette="rose">
+      <div className="cl cl-pt" data-palette="roxo">
         <div className="cl-pt-wrap cl-pt-wrap--narrow">
           <div className="cl-pt-sheet cl-pt-empty">
             <AlertCircle size={32} aria-hidden="true" />

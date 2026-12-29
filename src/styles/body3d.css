@@ -56,7 +56,7 @@
 .b3-layers > svg { margin: 0 4px 0 8px; color: var(--tinta-3); }
 .b3-seg button, .b3-layers button { border: 0; background: transparent; padding: 7px 13px; border-radius: var(--raio-pilula); font: 650 12.5px/1 var(--fonte-texto); color: var(--tinta-2); cursor: pointer; }
 .b3-seg button:hover { background: var(--rebaixo); color: var(--tinta-1); }
-.b3-layers button.is-on { background: var(--tinta-1); color: var(--superficie); }
+.b3-layers button.is-on { background: var(--acao); color: var(--acao-texto); }
 
 .b3-hint, .b3-credit { position: absolute; left: 50%; translate: -50% 0; width: max-content; max-width: calc(100% - 24px); margin: 0; padding: 4px 10px; border-radius: 10px; text-align: center; background: color-mix(in srgb, var(--superficie) 86%, transparent); color: var(--tinta-2); pointer-events: none; }
 .b3-hint { bottom: 40px; font-size: 12.5px; }

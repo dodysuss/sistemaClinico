@@ -171,7 +171,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
             </h1>
 
             <p className="auth-rail-desc">
-              Agenda blindada com sinal no Pix, CRM de orçamentos parados, anamnese, fotos e mapa de injetáveis
+              Agenda com sinal no Pix, CRM de orçamentos parados, anamnese, fotos e mapa de injetáveis
               e documentos assinados pelo celular do paciente.
             </p>
 
@@ -212,7 +212,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
               <p className="auth-form-sub">
                 {needsSetup
                   ? "Defina o responsável da instalação. Leva menos de 30 segundos."
-                  : "Acesse o Raio-X, a Agenda Blindada, o CRM e o prontuário."}
+                  : "Acesse a agenda, os pacientes, o caixa e o prontuário."}
               </p>
             </div>
 

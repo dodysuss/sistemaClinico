@@ -178,7 +178,7 @@ export const AdminCrm: React.FC<{
       <div className="page-head">
         <div>
           <span className="page-eyebrow">Funil Comercial & Prontuário</span>
-          <h1 className="page-title">CRM Kanban</h1>
+          <h1 className="page-title">CRM</h1>
           <p className="page-sub">
             Arraste pacientes entre etapas, acompanhe o dinheiro em jogo por coluna e abra a Ficha 360° com o prontuário.
           </p>

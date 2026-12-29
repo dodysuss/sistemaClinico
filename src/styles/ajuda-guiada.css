@@ -1,10 +1,10 @@
-.aj-btn { display: flex; align-items: center; justify-content: center; gap: 8px; flex: none; min-height: 40px; margin-top: 8px; padding: 0 14px; border: 0; border-radius: 14px; background: #efd3a4; color: #1d1614; font: inherit; font-size: 13.5px; font-weight: 750; cursor: pointer; }
-.aj-btn:hover { background: #e8c58c; }
+.aj-btn { display: flex; align-items: center; justify-content: center; gap: 8px; flex: none; min-height: 40px; margin-top: 8px; padding: 0 14px; border: 0; border-radius: 14px; background: #cbb8f7; color: #1d1614; font: inherit; font-size: 13.5px; font-weight: 750; cursor: pointer; }
+.aj-btn:hover { background: #bda5f3; }
 .aj-btn.is-curto { margin: 0 0 0 auto; padding: 0 12px; }
 .fx-shell.is-mini .fx-sidebar .aj-btn { padding: 0; }
 .aj { position: fixed; inset: 0; z-index: 90; }
 .aj.is-solto { background: var(--backdrop); }
-.aj-foco { position: fixed; border-radius: 18px; box-shadow: 0 0 0 3px #efd3a4, 0 0 0 200vmax rgba(26, 18, 16, 0.56); pointer-events: none; }
+.aj-foco { position: fixed; border-radius: 18px; box-shadow: 0 0 0 3px #cbb8f7, 0 0 0 200vmax rgba(26, 16, 48, 0.56); pointer-events: none; }
 .aj-balao { position: fixed; padding: 18px; border-radius: 20px; background: var(--superficie); color: var(--tinta-1); box-shadow: var(--sombra-flutuante); outline: none; }
 .aj-balao small { color: var(--tinta-2); font-size: 12.5px; font-weight: 650; }
 .aj-balao h2 { margin: 2px 0 6px; font-size: 18px; }

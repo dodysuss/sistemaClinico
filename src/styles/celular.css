@@ -1,14 +1,14 @@
 /* Barra inferior do celular */
 .bi { display: none; }
 @media (max-width: 960px) {
-  .bi { position: fixed; inset: auto 0 0; z-index: var(--z-topo); display: grid; grid-template-columns: repeat(4, 1fr); align-items: center; padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); background: var(--superficie); border-top: 1px solid var(--linha); }
-  .bi.tem-mais { grid-template-columns: 1fr 1fr 68px 1fr 1fr; }
-  .bi a { min-height: 50px; min-width: 0; display: grid; justify-items: center; align-content: center; gap: 3px; border-radius: 14px; color: var(--tinta-2); font-size: 11.5px; font-weight: 650; text-decoration: none; }
-  .bi a.is-on { color: var(--acao); }
-  .bi-mais { width: 56px; height: 56px; margin: -22px auto 0; display: grid; place-items: center; border: 4px solid var(--superficie); box-sizing: content-box; border-radius: 50%; background: var(--acao); color: #fff; cursor: pointer; }
-  .fx-main-inner { padding-bottom: calc(92px + env(safe-area-inset-bottom)) !important; }
+  .bi { position: fixed; inset: auto 12px calc(12px + env(safe-area-inset-bottom)); z-index: var(--z-topo); display: grid; grid-template-columns: repeat(4, 1fr); align-items: center; padding: 8px; background: var(--vidro-forte); border: 1px solid var(--vidro-borda); border-radius: 36px; box-shadow: 0 14px 34px -12px rgba(75, 45, 150, 0.4); }
+  .bi.tem-mais { grid-template-columns: repeat(5, 1fr); }
+  .bi a, .bi button { min-height: 52px; min-width: 0; padding: 0; display: grid; justify-items: center; align-content: center; gap: 4px; border: 0; border-radius: 26px; background: transparent; color: var(--tinta-2); font: 650 12px/1.1 var(--fonte-texto); text-decoration: none; cursor: pointer; }
+  .bi .is-on { color: var(--acao-hover); font-weight: 750; }
+  .bi-mais-bola { display: grid; place-items: center; width: 44px; height: 30px; border-radius: 999px; background: var(--acao); color: #fff; }
+  .fx-main-inner { padding-bottom: calc(112px + env(safe-area-inset-bottom)) !important; }
   /* Conversas ocupa a altura que sobra: desconta a barra. */
-  .wa-conv-page { height: calc(100dvh - var(--wa-top, 72px) - 76px - env(safe-area-inset-bottom)) !important; }
+  .wa-conv-page { height: calc(100dvh - var(--wa-top, 72px) - 96px - env(safe-area-inset-bottom)) !important; }
 }
 @media print { .bi { display: none; } }
 .bi-acoes button { display: flex; align-items: center; gap: 14px; min-height: 60px; padding: 10px 14px; border: 1px solid var(--linha); border-radius: 16px; background: var(--superficie); color: var(--tinta-1); font: inherit; text-align: left; cursor: pointer; }

@@ -17,6 +17,7 @@ import {
   MessageCircle,
   Contact,
   ListOrdered,
+  LayoutGrid,
   Moon,
   Palette,
   Settings,
@@ -79,8 +80,8 @@ interface NavDef {
 const ALL_NAV_ITEMS: NavDef[] = [
   {
     id: "dashboard",
-    label: "Raio-X do Dia",
-    shortDesc: "Caixa garantido, pendências e o que fazer agora",
+    label: "Hoje",
+    shortDesc: "Próximo atendimento, pendências e dinheiro do dia",
     group: "operacao",
     icon: Activity,
   },
@@ -93,7 +94,7 @@ const ALL_NAV_ITEMS: NavDef[] = [
   },
   {
     id: "agenda",
-    label: "Agenda Blindada",
+    label: "Agenda",
     shortDesc: "Horários, encaixes e sala de espera",
     group: "operacao",
     icon: CalendarClock,
@@ -114,7 +115,7 @@ const ALL_NAV_ITEMS: NavDef[] = [
   },
   {
     id: "crm",
-    label: "CRM Kanban",
+    label: "CRM",
     shortDesc: "Do primeiro contato ao tratamento",
     group: "pacientes",
     icon: Kanban,
@@ -135,7 +136,7 @@ const ALL_NAV_ITEMS: NavDef[] = [
   },
   {
     id: "financeiro",
-    label: "Financeiro & Pix",
+    label: "Financeiro",
     shortDesc: "Conciliação, repasses e cobrança Pix EMVCo",
     group: "faturamento",
     icon: Wallet,
@@ -261,6 +262,9 @@ const GROUP_LABELS: Record<NavDef["group"], string> = {
   crescimento: "Crescimento",
   sistema: "Sistema",
 };
+
+/** O que fica sempre à vista, nesta ordem; o resto abre em "Mais". */
+const PRINCIPAIS: AdminSection[] = ["dashboard", "agenda", "pacientes", "conversas", "caixa", "financeiro", "estoque"];
 
 const MINI_STORAGE_KEY = "pulso_sidebar_mini";
 
@@ -476,7 +480,48 @@ export const AdminShell: React.FC<AdminShellProps> = ({
     return null;
   };
 
-  const groups = (["operacao", "pacientes", "faturamento", "crescimento", "sistema"] as NavDef["group"][]).filter((g) => NAV_ITEMS.some((i) => i.group === g));
+  // Menu curto vai inteiro; menu longo mostra o principal e guarda o resto em "Mais".
+  const curto = NAV_ITEMS.length <= 8;
+  const principais = curto
+    ? NAV_ITEMS
+    : [...(space === "gestao" ? [] : NAV_ITEMS.filter((i) => i.id === "atendimentos")), ...PRINCIPAIS.flatMap((id) => NAV_ITEMS.filter((i) => i.id === id))];
+  const resto = NAV_ITEMS.filter((i) => !principais.includes(i));
+  const dentroDoMais = resto.some((i) => i.id === section);
+  const [mais, setMais] = useState(dentroDoMais);
+  useEffect(() => {
+    if (dentroDoMais) setMais(true);
+  }, [dentroDoMais]);
+  const abrirMais = () => {
+    setMais(true);
+    setMobileOpen(true);
+  };
+
+  const itemDoMenu = (item: NavDef) => {
+    const Icon = item.icon;
+    const active = item.id === section;
+    return (
+      <a
+        key={item.id}
+        href={adminPathFor(item.id)}
+        className={`fx-nav-item${active ? " is-active" : ""}`}
+        aria-current={active ? "page" : undefined}
+        title={mini ? item.label : undefined}
+        onClick={(e) => {
+          e.preventDefault();
+          navigate(adminPathFor(item.id));
+          setMobileOpen(false);
+        }}
+      >
+        <span className="fx-nav-icon" aria-hidden="true">
+          <Icon size={18} strokeWidth={active ? 2.1 : 1.75} />
+        </span>
+        {!mini && <span className="fx-nav-label">{item.label}</span>}
+        {!mini && renderBadge(item.id)}
+      </a>
+    );
+  };
+
+  const groups = (["operacao", "pacientes", "faturamento", "crescimento", "sistema"] as NavDef["group"][]).filter((g) => resto.some((i) => i.group === g));
 
   return (
     <div className={`pulso-shell fx-shell${mini ? " is-mini" : ""}`}>
@@ -500,7 +545,7 @@ export const AdminShell: React.FC<AdminShellProps> = ({
                 navigate(adminPathFor("dashboard"));
                 setMobileOpen(false);
               }}
-              title="Sistema de Atendimento em Estética: Raio-X do Dia"
+              title="Sistema de Atendimento em Estética"
             >
               <span className="fx-brand-mark" aria-hidden="true">
                 <PulsoLogo size={18} />
@@ -619,35 +664,26 @@ export const AdminShell: React.FC<AdminShellProps> = ({
           )}
 
           <nav className="fx-nav" aria-label="Módulos do painel" data-ajuda="menu">
-            {groups.map((grp) => (
-              <div key={grp} className="fx-nav-group">
-                {!mini && space === "gestao" && <div className="fx-nav-group-label">{GROUP_LABELS[grp]}</div>}
-                {NAV_ITEMS.filter((i) => i.group === grp).map((item) => {
-                  const Icon = item.icon;
-                  const active = item.id === section;
-                  return (
-                    <a
-                      key={item.id}
-                      href={adminPathFor(item.id)}
-                      className={`fx-nav-item${active ? " is-active" : ""}`}
-                      aria-current={active ? "page" : undefined}
-                      title={mini ? item.label : undefined}
-                      onClick={(e) => {
-                        e.preventDefault();
-                        navigate(adminPathFor(item.id));
-                        setMobileOpen(false);
-                      }}
-                    >
-                      <span className="fx-nav-icon" aria-hidden="true">
-                        <Icon size={18} strokeWidth={active ? 2.1 : 1.75} />
-                      </span>
-                      {!mini && <span className="fx-nav-label">{item.label}</span>}
-                      {!mini && renderBadge(item.id)}
-                    </a>
-                  );
-                })}
-              </div>
-            ))}
+            <div className="fx-nav-group">
+              {principais.map(itemDoMenu)}
+              {resto.length > 0 && (
+                <button type="button" className="fx-nav-item" aria-expanded={mais} aria-controls="menu-mais" title={mini ? "Mais telas" : undefined} aria-label="Mais telas" onClick={() => setMais((v) => !v)}>
+                  <span className="fx-nav-icon" aria-hidden="true">
+                    <LayoutGrid size={18} strokeWidth={1.75} />
+                  </span>
+                  {!mini && <span className="fx-nav-label">Mais</span>}
+                  {!mini && <ChevronDown size={16} className="fx-nav-seta" aria-hidden="true" />}
+                </button>
+              )}
+            </div>
+            <div id="menu-mais" hidden={!mais}>
+              {groups.map((grp) => (
+                <div key={grp} className="fx-nav-group">
+                  {!mini && space === "gestao" && <div className="fx-nav-group-label">{GROUP_LABELS[grp]}</div>}
+                  {resto.filter((i) => i.group === grp).map(itemDoMenu)}
+                </div>
+              ))}
+            </div>
           </nav>
 
           <div className="px-foot">
@@ -720,7 +756,7 @@ export const AdminShell: React.FC<AdminShellProps> = ({
         </main>
       </div>
 
-      <BarraInferior space={space} section={section} />
+      <BarraInferior space={space} section={section} onMais={abrirMais} />
       {ajuda && <AjudaGuiada key={section} section={section} onFechar={fecharAjuda} />}
 
       {/* ================= COMMAND PALETTE (CTRL+K) ================= */}

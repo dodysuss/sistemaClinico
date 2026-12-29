@@ -44,6 +44,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_CLINICA_DIR = path.resolve(__dirname, "..", "public", "clinica");
 
 export const PALETTE_PRESETS = [
+  { key: "roxo", label: "Roxo e lilás", primaryColor: "#6b4bb8" },
   { key: "rose", label: "Rosé", primaryColor: "#93575c" },
   { key: "azul", label: "Azul Clínico", primaryColor: "#1a5cff" },
   { key: "esmeralda", label: "Esmeralda Saúde", primaryColor: "#0f766e" },
@@ -163,7 +164,7 @@ export function criarClinicaVazia(db, body) {
   const name = String(body.name || "").trim().slice(0, 140);
   const slug = ensureUniqueSlug(db, body.slug || name);
   const specialty = String(body.specialty || "Clínica Médica & Especialidades").trim().slice(0, 160);
-  const palette = String(body.palette || "azul").trim().toLowerCase();
+  const palette = String(body.palette || "roxo").trim().toLowerCase();
   const preset = PALETTE_PRESETS.find((p) => p.key === palette) || PALETTE_PRESETS.find((p) => p.key === "azul");
   const primaryColor =
     body.primaryColor && /^#[0-9a-fA-F]{6}$/.test(String(body.primaryColor))

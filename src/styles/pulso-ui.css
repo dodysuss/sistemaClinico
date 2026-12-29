@@ -1025,9 +1025,9 @@ button.kpi-card:hover {
 }
 
 .ag-chip.is-active {
-  background-color: var(--tinta-1) !important;
+  background-color: var(--acao) !important;
   border-color: var(--tinta-1) !important;
-  color: var(--superficie) !important;
+  color: var(--acao-texto) !important;
 }
 
 /* ---------------------------------------------------------------- Abas que nao cabem rolam de lado */
@@ -1175,8 +1175,8 @@ button.kpi-card:hover {
 }
 
 .bm-seg button.is-active {
-  background: var(--tinta-1);
-  color: var(--superficie);
+  background: var(--acao);
+  color: var(--acao-texto);
 }
 
 .bm-icon {

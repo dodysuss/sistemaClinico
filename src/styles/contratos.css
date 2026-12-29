@@ -5,7 +5,7 @@
   background: none; color: var(--tinta-2); font-weight: 700; font-size: 13.5px; cursor: pointer;
 }
 .ct-tabs button span { font-size: 12px; padding: 0 7px; border-radius: var(--raio-pilula); background: var(--rebaixo); color: var(--tinta-2); }
-.ct-tabs button.is-active { background: var(--tinta-1); color: var(--superficie); }
+.ct-tabs button.is-active { background: var(--acao); color: var(--acao-texto); }
 .ct-tabs button.is-active span { background: color-mix(in srgb, var(--superficie) 20%, transparent); color: var(--superficie); }
 .ct-row { width: 100%; text-align: left; cursor: pointer; font: inherit; color: inherit; }
 .ct-row:hover { border-color: var(--tinta-3); }

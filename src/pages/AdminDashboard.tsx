@@ -1,16 +1,12 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ClinicStat } from "../components/ClinicStat";
 import {
   AlertTriangle,
   ArrowUpRight,
-  CalendarClock,
   Check,
-  Clock,
-  Landmark,
+  Plus,
   MessageCircle,
-  QrCode,
   RefreshCw,
-  ShieldCheck,
   Wallet,
 } from "lucide-react";
 import {
@@ -18,6 +14,7 @@ import {
   formatCurrency,
   formatNumberBr,
   type AdminContextResponse,
+  type OverviewAppointmentItem,
   type OverviewImmediateAction,
   type OverviewResponse,
   type OverviewSeriesPoint,
@@ -54,22 +51,6 @@ function getInitials(name: string): string {
   const parts = String(name || "P").trim().split(/\s+/);
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
-}
-
-function buildWeekStrip(isoDate?: string): Array<{ dow: string; day: number; isToday: boolean }> {
-  const base = isoDate ? new Date(`${isoDate}T12:00:00`) : new Date();
-  const labels = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
-  const start = new Date(base);
-  start.setDate(base.getDate() - base.getDay());
-  return Array.from({ length: 7 }, (_, i) => {
-    const d = new Date(start);
-    d.setDate(start.getDate() + i);
-    return {
-      dow: labels[i],
-      day: d.getDate(),
-      isToday: d.toDateString() === base.toDateString(),
-    };
-  });
 }
 
 function formatTodayHeader(isoDate?: string): string {
@@ -382,34 +363,76 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     return c;
   }, [actions]);
 
-  const weekStrip = useMemo(() => buildWeekStrip(today?.date), [today?.date]);
   const funnelMax = useMemo(
     () => Math.max(1, ...funnel.map((f) => f.estimatedValueCents || 0)),
     [funnel],
   );
 
+  const [erroAcao, setErroAcao] = useState("");
+  const filaRef = useRef<HTMLElement>(null);
+  const verNaFila = (kind: ActionFilter) => {
+    setActionFilter(kind);
+    filaRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
   if (!overview || !kpis || !today) {
     return (
       <div className="bento-card" style={{ padding: 32 }}>
-        <h2 className="panel-title">Carregando Raio-X do dia...</h2>
-        <p className="page-sub">Sincronizando caixa e agenda.</p>
+        <h2 className="panel-title">Carregando o dia...</h2>
+        <p className="page-sub">Buscando agenda e caixa.</p>
       </div>
     );
   }
+
+  const daAgenda = today.appointments.filter((a) => a.status !== "cancelled");
+  const aVir = daAgenda.filter((a) => a.status === "scheduled" || a.status === "confirmed");
+  const agora = Date.now();
+  const proximo = daAgenda.find((a) => a.status === "waiting") || aVir.find((a) => new Date(a.startsAt).getTime() >= agora) || aVir[0];
+  const chegou = proximo?.checkedInAt ? Math.round((agora - new Date(proximo.checkedInAt).getTime()) / 60000) : NaN;
+  const esperaMin = chegou >= 0 && chegou < 600 ? chegou : null;
+  const textoAlergia = (proximo?.patient?.allergies || "").trim();
+  const alergia = /^(nenhuma|nao|não|sem alergia|nada|n\/a)/i.test(textoAlergia) ? "" : textoAlergia;
+  const garantido = today.expectedRevenueCents ? Math.min(100, Math.round((today.guaranteedCents / today.expectedRevenueCents) * 100)) : 0;
+
+  const avancar = async (a: OverviewAppointmentItem) => {
+    setBusyActionId(a.id);
+    setErroAcao("");
+    try {
+      if (a.status === "waiting") {
+        await api.admin.updateAppointment(a.id, { status: "in_progress" });
+        if (a.patient) navigate(`/admin/pacientes/${encodeURIComponent(a.patient.id)}`);
+      } else await api.admin.checkinAppointment(a.id);
+      onRefresh();
+    } catch (e) {
+      setErroAcao(e instanceof Error ? e.message : "Não foi possível salvar. Tente de novo.");
+    } finally {
+      setBusyActionId(null);
+    }
+  };
+
+  const pendencias = (
+    [
+      { kind: "pending_deposit", um: "horário sem sinal", varios: "horários sem sinal", acao: "Cobrar" },
+      { kind: "stalled_proposal", um: "orçamento sem resposta", varios: "orçamentos sem resposta", acao: "Retomar" },
+      { kind: "overdue_return", um: "retorno atrasado", varios: "retornos atrasados", acao: "Chamar" },
+    ] as const
+  )
+    .map(({ kind, um, varios, acao }) => {
+      const lista = actions.filter((a) => a.kind === kind);
+      return { kind, acao, titulo: `${lista.length} ${lista.length === 1 ? um : varios}`, total: lista.length, valor: lista.reduce((t, a) => t + (kind === "pending_deposit" ? a.depositCents : a.valueCents), 0) };
+    })
+    .filter((p) => p.total > 0);
 
   return (
     <div className="bento-page">
       {/* Cabecalho direto (Medix + Flux) */}
       <header className="bento-head">
         <div>
-          <h1 className="bento-title">Raio-X do dia</h1>
-          <p className="bento-sub">
-            Quanto já está garantido no caixa hoje, onde há sangria e onde agir agora.
-          </p>
+          <h1 className="bento-title">Hoje</h1>
+          <p className="bento-sub is-dia">{formatTodayHeader(today.date)} · {today.total} {today.total === 1 ? "atendimento" : "atendimentos"}</p>
         </div>
 
         <div className="bento-head-right">
-          <span className="bento-date-pill">{formatTodayHeader(today.date)}</span>
           <button
             type="button"
             className="bento-pill-btn"
@@ -419,6 +442,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <RefreshCw size={14} strokeWidth={2} className={refreshing ? "ag-spin" : ""} />
             <span>{refreshing ? "Atualizando" : "Atualizar"}</span>
           </button>
+          <button type="button" className="btn btn-primary" onClick={() => navigate("/admin/agenda/novo")}>
+            <Plus size={16} aria-hidden="true" /> Agendar
+          </button>
         </div>
       </header>
 
@@ -426,19 +452,65 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       <div className="bento-grid-main">
         {/* ================= COLUNA ESQUERDA (PRINCIPAL) ================= */}
         <div className="bento-col-primary">
-          {/* 3 KPIs leves com icones circulares pasteis */}
-          <div className="bento-kpi-row">
-            <ClinicStat
-              icon="shieldCheck"
-              tone="azul"
-              hero
-              label="Caixa garantido hoje"
-              value={formatCurrency(today.guaranteedCents)}
-              sub={`de ${formatCurrency(today.expectedRevenueCents)} previstos`}
-              bar={today.expectedRevenueCents ? today.guaranteedCents / today.expectedRevenueCents : 0}
-              barLabel={`${kpis.depositProtectionRatePct}% com sinal Pix`}
-              onClick={() => navigate(adminPathFor("agenda"))}
-            />
+          {proximo && (
+            <section className="bento-card hj-proximo" aria-label="Próximo atendimento">
+              <div className="hj-linha">
+                <span>Próximo atendimento, às {proximo.time}</span>
+                {proximo.status === "waiting" && <span className="bento-dot-pill is-ok">Na recepção{esperaMin === null ? "" : ` há ${esperaMin < 60 ? `${esperaMin} min` : `${Math.floor(esperaMin / 60)} h`}`}</span>}
+              </div>
+              <div className="hj-pessoa">
+                <span className="hj-inicial" aria-hidden="true">{getInitials(proximo.patient?.name || proximo.title)}</span>
+                <div>
+                  <h2>{proximo.patient?.name || proximo.title}</h2>
+                  <p>{[proximo.service?.name, proximo.professional?.name].filter(Boolean).join(" · ")}</p>
+                </div>
+              </div>
+              {alergia && (
+                <div className="hj-alergia" role="note"><AlertTriangle size={17} aria-hidden="true" /> Alergia registrada: {alergia}</div>
+              )}
+              {erroAcao && <div className="hj-alergia" role="alert">{erroAcao}</div>}
+              <div className="hj-acoes">
+                <button type="button" className="btn btn-primary" disabled={busyActionId === proximo.id} onClick={() => void avancar(proximo)}>
+                  {proximo.status === "waiting" ? "Iniciar atendimento" : "Registrar chegada"}
+                </button>
+                {proximo.patient && (
+                  <button type="button" className="btn btn-secondary" onClick={() => navigate(`/admin/pacientes/${encodeURIComponent(proximo.patient!.id)}`)}>Abrir ficha</button>
+                )}
+              </div>
+            </section>
+          )}
+
+          {/* Agenda do dia */}
+          <section className="bento-card">
+            <div className="bento-card-head">
+              <h2 className="bento-card-title">Agenda do dia</h2>
+              <button type="button" className="hj-link" onClick={() => navigate(adminPathFor("agenda"))}>Ver agenda</button>
+            </div>
+
+            <div className="bento-today-list">
+              {daAgenda.slice(0, 6).map((appt) => {
+                const st = APPT_STATUS_META[appt.status] || { label: appt.status, tone: "neutral" };
+                return (
+                  <button
+                    key={appt.id}
+                    type="button"
+                    className="bento-today-item"
+                    onClick={() => navigate(adminPathFor("agenda"))}
+                  >
+                    <span className="bento-today-time">{appt.time}</span>
+                    <div className="bento-today-info">
+                      <strong>{appt.patient?.name || appt.title}</strong>
+                      <span>{[appt.service?.name, appt.professional?.name].filter(Boolean).join(" · ")}</span>
+                    </div>
+                    <span className={`bento-dot-pill is-${st.tone}`}>{st.label}</span>
+                  </button>
+                );
+              })}
+              {daAgenda.length === 0 && <div className="bento-empty">Nenhum atendimento marcado para hoje.</div>}
+            </div>
+          </section>
+
+          <div className="bento-kpi-row hj-kpis">
             <ClinicStat
               icon="userMinus"
               tone="ambar"
@@ -468,7 +540,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           />
 
           {/* Fila de Acao Imediata (Filtros em Pilulas + Lista Limpa) */}
-          <section className="bento-card">
+          <section className="bento-card" ref={filaRef}>
             <div className="bento-card-head">
               <div>
                 <h2 className="bento-card-title">Fila de ação imediata</h2>
@@ -587,54 +659,29 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
         {/* ================= COLUNA DIREITA (MEDIX SIDE PANEL) ================= */}
         <aside className="bento-col-side">
-          {/* Agenda de Hoje + Mini-Calendario Semanal */}
+          {pendencias.length > 0 && (
+            <section className="bento-card">
+              <div className="bento-card-head"><h2 className="bento-card-title">Precisa de você</h2></div>
+              <div className="hj-precisa">
+                {pendencias.map((p) => (
+                  <div key={p.kind}>
+                    <div><strong>{p.titulo}</strong><span>{p.valor > 0 ? `${formatCurrency(p.valor)} em jogo` : "Sem valor informado"}</span></div>
+                    <button type="button" className="btn btn-secondary" onClick={() => verNaFila(p.kind)}>{p.acao}</button>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
           <section className="bento-card">
-            <div className="bento-card-head">
-              <h2 className="bento-card-title">Agenda de hoje</h2>
-              <span className="bento-delta is-neutral">{today.total} horários</span>
+            <div className="bento-card-head"><h2 className="bento-card-title">Dinheiro de hoje</h2></div>
+            <div className="hj-dinheiro">
+              <strong className="hj-valor">{formatCurrency(today.guaranteedCents)}</strong>
+              <span>garantidos de {formatCurrency(today.expectedRevenueCents)} previstos</span>
+              <div className="hj-barra" aria-hidden="true"><span style={{ width: `${garantido}%` }} /></div>
+              <span>{kpis.depositProtectionRatePct}% dos horários com sinal no Pix</span>
+              <button type="button" className="hj-link" onClick={() => navigate(adminPathFor("financeiro"))}>Ver financeiro</button>
             </div>
-
-            <div className="bento-week-strip" aria-label="Semana atual">
-              {weekStrip.map((d) => (
-                <div
-                  key={`${d.dow}-${d.day}`}
-                  className={`bento-week-day${d.isToday ? " is-today" : ""}`}
-                >
-                  <span className="bento-week-dow">{d.dow}</span>
-                  <span className="bento-week-num">{String(d.day).padStart(2, "0")}</span>
-                </div>
-              ))}
-            </div>
-
-            <div className="bento-today-list">
-              {today.appointments.slice(0, 5).map((appt) => {
-                const st = APPT_STATUS_META[appt.status] || { label: appt.status, tone: "neutral" };
-                return (
-                  <button
-                    key={appt.id}
-                    type="button"
-                    className="bento-today-item"
-                    onClick={() => navigate(adminPathFor("agenda"))}
-                  >
-                    <span className="bento-today-time">{appt.time}</span>
-                    <div className="bento-today-info">
-                      <strong>{appt.patient?.name || appt.title}</strong>
-                      <span>{appt.service?.name || appt.professional?.name || ''}</span>
-                    </div>
-                    <span className={`bento-dot-pill is-${st.tone}`}>{st.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            <button
-              type="button"
-              className="bento-full-dark-btn"
-              onClick={() => navigate(adminPathFor("agenda"))}
-            >
-              <CalendarClock size={15} strokeWidth={2} />
-              <span>Abrir Agenda Blindada</span>
-            </button>
           </section>
 
           {/* Funil Comercial Compacto */}

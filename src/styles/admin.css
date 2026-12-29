@@ -1966,9 +1966,9 @@ html.sem-transicao *::after {
 }
 
 .rx-filter-pill.is-active {
-  background-color: var(--tinta-1);
+  background-color: var(--acao);
   border-color: var(--tinta-1);
-  color: var(--fundo);
+  color: var(--acao-texto);
 }
 
 .rx-filter-count {
@@ -2743,8 +2743,8 @@ html.sem-transicao *::after {
 }
 
 .ag-chip.is-active {
-  background-color: var(--tinta-1);
-  color: var(--superficie);
+  background-color: var(--acao);
+  color: var(--acao-texto);
   border-color: var(--tinta-1);
 }
 
@@ -3360,8 +3360,8 @@ html.sem-transicao *::after {
 }
 
 .ag-inline-toggle button.is-active {
-  background-color: var(--tinta-1);
-  color: var(--superficie);
+  background-color: var(--acao);
+  color: var(--acao-texto);
   border-color: var(--tinta-1);
 }
 

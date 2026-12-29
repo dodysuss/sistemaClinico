@@ -12,44 +12,52 @@
 }
 
 :root {
-  --azul-fundo-2: #7a444a;
-  --azul-fundo-1: #a5686d;
+  --azul-fundo-2: #4b3290;
+  --azul-fundo-1: #8a6ad6;
   --pulso-suave: #ffe8eb;
   --pulso: #ff4d63;
   --fonte-codigo: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-  /* Superficies claras — Canvas creme + Cards brancos puros + Sidebar escura fixa */
-  --fundo: #f6efea;
-  --sidebar-bg: #ffffff;
-  --sidebar-surface: #f7f1ed;
-  --sidebar-ink: #2a1f20;
-  --sidebar-muted: #776a69;
-  --sidebar-line: rgba(29, 22, 20, 0.07);
+  /* Superficies claras — fundo lilás, cartões de vidro e menu roxo */
+  --fundo: #f1ecfb;
+  --sidebar-bg: rgba(45, 31, 79, 0.9);
+  --sidebar-surface: rgba(255, 255, 255, 0.1);
+  --sidebar-ink: #ffffff;
+  --sidebar-muted: #cfc3ec;
+  --sidebar-line: rgba(255, 255, 255, 0.14);
   --superficie: #ffffff;
-  --superficie-escura: #8a5056;
-  --superficie-escura-2: #9c6065;
-  --rebaixo: #f9f5f2;
-  --hover: #f5ede8;
-  --backdrop: rgba(26, 18, 16, 0.46);
+  --superficie-escura: #4b3585;
+  --superficie-escura-2: #5d45a0;
+  --rebaixo: #f6f3fd;
+  --hover: #ece5fa;
+  --backdrop: rgba(33, 23, 58, 0.42);
+
+  /* Vidro: cartões translúcidos sobre o fundo com manchas suaves (ver vidro.css) */
+  --vidro: rgba(255, 255, 255, 0.66);
+  --vidro-forte: rgba(255, 255, 255, 0.82);
+  --vidro-borda: rgba(255, 255, 255, 0.85);
+  --mancha-1: rgba(178, 148, 246, 0.5);
+  --mancha-2: rgba(240, 196, 236, 0.42);
+  --mancha-3: rgba(186, 160, 248, 0.42);
 
   /* Tintas com contraste AA/AAA */
-  --tinta-1: #2a1f20;
-  --tinta-2: #5c4f4f;
-  --tinta-3: #8a7d7b;
+  --tinta-1: #211b2e;
+  --tinta-2: #50476a;
+  --tinta-3: #645b7f;
 
   /* Divisores e bordas sutis (contraste vem das superficies, nao de linhas grossas) */
-  --linha: rgba(29, 22, 20, 0.07);
-  --linha-forte: rgba(29, 22, 20, 0.14);
-  --scroll-thumb: rgba(141, 134, 132, 0.28);
-  --scroll-thumb-hover: rgba(141, 134, 132, 0.5);
+  --linha: rgba(60, 40, 110, 0.11);
+  --linha-forte: rgba(60, 40, 110, 0.22);
+  --scroll-thumb: rgba(107, 75, 184, 0.28);
+  --scroll-thumb-hover: rgba(107, 75, 184, 0.5);
 
-  /* Acao primaria: rosé da logo */
-  --acao: #93575c;
-  --acao-hover: #7d464b;
-  --acao-suave: #f7eae8;
+  /* Acao primaria: roxo */
+  --acao: #6b4bb8;
+  --acao-hover: #573a9e;
+  --acao-suave: #ebe3fb;
   --acao-texto: #ffffff;
-  --lima: #f0dcd9;
-  --lima-hover: #e8cdc9;
-  --lima-tinta: #7a444a;
+  --lima: #e2d7fa;
+  --lima-hover: #d6c5f8;
+  --lima-tinta: #43287f;
   --coral: #ff5a6a;
   --coral-suave: #fff0f1;
   --coral-tinta: #c42339;
@@ -71,17 +79,17 @@
   /* Acentos editoriais suaves */
   --pastel-menta: #ddf6e9;
   --pastel-menta-ink: #0c6a42;
-  --pastel-azul: #f5e6e4;
-  --pastel-azul-ink: #7d464b;
+  --pastel-azul: #e2d7fa;
+  --pastel-azul-ink: #43287f;
   --pastel-coral: #ffe9eb;
   --pastel-coral-ink: #b8213a;
   --pastel-sol: #fff4d6;
   --pastel-sol-ink: #7a4b00;
-  --pastel-mineral: #f3eeea;
-  --pastel-mineral-ink: #4d4343;
+  --pastel-mineral: #eeebf5;
+  --pastel-mineral-ink: #484158;
 
   /* Foco acessivel */
-  --foco: #93575c;
+  --foco: #573a9e;
 
   /* Tipografia */
   --fonte-titulo: "Manrope Variable", "Manrope", system-ui, -apple-system, sans-serif;
@@ -127,10 +135,10 @@
   --z-aviso: 50;
 
   /* Sombras macias apenas para elementos flutuantes */
-  --sombra-sm: 0 1px 2px rgba(29, 22, 20, 0.04);
-  --sombra-card: 0 1px 2px rgba(29, 22, 20, 0.03), 0 8px 24px -14px rgba(29, 22, 20, 0.10);
-  --sombra-elevada: 0 18px 40px -16px rgba(29, 22, 20, 0.20);
-  --sombra-flutuante: 0 28px 60px -18px rgba(29, 22, 20, 0.30);
+  --sombra-sm: 0 1px 2px rgba(45, 31, 79, 0.04);
+  --sombra-card: 0 1px 2px rgba(45, 31, 79, 0.03), 0 8px 24px -14px rgba(45, 31, 79, 0.10);
+  --sombra-elevada: 0 18px 40px -16px rgba(45, 31, 79, 0.20);
+  --sombra-flutuante: 0 28px 60px -18px rgba(45, 31, 79, 0.30);
 
   /* ========================================================================
      Tokens da Landing Page Clinical (Paleta Padrao: Azul Clinico)
@@ -180,35 +188,42 @@
 [data-theme="dark"] {
   --pulso-suave: #3a1a20;
   --pulso: #ff6b7e;
-  --fundo: #141011;
-  --sidebar-bg: #1c1718;
-  --sidebar-surface: #282122;
-  --sidebar-ink: #f6efea;
-  --sidebar-muted: #a39694;
-  --sidebar-line: rgba(255, 255, 255, 0.07);
-  --superficie: #1c1718;
-  --superficie-escura: #7d464b;
-  --superficie-escura-2: #935a5f;
-  --rebaixo: #262021;
-  --hover: #2f2728;
-  --backdrop: rgba(8, 5, 5, 0.7);
+  --fundo: #15111f;
+  --sidebar-bg: rgba(36, 26, 60, 0.86);
+  --sidebar-surface: rgba(255, 255, 255, 0.08);
+  --sidebar-ink: #f5f1ff;
+  --sidebar-muted: #b8add4;
+  --sidebar-line: rgba(255, 255, 255, 0.1);
+  --superficie: #211a31;
+  --superficie-escura: #4b3585;
+  --superficie-escura-2: #5d45a0;
+  --rebaixo: #2a223d;
+  --hover: #342a4b;
+  --backdrop: rgba(9, 6, 16, 0.66);
 
-  --tinta-1: #f6efea;
-  --tinta-2: #bdb0ae;
-  --tinta-3: #8f8280;
+  --vidro: rgba(46, 36, 70, 0.62);
+  --vidro-forte: rgba(38, 29, 58, 0.86);
+  --vidro-borda: rgba(255, 255, 255, 0.1);
+  --mancha-1: rgba(107, 75, 184, 0.34);
+  --mancha-2: rgba(150, 70, 140, 0.16);
+  --mancha-3: rgba(87, 58, 158, 0.32);
+
+  --tinta-1: #f3effc;
+  --tinta-2: #c2b8da;
+  --tinta-3: #9f94bb;
 
   --linha: rgba(255, 255, 255, 0.08);
   --linha-forte: rgba(255, 255, 255, 0.16);
-  --scroll-thumb: rgba(179, 172, 170, 0.24);
-  --scroll-thumb-hover: rgba(179, 172, 170, 0.45);
+  --scroll-thumb: rgba(184, 173, 212, 0.24);
+  --scroll-thumb-hover: rgba(184, 173, 212, 0.45);
 
-  --acao: #b06f75;
-  --acao-hover: #c2858a;
-  --acao-suave: #3a2628;
+  --acao: #7f5fd0;
+  --acao-hover: #9173dc;
+  --acao-suave: #33274f;
   --acao-texto: #ffffff;
-  --lima: #e3b3b5;
-  --lima-hover: #ecc8c9;
-  --lima-tinta: #2a1719;
+  --lima: #cbb8f7;
+  --lima-hover: #d9cbfa;
+  --lima-tinta: #26174a;
   --coral: #ff7383;
   --coral-suave: #35181d;
   --coral-tinta: #ffb3bd;
@@ -228,16 +243,16 @@
 
   --pastel-menta: #163325;
   --pastel-menta-ink: #86efac;
-  --pastel-azul: #3d282a;
-  --pastel-azul-ink: #f0c9ca;
+  --pastel-azul: #382a5a;
+  --pastel-azul-ink: #dccffb;
   --pastel-coral: #3a1a20;
   --pastel-coral-ink: #ffc2ca;
   --pastel-sol: #36290f;
   --pastel-sol-ink: #ffd88a;
-  --pastel-mineral: #2f2829;
-  --pastel-mineral-ink: #ddd3d0;
+  --pastel-mineral: #2e2740;
+  --pastel-mineral-ink: #d8d0ea;
 
-  --foco: #e3a9ac;
+  --foco: #c3adf8;
 
   --sombra-sm: 0 2px 8px rgba(0, 0, 0, 0.3);
   --sombra-card: 0 6px 22px -6px rgba(0, 0, 0, 0.4);
@@ -269,6 +284,18 @@
   --cl-tinta-3: rgba(17, 19, 24, 0.56);
   --cl-brilho: #c9d2e3;
   --cl-borda: rgba(17, 19, 24, 0.11);
+}
+
+/* Paleta Curada 1: Roxo e lilás (padrão das clínicas novas) */
+.cl[data-palette="roxo"] {
+  --cl-cor: #6b4bb8;
+  --cl-escura: #2d1f4f;
+  --cl-suave: #f1ecfb;
+  --cl-tinta: #211b2e;
+  --cl-tinta-2: rgba(33, 27, 46, 0.78);
+  --cl-tinta-3: rgba(33, 27, 46, 0.66);
+  --cl-brilho: #d6c5f8;
+  --cl-borda: rgba(60, 40, 110, 0.13);
 }
 
 /* Paleta Curada 4: Rosé (cores da logo) */

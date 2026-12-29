@@ -1,10 +1,11 @@
 /** Paletas do site e das páginas do paciente. As cores ficam em styles/tokens.css, em .cl[data-palette]. */
 import type { CSSProperties } from "react";
 
-export type Paleta = "rose" | "azul" | "verde" | "vinho" | "grafite";
+export type Paleta = "roxo" | "rose" | "azul" | "verde" | "vinho" | "grafite";
 
 /** `chave` é o que fica gravado na clínica; `id` é o nome da paleta no CSS. */
 export const PALETAS: Array<{ id: Paleta; chave: string; label: string; cor: string }> = [
+  { id: "roxo", chave: "roxo", label: "Roxo e lilás", cor: "#6b4bb8" },
   { id: "rose", chave: "rose", label: "Rosé", cor: "#93575c" },
   { id: "azul", chave: "azul", label: "Azul Clínico", cor: "#1a5cff" },
   { id: "verde", chave: "esmeralda", label: "Esmeralda Saúde", cor: "#0f766e" },

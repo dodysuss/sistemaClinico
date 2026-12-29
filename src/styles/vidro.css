@@ -1,0 +1,182 @@
+/* ==========================================================================
+   Vidro: aparência do painel (roxo e lilás). Carregado por último no main.tsx.
+   Os cartões são só translúcidos: backdrop-filter neles prenderia as janelas
+   fixas abertas de dentro e pesaria no celular. O desfoque de verdade fica no
+   menu, nas barras flutuantes e atrás das janelas.
+   ========================================================================== */
+
+/* ---------- Fundo com manchas suaves ---------- */
+html:has(.pulso-shell) { background: var(--fundo); }
+body:has(.pulso-shell),
+body:has(.pulso-shell) #root { background: transparent; }
+body:has(.pulso-shell)::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(620px 460px at 88% -4%, var(--mancha-1), transparent 72%),
+    radial-gradient(560px 520px at 46% 34%, var(--mancha-2), transparent 74%),
+    radial-gradient(680px 520px at 24% 104%, var(--mancha-3), transparent 72%);
+}
+.pulso-shell.fx-shell,
+.pulso-shell .fx-content-col,
+.pulso-shell .fx-main { background: transparent; }
+
+/* ---------- Cartões ---------- */
+.pulso-shell :is(.panel, .kpi-card, .at-kpi, .bento-card, .bento-kpi-card, .fr-card, .rel-kpi, .sr-kpi, .cs-card, .cs-col, .cstat, .radar-mini-stat, .sx-stat, .ag-waiting-panel, .ag-week-shell, .rel-days, .at-side-card):not(.panel-action):not(.is-hero) {
+  background: var(--vidro) !important;
+  border: 1px solid var(--vidro-borda) !important;
+  border-radius: var(--raio-card) !important;
+  box-shadow: var(--sombra-vidro) !important;
+}
+:root { --sombra-vidro: 0 14px 36px -18px rgba(75, 45, 150, 0.28); }
+[data-theme="dark"] { --sombra-vidro: 0 14px 36px -18px rgba(0, 0, 0, 0.6); }
+/* Cartão dentro de cartão não soma vidro. */
+.pulso-shell .panel .panel { box-shadow: none !important; }
+
+/* ---------- Menu ---------- */
+.pulso-shell .fx-sidebar {
+  --tinta-1: #ffffff;
+  --tinta-2: #e0d8f3;
+  --tinta-3: #c3b7e2;
+  --linha: var(--sidebar-line);
+  --linha-forte: rgba(255, 255, 255, 0.24);
+  --superficie: rgba(255, 255, 255, 0.18);
+  --rebaixo: rgba(255, 255, 255, 0.08);
+  --foco: #ffffff;
+  color: #ffffff;
+  border: 1px solid var(--sidebar-line);
+  border-radius: 28px;
+  background: var(--sidebar-bg);
+  box-shadow: 0 18px 44px -20px rgba(45, 31, 79, 0.6);
+}
+.pulso-shell .fx-nav-item,
+.pulso-shell .px-search,
+.pulso-shell .px-clinic,
+.pulso-shell .px-space,
+.pulso-shell .fx-sidebar .aj-btn,
+.pulso-shell .px-icon-btn { border-radius: 999px; }
+.pulso-shell .px-spaces { border-radius: 20px; }
+.pulso-shell .px-search { background: rgba(255, 255, 255, 0.1); border-color: rgba(255, 255, 255, 0.2); color: #e0d8f3; }
+.pulso-shell .fx-nav-item { width: 100%; border: 0; background: transparent; font-family: inherit; text-align: left; cursor: pointer; }
+.pulso-shell .fx-nav-item:hover { background: rgba(255, 255, 255, 0.1); }
+.pulso-shell .fx-nav-item.is-active { background: rgba(255, 255, 255, 0.2); color: #ffffff; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18); }
+.pulso-shell .fx-nav-badge { background: #d6c5f8; color: #2d1f4f; }
+.pulso-shell .fx-nav-seta { margin-left: auto; transition: transform 160ms ease; }
+.pulso-shell .fx-nav-item[aria-expanded="true"] .fx-nav-seta { transform: rotate(180deg); }
+.pulso-shell .fx-sidebar .aj-btn { background: rgba(255, 255, 255, 0.14); color: #ffffff; }
+.pulso-shell .fx-sidebar .aj-btn:hover { background: rgba(255, 255, 255, 0.22); }
+.pulso-shell .px-clinic-avatar { border-radius: 50%; background: #ffffff; color: #573a9e; }
+.pulso-shell .px-clinic-select option { color: #211b2e; background: #ffffff; }
+.pulso-shell .px-mobile-bar .aj-btn { border-radius: 999px; background: var(--lima); color: var(--lima-tinta); }
+.pulso-shell .px-mobile-bar .aj-btn:hover { background: var(--lima-hover); }
+
+/* ---------- Botões em pílula ---------- */
+:is(.btn, .btn-primary, .btn-secondary, .btn-ghost, .btn-danger, .btn-ok, .btn-sm, .bento-pill-btn, .bento-mini-pill, .bento-full-dark-btn, .bento-link-btn) { border-radius: 999px !important; }
+.pulso-icon-btn { border-radius: 50% !important; }
+.pulso-shell .btn-primary:not(:disabled) { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 8px 18px -10px var(--acao); }
+
+/* Abas e botões de escolha */
+.pulso-shell :is(.ag-segmented, .cad-abas, .rl-abas, .fin-abas, .seg-tabs, .ct-tabs, .cx-tipos),
+.pulso-shell :is(.ag-segmented, .cad-abas, .rl-abas, .fin-abas, .seg-tabs, .ct-tabs, .cx-tipos) button { border-radius: 999px !important; }
+.pulso-shell :is(.ag-segmented, .cad-abas, .rl-abas, .fin-abas, .seg-tabs, .ct-tabs, .cx-tipos) { background: var(--vidro); border: 1px solid var(--vidro-borda); }
+
+.pulso-shell :is(.cad-abas, .fin-abas, .cx-tipos) { border-radius: 28px !important; }
+.pulso-shell .rl-menu button { border-radius: 999px; }
+.pulso-shell .at-page > .page-head { margin-bottom: 12px; }
+
+.pulso-shell :is(.ag-inline-toggle, .ag-inline-toggle button, .ag-kind-toggle, .ag-kind-toggle button, .ag-mode-seg, .ag-mode-seg button) { border-radius: 999px !important; }
+.pulso-shell .fx-sidebar > :not(.fx-nav) { flex-shrink: 0; }
+
+/* ---------- Janelas ---------- */
+.at-modal { border-radius: 28px; }
+
+/* ---------- Tela Hoje ---------- */
+.hj-proximo { display: grid; gap: 14px; }
+.hj-linha { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; color: var(--tinta-2); font-size: 14px; }
+.hj-pessoa { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.hj-pessoa h2 { margin: 0; font-size: 20px; line-height: 1.2; letter-spacing: -0.02em; color: var(--tinta-1); }
+.hj-pessoa p { margin: 3px 0 0; font-size: 14px; color: var(--tinta-2); }
+.hj-inicial { display: grid; place-items: center; flex: none; width: 48px; height: 48px; border-radius: 50%; background: var(--superficie); box-shadow: inset 0 0 0 1.5px var(--lima-hover); color: var(--acao); font-weight: 750; }
+[data-theme="dark"] .hj-inicial { color: var(--lima); }
+.hj-alergia { display: flex; align-items: center; gap: 10px; padding: 11px 14px; border-radius: 16px; background: #fde8ea; color: #9b1c2e; font-size: 14px; font-weight: 650; }
+[data-theme="dark"] .hj-alergia { background: #431c26; color: #ffc2ca; }
+.hj-acoes { display: flex; flex-wrap: wrap; gap: 8px; }
+.hj-precisa { display: grid; }
+.hj-precisa > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid var(--linha); }
+.hj-precisa > div:first-child { border-top: 0; padding-top: 0; }
+.hj-precisa strong { display: block; font-size: 14px; color: var(--tinta-1); }
+.hj-precisa span { font-size: 13px; color: var(--tinta-2); }
+.hj-valor { font: 750 28px/1.1 var(--fonte-titulo); letter-spacing: -0.03em; color: var(--tinta-1); font-variant-numeric: tabular-nums; }
+.hj-dinheiro { display: grid; gap: 8px; font-size: 13.5px; color: var(--tinta-2); }
+.hj-barra { height: 8px; border-radius: 999px; background: var(--lima); overflow: hidden; }
+.hj-barra > span { display: block; height: 100%; border-radius: inherit; background: var(--acao); }
+.hj-link { justify-self: start; padding: 4px 0; border: 0; background: none; color: var(--acao-hover); font: inherit; font-weight: 650; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.pulso-shell .hj-kpis { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+
+/* ==========================================================================
+   Site público e páginas do paciente. Tudo sai das cores da paleta escolhida
+   em Cores do site, então o vidro acompanha qualquer uma delas.
+   ========================================================================== */
+body:not(:has(.pulso-shell)) .cl {
+  --cl-vidro: color-mix(in srgb, #ffffff 68%, transparent);
+  --cl-vidro-borda: rgba(255, 255, 255, 0.9);
+  --cl-nav-bg: rgba(255, 255, 255, 0.72);
+  --cl-barra-bg: rgba(255, 255, 255, 0.78);
+  --cl-flutua-bg: rgba(255, 255, 255, 0.78);
+  --cl-sombra-vidro: 0 18px 44px -26px color-mix(in srgb, var(--cl-cor) 60%, transparent);
+  position: relative;
+  isolation: isolate;
+  min-height: 100vh;
+  background-color: var(--cl-suave);
+}
+body:not(:has(.pulso-shell)) .cl::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(720px 520px at 92% 4%, color-mix(in srgb, var(--cl-cor) 26%, transparent), transparent 72%),
+    radial-gradient(640px 560px at 4% 46%, color-mix(in srgb, var(--cl-brilho) 42%, transparent), transparent 74%),
+    radial-gradient(760px 560px at 70% 108%, color-mix(in srgb, var(--cl-cor) 20%, transparent), transparent 72%);
+}
+body:not(:has(.pulso-shell)) .cl :is(.cl-hero, .cl-faixa, .cl-fundo-suave) { background: transparent; }
+body:not(:has(.pulso-shell)) .cl :is(.cl-etapa, .cl-depo-lista figure:not(.grande), .cl-faq details, .cl-prof, .cl-cartoes article, .cl-fatos li, .cl-pt-sheet) {
+  background-color: var(--cl-vidro);
+  border: 1px solid var(--cl-vidro-borda);
+  box-shadow: var(--cl-sombra-vidro);
+}
+body:not(:has(.pulso-shell)) .cl .cl-pt-bar { background-color: var(--cl-nav-bg); }
+body:not(:has(.pulso-shell)) .cl .cl-faq details[open] { background-color: rgba(255, 255, 255, 0.86); }
+body:not(:has(.pulso-shell)) .cl .cl-etapa-visual { background: color-mix(in srgb, var(--cl-cor) 7%, transparent); }
+body:not(:has(.pulso-shell)) .cl .cl-sec { background-color: rgba(255, 255, 255, 0.78); border-color: var(--cl-vidro-borda); }
+.cl .cl-cta { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 12px 28px -12px var(--cl-cor); }
+.cl :is(.cl-bk-link-btn, .cl-bk-icon-btn, .cl-bk-mini-copy, .cl-slot-chip, .cl-step-pill, .cl-pt-ghost-btn, .cl-pt-link-btn, .cl-pt-slot-btn, .cl-pt-dark-cta, .cl-pt-danger-btn, .cl-pt-toggle-chip) { border-radius: 999px; }
+
+/* ---------- Desfoque só onde algo passa por trás ---------- */
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .pulso-shell .fx-sidebar,
+  .bi,
+  .pulso-shell .px-mobile-bar { -webkit-backdrop-filter: blur(20px) saturate(1.3); backdrop-filter: blur(20px) saturate(1.3); }
+  body:not(:has(.pulso-shell)) .cl :is(.cl-nav, .cl-barra, .cl-flutua, .cl-pt-bar) { -webkit-backdrop-filter: blur(18px) saturate(1.3); backdrop-filter: blur(18px) saturate(1.3); }
+  .at-modal-backdrop, .cmd-backdrop { -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+}
+
+/* ---------- Sem transparência: aparelho sem suporte ou pessoa que pediu menos ---------- */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root { --vidro: #ffffff; --vidro-forte: #ffffff; --sidebar-bg: #2d1f4f; }
+  [data-theme="dark"] { --vidro: #211a31; --vidro-forte: #211a31; --sidebar-bg: #241a3c; }
+  body:not(:has(.pulso-shell)) .cl { --cl-vidro: #ffffff; --cl-nav-bg: #ffffff; --cl-barra-bg: #ffffff; --cl-flutua-bg: #ffffff; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root { --vidro: #ffffff; --vidro-forte: #ffffff; --sidebar-bg: #2d1f4f; }
+  [data-theme="dark"] { --vidro: #211a31; --vidro-forte: #211a31; --sidebar-bg: #241a3c; }
+  body:not(:has(.pulso-shell)) .cl { --cl-vidro: #ffffff; --cl-nav-bg: #ffffff; --cl-barra-bg: #ffffff; --cl-flutua-bg: #ffffff; }
+  body:has(.pulso-shell)::before, body:not(:has(.pulso-shell)) .cl::before { display: none; }
+  .cl :is(.cl-nav, .cl-barra, .cl-flutua, .cl-pt-bar), .pulso-shell .fx-sidebar, .bi, .pulso-shell .px-mobile-bar, .at-modal-backdrop, .cmd-backdrop { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+}
+@media print { body:has(.pulso-shell)::before, .cl::before { display: none; } }
+.bento-sub.is-dia::first-letter { text-transform: uppercase; }

@@ -175,7 +175,7 @@ export function seedDatabase(db, { force = false, now = new Date(), withDemoUser
         hero_headline: "Seu plano de estética claro já na primeira avaliação.",
         hero_subheadline:
           "Escolha seu horário real agora mesmo, garanta a vaga com sinal abatido na consulta e chegue com a pré-triagem pronta.",
-        palette: "azul",
+        palette: "roxo",
         primary_color: "#1a5cff",
         phone: "(11) 3082-4410",
         whatsapp: "5511998423100",

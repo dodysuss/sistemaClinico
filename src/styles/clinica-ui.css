@@ -106,9 +106,9 @@
 .c-coral { --eq: var(--t-lilas) !important; --eq-suave: var(--t-lilas-s) !important; }
 /* Gráfico do caixa: "falta evitada" em dourado, legenda em bolinha */
 .bento-stat-pill { width: 12px !important; height: 12px !important; border-radius: 50% !important; flex: none; }
-.bento-stat-pill.is-blue { background-color: #f3d6a8 !important; }
-.bento-bar-a { fill: color-mix(in srgb, #f3d6a8 50%, transparent) !important; }
-.bento-bar-a.is-sel { fill: #f3d6a8 !important; }
+.bento-stat-pill.is-blue { background-color: #e2c8f4 !important; }
+.bento-bar-a { fill: color-mix(in srgb, #e2c8f4 50%, transparent) !important; }
+.bento-bar-a.is-sel { fill: #e2c8f4 !important; }
 .bento-dark-stat { align-items: center !important; }
 /* "Faltou": texto vermelho sobre fundo suave, sem contorno */
 .ag-step-btn.is-danger-step { border-color: transparent !important; background: var(--erro-suave) !important; color: var(--erro) !important; }
