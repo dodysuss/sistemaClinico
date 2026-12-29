@@ -320,7 +320,7 @@ export function createAutomacoes(db, { wa, log = console, pausaMs = 6000 }) {
     rodando = true;
     let enviadas = 0;
     try {
-      const ids = db.prepare("SELECT DISTINCT clinic_id FROM message_automations WHERE enabled_at IS NOT NULL").all();
+      const ids = db.prepare("SELECT DISTINCT a.clinic_id FROM message_automations a JOIN clinics c ON c.id = a.clinic_id WHERE a.enabled_at IS NOT NULL AND c.suspensa_em IS NULL").all();
       for (const { clinic_id: clinicId } of ids) {
         const { horaInicio, horaFim } = configDe(clinicId);
         const hora = Number(toSaoPauloIso(agora).slice(11, 13));

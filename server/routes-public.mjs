@@ -164,9 +164,9 @@ function formatServicePublic(srv) {
 
 function findClinicBySlugOrDefault(db, slug) {
   if (slug && slug !== "default") {
-    return db.prepare("SELECT * FROM clinics WHERE slug = ? OR id = ? LIMIT 1").get(slug, slug);
+    return db.prepare("SELECT * FROM clinics WHERE (slug = ? OR id = ?) AND suspensa_em IS NULL LIMIT 1").get(slug, slug);
   }
-  return db.prepare("SELECT * FROM clinics ORDER BY is_demo DESC, created_at ASC LIMIT 1").get();
+  return db.prepare("SELECT * FROM clinics WHERE suspensa_em IS NULL ORDER BY is_demo DESC, created_at ASC LIMIT 1").get();
 }
 
 /**
@@ -497,6 +497,7 @@ export function createPublicRouter(db) {
         SELECT id, slug, name, specialty, tagline, palette, primary_color,
                city, state, hero_image, google_rating, google_reviews_count, is_demo
         FROM clinics
+        WHERE suspensa_em IS NULL
         ORDER BY is_demo DESC, created_at ASC
       `)
       .all();

@@ -110,6 +110,35 @@ export interface AuthUser {
   avatarUrl?: string;
   totpEnabled?: boolean;
   totpVerifiedAt?: string | null;
+  /** Administra o sistema inteiro: cadastra e suspende empresas. */
+  donoSistema?: boolean;
+}
+
+export interface Empresa {
+  id: string;
+  slug: string;
+  nome: string;
+  cidade: string;
+  uf: string;
+  criadaEm: string;
+  minha: boolean;
+  equipe: number;
+  suspensaEm: string | null;
+  responsavel: { nome: string; email: string } | null;
+  convite: { expiraEm: string | null; vencido: boolean } | null;
+  situacao: "ativa" | "aguardando" | "suspensa";
+}
+export interface ConviteEmpresa {
+  link: string;
+  expiraEm: string;
+  soNaRede: boolean;
+}
+export interface ConviteInfo {
+  empresa: string;
+  nome: string;
+  email: string;
+  temConta: boolean;
+  expiraEm: string;
 }
 
 /** Telas que o papel "atendente" (multiatendimento) pode abrir. O servidor tambem barra o resto. */
@@ -138,6 +167,7 @@ export interface ClinicBrief {
   city?: string;
   state?: string;
   isDemo?: boolean;
+  suspensa?: boolean;
   whatsapp?: string;
   phone?: string;
   email?: string;
@@ -1932,6 +1962,21 @@ export interface FotosDaClinica {
 
 export const api = {
   /* ---------- AUTH ---------- */
+  empresas: {
+    listar: () => request<{ empresas: Empresa[] }>("/api/admin/empresas"),
+    criar: (body: { nome: string; cidade: string; uf: string; minha: boolean; responsavel: string; email: string }) =>
+      request<{ id: string; convite: ConviteEmpresa | null; empresas: Empresa[] }>("/api/admin/empresas", { method: "POST", body }),
+    convidar: (id: string, body: { responsavel: string; email: string }) =>
+      request<{ convite: ConviteEmpresa; empresas: Empresa[] }>(`/api/admin/empresas/${encodeURIComponent(id)}/convite`, { method: "POST", body }),
+    suspender: (id: string, suspensa: boolean) =>
+      request<{ empresas: Empresa[] }>(`/api/admin/empresas/${encodeURIComponent(id)}/suspensao`, { method: "PUT", body: { suspensa } }),
+    apagar: (id: string) => request<{ empresas: Empresa[] }>(`/api/admin/empresas/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  },
+  convite: {
+    ver: (token: string) => request<ConviteInfo>(`/api/auth/convite/${encodeURIComponent(token)}`, { includeClinic: false }),
+    aceitar: (token: string, body: { nome: string; senha: string }) =>
+      request<{ ok: boolean; entrou: boolean; clinicId: string }>(`/api/auth/convite/${encodeURIComponent(token)}`, { method: "POST", body, includeClinic: false }),
+  },
   auth: {
     me: () => request<AuthMeResponse>("/api/auth/me", { includeClinic: false }),
     setup: (data: { name: string; email: string; password: string; setupToken?: string }) =>

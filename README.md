@@ -287,6 +287,12 @@ node scripts/usuario.mjs --email voce@clinica.com --senha 'SenhaNovaForte!2026'
 
 No Docker: `docker exec -it pulso node scripts/usuario.mjs --email voce@clinica.com --senha '...'`.
 
+### Várias empresas no mesmo sistema
+
+Quem fez a instalação vê a tela **Empresas**: cadastra outra clínica (vazia) e manda o link para a pessoa responsável criar a senha dela. Cada empresa só enxerga os próprios dados, e quem administra o sistema não vê os pacientes das outras. Suspender tira a empresa do ar sem apagar nada.
+
+Para passar essa administração a outra conta: `node scripts/usuario.mjs --email outra@clinica.com --senha '...' --dono-do-sistema`.
+
 ## Comandos disponíveis
 
 | Comando | Uso |

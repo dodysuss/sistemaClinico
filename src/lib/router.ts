@@ -8,6 +8,7 @@ export type AdminSection =
   | "financeiro"
   | "site"
   | "agencia"
+  | "empresas"
   | "pacientes"
   | "conversas"
   | "configuracoes"
@@ -32,6 +33,7 @@ export type AppRoute =
   | { kind: "triage"; token: string }
   | { kind: "proposal"; token: string }
   | { kind: "assinar"; token: string }
+  | { kind: "convite"; token: string }
   | { kind: "admin"; section: AdminSection; id?: string };
 
 const ADMIN_SECTIONS: Record<string, AdminSection> = {
@@ -47,6 +49,7 @@ const ADMIN_SECTIONS: Record<string, AdminSection> = {
   site: "site",
   estudio: "site",
   agencia: "agencia",
+  empresas: "empresas",
   webhooks: "agencia",
   pacientes: "pacientes",
   clientes: "pacientes",
@@ -107,6 +110,9 @@ export function parseRoute(pathname: string): AppRoute {
   }
   if (first === "assinar" && second) {
     return { kind: "assinar", token: decodeURIComponent(second) };
+  }
+  if (first === "convite" && second) {
+    return { kind: "convite", token: decodeURIComponent(second) };
   }
   if (first === "admin") {
     const mapped = ADMIN_SECTIONS[(second || "").toLowerCase()] || "dashboard";

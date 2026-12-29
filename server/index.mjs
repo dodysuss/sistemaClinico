@@ -6,7 +6,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import cors from "cors";
 import express from "express";
-import { createActiveClinicMiddleware, createAuthRouter, createRateLimiter, createRequireAuth, hardenInstallation } from "./auth.mjs";
+import { createActiveClinicMiddleware, createAuthRouter, createRateLimiter, createRequireAuth, ensureEmpresasSchema, hardenInstallation } from "./auth.mjs";
+import { createConviteRouter, createEmpresasRouter } from "./empresas.mjs";
 import { createClinicalRedactor, createDiaRouter } from "./dia.mjs";
 import { backfillClinicMembers, getDb, openDatabase } from "./db.mjs";
 import { createAdminRouter } from "./routes-admin.mjs";
@@ -73,6 +74,7 @@ export function createApp({
   }
   backfillClinicMembers(db);
   ensurePrimeiroAcessoSchema(db);
+  ensureEmpresasSchema(db);
   ensureMidiaSchema(db);
   ensureSiteSchema(db);
   hardenInstallation(db, { log: silent ? {} : console });
@@ -138,11 +140,14 @@ export function createApp({
   });
 
   // Rotas de autenticacao e rotas publicas
+  app.use("/api/auth/convite", createConviteRouter(db));
   app.use("/api/auth", createAuthRouter(db, { rateLimiter }));
   app.use("/api/public/whatsapp", createWhatsAppWebhookRouter(db, wa));
   app.use("/api/public/assinar", assinaturas.publico);
   app.use("/api/public", createPublicRouter(db));
   app.use("/api/admin", createClinicalRedactor());
+  // Antes das rotas de clínica: aqui vale quem administra o sistema, não a clínica aberta.
+  app.use("/api/admin/empresas", createEmpresasRouter(db));
   app.use(
     "/api/admin",
     createDiaRouter(db, { requireAuth: createRequireAuth(db), activeClinic: createActiveClinicMiddleware(db), examesDir, ai, wa }),
@@ -234,8 +239,8 @@ export function createApp({
         const m = req.path.match(/^\/(?:c\/([^/]+)(?:\/([a-z0-9-]+))?\/?)?$/);
         if (!m) return res.sendFile(indexHtml);
         const clinic = m[1]
-          ? db.prepare("SELECT * FROM clinics WHERE slug = ?").get(decodeURIComponent(m[1]))
-          : db.prepare("SELECT * FROM clinics ORDER BY is_demo DESC, created_at ASC LIMIT 1").get();
+          ? db.prepare("SELECT * FROM clinics WHERE slug = ? AND suspensa_em IS NULL").get(decodeURIComponent(m[1]))
+          : db.prepare("SELECT * FROM clinics WHERE suspensa_em IS NULL ORDER BY is_demo DESC, created_at ASC LIMIT 1").get();
         if (!clinic) return res.sendFile(indexHtml);
         const lugar = [clinic.city, clinic.state].filter(Boolean).join("/");
         const pagina = m[2] ? paginaPublica(clinic, m[2]) : null;

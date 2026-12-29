@@ -4,9 +4,13 @@
  *
  *   node scripts/usuario.mjs --email voce@clinica.com --senha 'SenhaForte!2026' [--nome "Dra. Ana"]
  *
- * O usuario vira dono de TODAS as clinicas da instalacao (use --clinica <id> para uma so).
+ * Conta nova vira dona das clinicas da instalacao (use --clinica <id> para uma so). As empresas
+ * cadastradas por convite ficam de fora: elas tem dono proprio.
+ * Conta que ja existe so troca a senha e o nome; as clinicas dela nao mudam (a nao ser com --clinica).
+ * --dono-do-sistema passa para esta conta a administracao do sistema (tela Empresas).
  * Senhas com menos de 10 caracteres so sao aceitas fora de producao (conta de teste local).
  */
+import { ensureEmpresasSchema } from "../server/auth.mjs";
 import { backfillClinicMembers, getDb, hashPassword, makeId, openDatabase } from "../server/db.mjs";
 
 function arg(name) {
@@ -33,10 +37,11 @@ if (password.length < 10) {
 
 const db = process.env.PULSO_DB_PATH ? openDatabase(process.env.PULSO_DB_PATH) : getDb();
 backfillClinicMembers(db);
+ensureEmpresasSchema(db);
 
 const clinics = onlyClinic
   ? db.prepare("SELECT id FROM clinics WHERE id = ? OR slug = ?").all(onlyClinic, onlyClinic)
-  : db.prepare("SELECT id FROM clinics ORDER BY created_at ASC").all();
+  : db.prepare("SELECT id FROM clinics WHERE empresa = 0 ORDER BY created_at ASC").all();
 if (!clinics.length) {
   console.error("Nenhuma clinica encontrada. Rode o servidor uma vez (npm start) para criar a base.");
   process.exit(1);
@@ -46,9 +51,9 @@ const now = new Date().toISOString();
 const existing = db.prepare("SELECT id FROM users WHERE lower(email) = ?").get(email);
 let userId = existing?.id;
 if (existing) {
-  db.prepare("UPDATE users SET password_hash = ?, active = 1, name = ? WHERE id = ?").run(
+  db.prepare("UPDATE users SET password_hash = ?, active = 1, name = COALESCE(?, name) WHERE id = ?").run(
     hashPassword(password),
-    name,
+    arg("nome") || null,
     userId,
   );
   db.prepare("DELETE FROM sessions WHERE user_id = ?").run(userId);
@@ -63,6 +68,10 @@ if (existing) {
 const member = db.prepare(
   "INSERT OR IGNORE INTO clinic_members (user_id, clinic_id, role, created_at) VALUES (?, ?, 'owner', ?)",
 );
-for (const c of clinics) member.run(userId, c.id, now);
+if (!existing || onlyClinic) for (const c of clinics) member.run(userId, c.id, now);
+if (process.argv.includes("--dono-do-sistema")) {
+  db.prepare("UPDATE users SET dono_sistema = (id = ?)").run(userId);
+}
+const total = db.prepare("SELECT COUNT(*) AS n FROM clinic_members WHERE user_id = ?").get(userId).n;
 
-console.log(`${existing ? "Atualizado" : "Criado"}: ${email} (dono de ${clinics.length} clinica(s)).`);
+console.log(`${existing ? "Atualizado" : "Criado"}: ${email} (${total} clinica(s)).`);

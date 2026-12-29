@@ -8,7 +8,7 @@
  */
 import express from "express";
 import { CBO_FORA_DA_LISTA, formatCbo, isAllowedCbo } from "./cbo.mjs";
-import { createActiveClinicMiddleware, createRequireAuth, hasAccess } from "./auth.mjs";
+import { createActiveClinicMiddleware, createRequireAuth, ehDonoDoSistema, hasAccess } from "./auth.mjs";
 import { makeId } from "./db.mjs";
 import { DEMO_EMAIL } from "./security.mjs";
 
@@ -47,7 +47,7 @@ export function statusPrimeiroAcesso(db, req) {
   const conta = (sql) => db.prepare(sql).get(clinic.id)?.n || 0;
 
   let modo = null;
-  if (soExemplo) modo = "criar";
+  if (soExemplo) modo = ehDonoDoSistema(db, user.id) ? "criar" : null;
   else if (!row.exemplo && !row.onboarding_done_at) modo = "completar";
 
   return {

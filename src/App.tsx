@@ -33,6 +33,8 @@ const ProposalPage = lazy(() =>
 // Novidades em tela cheia, antes do painel: só baixa quando aparece.
 const NovidadesTela = lazy(() => import("./components/novidades/NovidadesTela"));
 const AssinarPage = lazy(() => import("./pages/AssinarPage").then((m) => ({ default: m.AssinarPage })));
+const ConvitePage = lazy(() => import("./pages/ConvitePage").then((m) => ({ default: m.ConvitePage })));
+const AdminEmpresas = lazy(() => import("./pages/AdminEmpresas").then((m) => ({ default: m.AdminEmpresas })));
 const AdminDashboard = lazy(() =>
   import("./pages/AdminDashboard").then((m) => ({ default: m.AdminDashboard })),
 );
@@ -245,7 +247,7 @@ export const App: React.FC = () => {
           // só vale se esta pessoa tiver acesso a ela.
           const guardada = getStoredClinicId();
           const initialClinic =
-            (guardada && me.clinics?.some((c) => c.id === guardada) ? guardada : null) || me.activeClinicId || me.clinics?.[0]?.id || null;
+            (guardada && me.clinics?.some((c) => c.id === guardada && !c.suspensa) ? guardada : null) || me.activeClinicId || me.clinics?.[0]?.id || null;
           await loadAdminState(initialClinic);
           void verPrimeiroAcesso();
         }
@@ -385,6 +387,14 @@ export const App: React.FC = () => {
     return (
       <Suspense fallback={<ModuleFallback />}>
         <AssinarPage token={route.token} />
+      </Suspense>
+    );
+  }
+
+  if (route.kind === "convite") {
+    return (
+      <Suspense fallback={<ModuleFallback />}>
+        <ConvitePage token={route.token} />
       </Suspense>
     );
   }
@@ -545,6 +555,7 @@ export const App: React.FC = () => {
               onRefreshContext={refreshActive}
             />
           )}
+          {route.section === "empresas" && <AdminEmpresas onMudou={refreshActive} />}
           {route.section === "pacientes" && (
             <AdminPacientes key={route.id || "lista"} context={adminCtx} onRefreshContext={refreshActive} initialOpenId={route.id || null} />
           )}
@@ -564,7 +575,7 @@ export const App: React.FC = () => {
           {route.section === "contratos" && <AdminContratos context={adminCtx} soPaciente={space === "recepcao"} />}
           {route.section === "atendimentos" && <AdminAtendimentos context={adminCtx} space={space} accesses={accesses} />}
         </Suspense>
-      ) : (
+      ) : adminError ? null : (
         <div className="panel">
           <p className="panel-title">Carregando clínica ativa...</p>
           <p className="panel-sub">Sincronizando equipe, agenda e financeiro.</p>

@@ -160,11 +160,59 @@ export function addClinicMember(db, userId, clinicId, role = "owner") {
   ).run(userId, clinicId, role, new Date().toISOString());
 }
 
+/** Colunas e tabela de "Empresas". Roda ao iniciar, antes de qualquer consulta. */
+export function ensureEmpresasSchema(db) {
+  const colunas = (t) => db.prepare(`PRAGMA table_info(${t})`).all().map((c) => c.name);
+  const clinicas = colunas("clinics");
+  // suspensa_em: a equipe não entra e o site sai do ar. empresa: cadastrada por convite, não é de quem administra o sistema.
+  if (!clinicas.includes("suspensa_em")) db.exec("ALTER TABLE clinics ADD COLUMN suspensa_em TEXT DEFAULT NULL");
+  if (!clinicas.includes("empresa")) db.exec("ALTER TABLE clinics ADD COLUMN empresa INTEGER NOT NULL DEFAULT 0");
+  if (!colunas("users").includes("dono_sistema")) db.exec("ALTER TABLE users ADD COLUMN dono_sistema INTEGER NOT NULL DEFAULT 0");
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS empresa_convites (
+      id TEXT PRIMARY KEY,
+      clinic_id TEXT NOT NULL REFERENCES clinics(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      email TEXT NOT NULL,
+      token_hash TEXT UNIQUE NOT NULL,
+      expires_at TEXT NOT NULL,
+      used_at TEXT DEFAULT NULL,
+      used_by TEXT DEFAULT NULL,
+      created_by TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_empresa_convites_clinic ON empresa_convites (clinic_id);
+  `);
+}
+
+/**
+ * Quem administra o sistema inteiro: cadastra, convida e suspende empresas.
+ * É quem fez a instalação. Em instalação antiga (sem a marca), vale o dono mais antigo.
+ * Quem entrou por convite de empresa nunca é escolhido sozinho. Para trocar: scripts/usuario.mjs --dono-do-sistema.
+ */
+export function ehDonoDoSistema(db, userId) {
+  if (!userId) return false;
+  if (!db.prepare("SELECT 1 FROM users WHERE dono_sistema = 1").get()) {
+    const antigo = db
+      .prepare(`
+        SELECT id FROM users
+        WHERE active = 1 AND role = 'owner' AND lower(email) != ? AND lower(email) NOT LIKE '%@demo.pulso.clinic'
+          AND id NOT IN (SELECT used_by FROM empresa_convites WHERE used_by IS NOT NULL)
+        ORDER BY created_at ASC, rowid ASC LIMIT 1
+      `)
+      .get(DEMO_EMAIL);
+    // Só a demonstração instalada: a conta de exemplo mostra a tela.
+    if (!antigo) return isDemoEnabled() && Boolean(db.prepare("SELECT 1 FROM users WHERE id = ? AND lower(email) = ? AND active = 1").get(userId, DEMO_EMAIL));
+    db.prepare("UPDATE users SET dono_sistema = 1 WHERE id = ?").run(antigo.id);
+  }
+  return Boolean(db.prepare("SELECT 1 FROM users WHERE id = ? AND dono_sistema = 1 AND active = 1").get(userId));
+}
+
 export function listClinicsForUser(db, userId) {
   if (!userId) return [];
   return db
     .prepare(`
-      SELECT c.id, c.slug, c.name, c.specialty, c.logo_url, c.palette, c.primary_color, c.city, c.state, c.is_demo,
+      SELECT c.id, c.slug, c.name, c.specialty, c.logo_url, c.palette, c.primary_color, c.city, c.state, c.is_demo, c.suspensa_em,
              m.role AS member_role, m.accesses AS member_accesses, m.professional_id AS member_professional_id
       FROM clinics c
       JOIN clinic_members m ON m.clinic_id = c.id AND m.user_id = ?
@@ -182,13 +230,16 @@ export function listClinicsForUser(db, userId) {
       city: c.city,
       state: c.state,
       isDemo: Boolean(c.is_demo),
+      suspensa: Boolean(c.suspensa_em),
       role: c.member_role,
       accesses: [...parseAccesses(c.member_accesses, c.member_role, c.member_professional_id)],
       professionalId: c.member_professional_id || null,
     }));
 }
 
-function pickDefaultClinicId(db, user, clinics) {
+function pickDefaultClinicId(db, user, todas) {
+  const abertas = todas.filter((c) => !c.suspensa);
+  const clinics = abertas.length ? abertas : todas;
   const preferred = user?.defaultClinicId || user?.default_clinic_id;
   // Quem já tem clínica de verdade entra nela, não na de exemplo (senão o primeiro acesso
   // de uma clínica criada e não terminada nunca aparece).
@@ -229,6 +280,7 @@ export function resolveClinicForUser(db, req) {
       .get(userId, requested, requested);
     // Mesma resposta para "nao existe" e "nao e sua": nao revela ids de outras clinicas.
     if (!found) return { error: 403 };
+    if (found.suspensa_em) return { error: "suspensa" };
     return { clinic: found };
   }
 
@@ -238,16 +290,17 @@ export function resolveClinicForUser(db, req) {
         .prepare(`
           SELECT c.* FROM clinics c
           JOIN clinic_members m ON m.clinic_id = c.id AND m.user_id = ?
-          WHERE c.id = ? LIMIT 1
+          WHERE c.id = ? AND c.suspensa_em IS NULL LIMIT 1
         `)
         .get(userId, req.user.defaultClinicId)) ||
     db
       .prepare(`
         SELECT c.* FROM clinics c
         JOIN clinic_members m ON m.clinic_id = c.id AND m.user_id = ?
-        ORDER BY c.is_demo DESC, c.created_at ASC LIMIT 1
+        ORDER BY (c.suspensa_em IS NOT NULL) ASC, c.is_demo DESC, c.created_at ASC LIMIT 1
       `)
       .get(userId);
+  if (fallback?.suspensa_em) return { error: "suspensa" };
   return fallback ? { clinic: fallback } : { error: 404 };
 }
 
@@ -429,6 +482,12 @@ export function createActiveClinicMiddleware(db) {
       if (visitor) return res.status(visitor.status).json(visitor.body);
       return roleGuard(db, req, res, next);
     }
+    if (result.error === "suspensa") {
+      return res.status(403).json({
+        error: "O acesso desta empresa está suspenso. Os dados continuam guardados. Fale com quem administra o sistema.",
+        code: "CLINIC_SUSPENDED",
+      });
+    }
     if (result.error === 403) {
       audit(db, req, "access.denied_clinic", {
         meta: { requested: String(req.headers?.["x-clinic-id"] || req.query?.clinicId || "").slice(0, 80) },
@@ -521,7 +580,7 @@ export function getSessionUser(db, req) {
     sessionId: row.session_id,
     locked: Boolean(row.locked_at),
     lockedAt: row.locked_at || null,
-    user: sanitizeUser(row),
+    user: { ...sanitizeUser(row), donoSistema: ehDonoDoSistema(db, row.id) },
   };
 }
 
@@ -774,7 +833,7 @@ export function createAuthRouter(db, { rateLimiter = createRateLimiter() } = {})
   }
 
   function authPayload(userRow) {
-    const user = sanitizeUser(userRow);
+    const user = { ...sanitizeUser(userRow), donoSistema: ehDonoDoSistema(db, userRow.id) };
     // Sem foto própria: quem atende usa a foto que a clínica já mostra no site.
     if (!user.avatarUrl) {
       const prof = db
@@ -860,12 +919,12 @@ export function createAuthRouter(db, { rateLimiter = createRateLimiter() } = {})
     const nowIso = new Date().toISOString();
 
     db.prepare(`
-      INSERT INTO users (id, name, email, password_hash, role, default_clinic_id, active, created_at)
-      VALUES (?, ?, ?, ?, 'owner', ?, 1, ?)
+      INSERT INTO users (id, name, email, password_hash, role, default_clinic_id, active, created_at, dono_sistema)
+      VALUES (?, ?, ?, ?, 'owner', ?, 1, ?, 1)
     `).run(userId, name, email, hashPassword(password), firstClinic?.id || null, nowIso);
 
     // O dono da instalacao assume as clinicas que ja existem nela.
-    for (const c of db.prepare("SELECT id FROM clinics").all()) addClinicMember(db, userId, c.id, "owner");
+    for (const c of db.prepare("SELECT id FROM clinics WHERE empresa = 0").all()) addClinicMember(db, userId, c.id, "owner");
 
     const { rawToken } = createSession(db, userId, req);
     setSessionCookie(req, res, rawToken);

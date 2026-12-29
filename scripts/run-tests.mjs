@@ -525,13 +525,16 @@ try {
     assert.equal(del.status, 403);
     assert.ok(db.prepare("SELECT id FROM clinics WHERE id = ?").get(clinicA.id), "Clinica A tem que continuar existindo");
 
+    db.prepare("UPDATE users SET dono_sistema = (id != ? AND id = (SELECT user_id FROM clinic_members WHERE clinic_id = ? AND role = 'owner' ORDER BY created_at LIMIT 1))").run(intruder.userId, clinicA.id);
     const clone = await httpJson("/api/admin/agency/clinics/clone", {
       method: "POST",
       headers: { "Content-Type": "application/json", Cookie: intruderCookie },
       body: JSON.stringify({ name: "Clone Pirata", sourceClinicId: clinicA.id, cloneSampleData: true }),
     });
-    assert.equal(clone.status, 201);
-    assert.notEqual(clone.json.clonedFrom, clinicA.id, "Nao pode clonar clinica alheia");
+    assert.equal(clone.status, 403, "So quem administra o sistema cria clinica");
+    assert.equal(clone.json.code, "SYSTEM_OWNER_ONLY");
+    const nova = await httpJson("/api/admin/agency/clinics", { method: "POST", headers: { "Content-Type": "application/json", Cookie: intruderCookie }, body: JSON.stringify({ name: "Pirata" }) });
+    assert.equal(nova.status, 403);
 
     const denied = db
       .prepare("SELECT COUNT(*) AS n FROM audit_log WHERE user_id = ? AND action = 'access.denied_clinic'")
@@ -2753,11 +2756,15 @@ try {
   }
   await test("Primeiro acesso: dono só com a clínica de exemplo cria a dele; demo e equipe nunca veem; exemplo não é alterado", async () => {
     const { hashPassword: hp } = await import("../server/db.mjs");
+    let donoAntes = null;
     const novoId = `usr_${crypto.randomBytes(6).toString("hex")}`;
     db.prepare("UPDATE clinics SET exemplo = 1 WHERE id = ?").run(clinicA.id);
     try {
       db.prepare("INSERT INTO users (id, name, email, password_hash, role, default_clinic_id, active, created_at) VALUES (?, 'Joana Lima', 'joana@nova.com', ?, 'owner', ?, 1, ?)").run(novoId, hp("senha-da-joana-123"), clinicA.id, new Date().toISOString());
       db.prepare("INSERT INTO clinic_members (user_id, clinic_id, role, created_at) VALUES (?, ?, 'owner', ?)").run(novoId, clinicA.id, new Date().toISOString());
+      // A Joana é quem administra esta instalação.
+      donoAntes = db.prepare("SELECT id FROM users WHERE dono_sistema = 1").get()?.id || null;
+      db.prepare("UPDATE users SET dono_sistema = (id = ?)").run(novoId);
       const joana = await loginAs("joana@nova.com", "senha-da-joana-123");
       const J = { "Content-Type": "application/json", Cookie: joana.cookie };
       const st = await httpJson("/api/admin/primeiro-acesso", { headers: J });
@@ -2810,6 +2817,8 @@ try {
       assert.equal(st7.json.modo, "completar");
     } finally {
       db.prepare("UPDATE clinics SET exemplo = 0 WHERE id = ?").run(clinicA.id);
+      db.prepare("UPDATE users SET dono_sistema = 0 WHERE id = ?").run(novoId);
+      if (donoAntes) db.prepare("UPDATE users SET dono_sistema = 1 WHERE id = ?").run(donoAntes);
     }
   });
 

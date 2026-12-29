@@ -224,6 +224,13 @@ const ALL_NAV_ITEMS: NavDef[] = [
     icon: UserCog,
   },
   {
+    id: "empresas",
+    label: "Empresas",
+    shortDesc: "Outras clínicas que usam este sistema",
+    group: "sistema",
+    icon: Building2,
+  },
+  {
     id: "ia",
     label: "IA da clínica",
     shortDesc: "Agentes, modelo de cada uso, permissões e gasto",
@@ -281,7 +288,7 @@ export const AdminShell: React.FC<AdminShellProps> = ({
   // Fora da gestao, o menu segue a ordem do espaco (o que a equipe mais usa vem primeiro).
   const NAV_ITEMS = (
     space === "gestao"
-      ? ALL_NAV_ITEMS.filter((i) => spaceDef.sections.includes(i.id))
+      ? ALL_NAV_ITEMS.filter((i) => spaceDef.sections.includes(i.id) && (i.id !== "empresas" || user.donoSistema))
       : spaceDef.sections.map((id) => ALL_NAV_ITEMS.find((i) => i.id === id)).filter((i): i is NavDef => Boolean(i))
   ).map((i) => (quemAtende && i.id === "agenda" ? { ...i, label: space === "profissional" ? "Minha agenda" : "Agenda do dia" } : i));
   const [mini, setMini] = useState<boolean>(() => {
@@ -522,8 +529,8 @@ export const AdminShell: React.FC<AdminShellProps> = ({
               disabled={clinics.length < 2}
             >
               {clinics.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
+                <option key={c.id} value={c.id} disabled={c.suspensa}>
+                  {c.name}{c.suspensa ? " (suspensa)" : ""}
                 </option>
               ))}
             </select>

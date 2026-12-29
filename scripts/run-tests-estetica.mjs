@@ -2262,6 +2262,83 @@ try {
     }
   });
 
+  await test("Empresas: cadastro vazio com convite; quem administra não vê os dados; suspender tira do ar", async () => {
+    const http1 = async (method, url, { cookie = "", clinic, body } = {}) => {
+      const r = await fetch(`${BASE}${url}`, { method, headers: { "Content-Type": "application/json", ...(cookie ? { Cookie: cookie } : {}), ...(clinic ? { "X-Clinic-Id": clinic } : {}) }, body: body ? JSON.stringify(body) : undefined });
+      return { status: r.status, json: await r.json().catch(() => null), cookie: (r.headers.get("set-cookie") || "").split(";")[0] };
+    };
+    db.prepare("UPDATE users SET dono_sistema = (id = 'usr_admin')").run();
+    // Equipe não chega perto.
+    for (const quem of [rec, med]) assert.equal((await quem("GET", "/empresas")).code, "SYSTEM_OWNER_ONLY");
+    assert.equal((await http1("GET", "/api/admin/empresas")).status, 401);
+    assert.equal((await dono("POST", "/empresas", { nome: "Bela Pele" })).code, "INVALID_NAME");
+    const r = await dono("POST", "/empresas", { nome: "Bela Pele", cidade: "Recife", uf: "PE", responsavel: "Marta Teste", email: "Marta@Bela.test" });
+    assert.equal(r.status, 201, JSON.stringify(r.json));
+    const id = r.json.id;
+    const linha = r.json.empresas.find((e) => e.id === id);
+    assert.equal(linha.situacao, "aguardando");
+    assert.ok(!r.json.empresas.some((e) => e.id === C), "clínica de exemplo fora da lista");
+    const nova = db.prepare("SELECT * FROM clinics WHERE id = ?").get(id);
+    assert.deepEqual([nova.pix_key, nova.whatsapp, nova.deposit_required, nova.is_demo, nova.empresa, nova.testimonials_json], ["", "", 0, 0, 1, "[]"], "nada copiado da outra clínica");
+    for (const t of ["patients", "services", "professionals", "clinic_members"]) assert.equal(db.prepare(`SELECT COUNT(*) AS n FROM ${t} WHERE clinic_id = ?`).get(id).n, 0, t);
+    // Quem cadastrou não entra nela.
+    const donoCookie = (await http1("POST", "/api/auth/demo-login", { body: {} })).cookie;
+    assert.equal((await http1("GET", "/api/admin/patients", { cookie: donoCookie, clinic: id })).json.code, "CLINIC_FORBIDDEN");
+    // Convite novo anula o anterior; o banco não guarda o link.
+    const t1 = r.json.convite.link.split("/convite/")[1];
+    const t2 = (await dono("POST", `/empresas/${id}/convite`, { responsavel: "Marta Teste", email: "marta@bela.test" })).json.convite.link.split("/convite/")[1];
+    assert.ok(!JSON.stringify(db.prepare("SELECT * FROM empresa_convites").all()).includes(t2));
+    assert.equal((await http1("GET", `/api/auth/convite/${t1}`)).status, 404);
+    const info = (await http1("GET", `/api/auth/convite/${t2}`)).json;
+    assert.deepEqual([info.empresa, info.email, info.temConta], ["Bela Pele", "marta@bela.test", false]);
+    assert.equal((await http1("POST", `/api/auth/convite/${t2}`, { body: { senha: "curta" } })).json.code, "WEAK_PASSWORD");
+    const ac = await http1("POST", `/api/auth/convite/${t2}`, { body: { nome: "Marta T.", senha: "senha-da-marta-1" } });
+    assert.equal(ac.status, 201, JSON.stringify(ac.json));
+    assert.equal((await http1("POST", `/api/auth/convite/${t2}`, { body: { senha: "senha-da-marta-1" } })).status, 404, "convite vale uma vez");
+    const M = { cookie: ac.cookie };
+    const me = (await http1("GET", "/api/auth/me", M)).json;
+    assert.deepEqual([me.activeClinicId, me.clinics.length, me.clinics[0].role, me.user.donoSistema], [id, 1, "owner", false]);
+    assert.equal((await http1("GET", "/api/admin/primeiro-acesso", M)).json.modo, "completar");
+    assert.equal((await http1("GET", "/api/admin/patients", { ...M, clinic: C })).json.code, "CLINIC_FORBIDDEN");
+    assert.equal((await http1("GET", "/api/admin/empresas", M)).json.code, "SYSTEM_OWNER_ONLY");
+    assert.equal((await http1("POST", "/api/admin/agency/clinics", { ...M, body: { name: "Outra" } })).json.code, "SYSTEM_OWNER_ONLY");
+    assert.equal((await http1("POST", "/api/admin/patients", { ...M, body: { name: "Paciente da Marta", phone: "81999990000" } })).status, 201);
+    // Depois de aceito: nem convite novo nem apagar. A lista não traz paciente nenhum.
+    assert.equal((await dono("POST", `/empresas/${id}/convite`, { responsavel: "Eu Mesmo", email: "eu@x.test" })).code, "ALREADY_ACCEPTED");
+    assert.equal((await dono("DELETE", `/empresas/${id}`)).code, "IN_USE");
+    assert.ok(!(await dono("GET", "/empresas")).buf.toString().includes("Paciente da Marta"));
+    // Suspender: equipe fora, site fora, automático parado, dados guardados. Reativar devolve tudo.
+    assert.equal((await http1("GET", `/api/public/clinic/${nova.slug}`)).status, 200);
+    assert.equal((await dono("PUT", `/empresas/${id}/suspensao`, { suspensa: true })).status, 200);
+    assert.equal((await http1("GET", "/api/admin/patients", M)).json.code, "CLINIC_SUSPENDED");
+    assert.equal((await http1("GET", "/api/admin/patients", { ...M, clinic: id })).json.code, "CLINIC_SUSPENDED");
+    assert.equal((await http1("GET", `/api/public/clinic/${nova.slug}`)).status, 404);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM patients WHERE clinic_id = ?").get(id).n, 1);
+    await dono("PUT", `/empresas/${id}/suspensao`, { suspensa: false });
+    assert.equal((await http1("GET", "/api/admin/patients", M)).json.patients.length, 1);
+    // Segunda empresa para quem já tem conta: confirma a senha dela, sem trocar e sem abrir sessão.
+    const r2 = await dono("POST", "/empresas", { nome: "Bela Pele Sul", responsavel: "Marta Teste", email: "marta@bela.test" });
+    const t3 = r2.json.convite.link.split("/convite/")[1];
+    assert.equal((await http1("GET", `/api/auth/convite/${t3}`)).json.temConta, true);
+    assert.equal((await http1("POST", `/api/auth/convite/${t3}`, { body: { senha: "outra-senha-qualquer" } })).status, 401);
+    const ac2 = await http1("POST", `/api/auth/convite/${t3}`, { body: { senha: "senha-da-marta-1" } });
+    assert.deepEqual([ac2.status, ac2.json.entrou, ac2.cookie], [201, false, ""]);
+    // Com uma suspensa e outra aberta, entra na aberta.
+    await dono("PUT", `/empresas/${id}/suspensao`, { suspensa: true });
+    assert.equal((await http1("GET", "/api/auth/me", M)).json.activeClinicId, r2.json.id);
+    assert.equal((await http1("GET", "/api/admin/patients", M)).json.patients.length, 0);
+    // Convite vencido não vale; cadastro nunca usado pode sair.
+    const r3 = await dono("POST", "/empresas", { nome: "Engano", responsavel: "Ana Teste", email: "ana@engano.test" });
+    db.prepare("UPDATE empresa_convites SET expires_at = '2020-01-01' WHERE clinic_id = ?").run(r3.json.id);
+    assert.equal((await http1("GET", `/api/auth/convite/${r3.json.convite.link.split("/convite/")[1]}`)).status, 404);
+    assert.equal((await dono("DELETE", `/empresas/${r3.json.id}`)).status, 200);
+    // Empresa própria: entra direto e não dá para suspender a si mesmo.
+    const r4 = await dono("POST", "/empresas", { nome: "Minha Filial", minha: true });
+    assert.equal(r4.json.convite, null);
+    assert.equal((await dono("PUT", `/empresas/${r4.json.id}/suspensao`, { suspensa: true })).code, "OWN_CLINIC");
+    for (const x of [id, r2.json.id, r4.json.id]) db.prepare("DELETE FROM clinics WHERE id = ?").run(x);
+  });
+
   await test("LGPD: a exportação leva tudo e apagar limpa só quem nunca foi atendido", async () => {
     const pid = db.prepare("SELECT id FROM patients WHERE name = 'Paula Plano'").get().id;
     const ex = (await dono("GET", `/patients/${pid}/export`)).json;

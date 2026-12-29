@@ -817,6 +817,8 @@ ${settings.instructions ? `\nINSTRUÇÕES DA CLÍNICA:\n${settings.instructions}
 
   /** Chamado pelo WhatsApp a cada mensagem recebida. */
   async function onInbound({ clinicId, contactId, text, mediaOnly, isNew }) {
+    // Empresa suspensa: a mensagem fica guardada, mas nada responde sozinho.
+    if (db.prepare("SELECT 1 FROM clinics WHERE id = ? AND suspensa_em IS NOT NULL").get(clinicId)) return;
     const s = getSettings(clinicId);
     const contact = db.prepare("SELECT * FROM wa_contacts WHERE id = ?").get(contactId);
     if (!contact || isPaused(contact)) return;

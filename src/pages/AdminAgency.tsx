@@ -209,6 +209,11 @@ export const AdminAgency: React.FC<{
 
       {tab === "clinics" && (
         <div style={{ display: "grid", gap: 16 }}>
+          {context?.user?.donoSistema && (
+            <>
+              <p className="field-hint">
+                Isto cria só uma demonstração, com os dados desta clínica copiados (inclusive a chave Pix). Para cadastrar uma empresa de verdade, use <a href="/admin/empresas">Empresas</a>.
+              </p>
           <form
             className="panel inline-form-grid"
             onSubmit={handleCloneDemo}
@@ -243,6 +248,8 @@ export const AdminAgency: React.FC<{
               <Rocket size={15} /> {cloneBusy ? "Clonando..." : "Gerar Demo"}
             </button>
           </form>
+            </>
+          )}
 
           <div
             className="agency-grid"
@@ -295,6 +302,7 @@ export const AdminAgency: React.FC<{
                         type="button"
                         className="pulso-icon-btn"
                         onClick={async () => {
+                          if (!window.confirm(`Apagar "${c.name}" e TODOS os dados dela? Não dá para desfazer.`)) return;
                           await api.growth.deleteAgencyClinic(c.id);
                           await loadAll();
                           onRefreshContext?.();
