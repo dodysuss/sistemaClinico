@@ -24,6 +24,13 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+    testOptions {
+        unitTests {
+            includeAndroidResources true
+            // Só para quem precisa de um espelho do Maven: -Pespelho=<endereço>
+            all { if (project.hasProperty("espelho")) systemProperty "robolectric.dependency.repo.url", project.property("espelho") }
+        }
+    }
     signingConfigs {
         if (chave) {
             oficial {
@@ -46,4 +53,5 @@ android {
 dependencies {
     implementation "com.google.androidbrowserhelper:androidbrowserhelper:2.5.0"
     testImplementation "junit:junit:4.13.2"
+    testImplementation "org.robolectric:robolectric:4.14.1"
 }

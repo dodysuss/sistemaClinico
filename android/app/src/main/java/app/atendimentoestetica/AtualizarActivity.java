@@ -34,10 +34,7 @@ public class AtualizarActivity extends Activity {
             }).start();
         });
         // "Depois" abre o sistema agora; o convite volta na próxima abertura.
-        findViewById(R.id.depois).setOnClickListener(v -> {
-            startActivity(new Intent(this, AbrirActivity.class).putExtra(AbrirActivity.SEM_ATUALIZAR, true));
-            finish();
-        });
+        findViewById(R.id.depois).setOnClickListener(v -> AbrirActivity.abrir(this, true));
     }
 
     /** Vem do InstalacaoReceiver, sempre na tela principal. Sem esta tela aberta, não há o que mostrar. */

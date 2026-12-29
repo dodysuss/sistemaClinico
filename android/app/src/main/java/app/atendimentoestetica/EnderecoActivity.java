@@ -1,7 +1,6 @@
 package app.atendimentoestetica;
 
 import android.app.Activity;
-import android.content.Intent;
 import android.os.Bundle;
 import android.view.View;
 import android.widget.Button;
@@ -63,8 +62,7 @@ public class EnderecoActivity extends Activity {
                     return;
                 }
                 Endereco.gravar(this, endereco);
-                startActivity(new Intent(this, AbrirActivity.class));
-                finish();
+                AbrirActivity.abrir(this, false);
             });
         }).start();
     }
