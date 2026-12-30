@@ -6,5 +6,5 @@ export async function enviarContrato(c: ContractDetail, clinic: ContractClinic |
   if (!c.patientId) throw new Error("Este contrato não é de um paciente.");
   const falta = clinic?.assinatura ? "" : "\n\nAtenção: a assinatura da clínica ainda não foi salva e não vai aparecer. A gestão salva em Configurações, Documentos e PDFs.";
   if (!window.confirm(`Mandar este contrato para ${c.patientName || "o paciente"} assinar pelo WhatsApp?${falta}`)) return null;
-  return api.assinaturas.criar({ patientId: c.patientId, title: `Contrato ${c.number}: ${c.title}`.slice(0, 140), days: 7, text: textoDoContrato(c, clinic), assinadoPelaClinica: Boolean(clinic?.assinatura) });
+  return api.assinaturas.criar({ patientId: c.patientId, title: c.title.slice(0, 140), days: 7, text: textoDoContrato(c, clinic), assinadoPelaClinica: Boolean(clinic?.assinatura) });
 }

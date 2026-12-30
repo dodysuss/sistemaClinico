@@ -2121,7 +2121,8 @@ try {
 
     const pv = (await rec("POST", "/planos/vendas", { patientId: pid, planId: plano.id, installments: 2, firstPaid: true, method: "pix" })).json.venda;
     let [ct] = (await ler()).contracts;
-    assert.deepEqual([ct.title, ct.status, ct.totalCents, ct.paidCents, ct.origem, ct.sessions.total], ["Plano Contrato", "ativo", 50000, 25000, "plano", 5]);
+    assert.match(ct.title, /^Contrato – .+ – \d{2}\/\d{2}\/\d{4}$/);
+    assert.deepEqual([ct.descricao, ct.status, ct.totalCents, ct.paidCents, ct.origem, ct.sessions.total], ["Plano Contrato", "ativo", 50000, 25000, "plano", 5]);
     const det = (await rec("GET", `/contracts/${ct.id}`)).json.contract;
     assert.deepEqual(det.schedule.map((t) => [t.status, t.amountCents]), [["paid", 25000], ["pending", 25000]]);
     assert.equal((await rec("POST", `/contracts/${ct.id}/status`, { status: "cancelado" })).code, "CONTRACT_FROM_SALE");
@@ -2213,6 +2214,23 @@ try {
     }
     assert.equal((await rec("GET", "/context")).json.clinic.aparenciaDocs.rodape, "Rodapé da casa");
     await dono("PUT", "/configuracoes/documentos", padrao);
+  });
+
+  await test("Site: mostra a parcela, nunca o total sem a clínica escolher; contrato de paciente tem nome padrão", async () => {
+    const noSite = async (id) => (await (await fetch(`${BASE}/api/public/clinic/dra-helena-vilar`)).json()).services.find((x) => x.id === id);
+    const s = (await dono("POST", "/studio/services", { name: "Pacote parcelado", durationMin: 30, priceCents: 98765 })).json.service;
+    assert.ok(!JSON.stringify(await noSite(s.id)).includes("98765"), "sem parcelas o total não vai para o navegador");
+    assert.equal((await dono("POST", "/studio/services/massa", { ids: [s.id], acao: "parcelas", valor: 6 })).json.alterados, 1);
+    const p = await noSite(s.id);
+    assert.deepEqual([p.parcelas, p.parcelaCents, p.priceCents], [6, 16461, 0]);
+    assert.equal((await dono("PUT", `/studio/services/${s.id}`, { siteParcelas: 60 })).code, "INVALID_INSTALLMENTS");
+    await dono("PUT", `/studio/services/${s.id}`, { siteParcelas: 1 });
+    assert.equal((await noSite(s.id)).priceCents, 98765);
+    const pid = await paciente("Nina Nome");
+    const ct = (await rec("POST", "/contracts", { kind: "paciente", patientId: pid, items: [{ serviceId: s.id, name: s.name, qty: 1, unitCents: 98765 }] })).json.contract;
+    assert.match(ct.title, /^Contrato – Nina Nome – \d{2}\/\d{2}\/\d{4}$/);
+    assert.equal(ct.descricao, "Pacote parcelado");
+    assert.equal((await dono("POST", "/contracts", { kind: "convenio", clientName: "Empresa X", items: [{ name: "Peeling", unitCents: 100 }] })).code, "INVALID_TITLE");
   });
 
   await test("Contrato: validade de cada procedimento, nunca sem fim, e o parcelamento do cartão aparece", async () => {

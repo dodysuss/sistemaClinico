@@ -100,13 +100,13 @@ function scheduleTable(c: ContractDetail): string {
 /** Troca o que está entre {{ }} pelos dados do contrato. Os quadros continuam marcados: viram tabela só no papel. */
 export function preencher(texto: string, c: ContractDetail, clinic: string): string {
   const n = c.installments;
-const lista = c.kind === "paciente" ? parcelasDe(c) : [];
+  const lista = c.kind === "paciente" ? parcelasDe(c) : [];
   const parcela = n > 1 && lista.length > 1 ? `em ${vezes(n, lista).replace("x de", " parcelas mensais de")}, a primeira com vencimento em ${dateBr(c.firstDueDate)}` : `em parcela única com vencimento em ${dateBr(c.firstDueDate)}`;
   const dias = diasDoContrato(c);
   const prazos = c.items.filter((i) => i.validDays && i.validDays !== dias).map((i) => `${i.name}, ${i.validDays} dias`);
   const sessoes = c.kind === "convenio" || c.origem === "venda" ? 0 : c.items.reduce((s, i) => s + i.qty, 0);
   const valores: Record<string, string> = {
-    contrato: c.title,
+    contrato: c.descricao || c.title,
     paciente: c.patient?.name || c.patientName || c.clientName,
     clinica: clinic,
     total: money(c.totalCents),
@@ -157,7 +157,6 @@ export function buildContractHtml(c: ContractDetail, clinic: ClinicInfo, aparenc
   const isPatient = c.kind === "paciente";
   const contratante = isPatient ? c.patient?.name || c.patientName || "Paciente" : c.clientName;
   const valor = isPatient ? money(c.totalCents) : c.monthlyCapCents ? `Teto ${money(c.monthlyCapCents)}/mês` : "Conforme tabela";
-  const emitido = new Date().toLocaleDateString("pt-BR");
 
   const contratanteTxt = isPatient
     ? `<strong>CONTRATANTE:</strong> ${e(contratante)}${c.patient?.cpf ? `, inscrito(a) no CPF sob o nº ${e(c.patient.cpf)}` : ""}${/^\d{4}-\d{2}-\d{2}/.test(c.patient?.birthDate || "") ? `, nascido(a) em ${dateBr(c.patient?.birthDate)}` : ""}${c.patient?.address ? `, com endereço em ${e(c.patient.address)}` : ""}${c.patient?.phone ? `, telefone ${e(c.patient.phone)}` : ""}${c.patient?.email ? `, e-mail ${e(c.patient.email)}` : ""}.`
@@ -165,6 +164,7 @@ export function buildContractHtml(c: ContractDetail, clinic: ClinicInfo, aparenc
 
   const caixa = (t: string, v: string, ...mais: string[]) => `<div class="caixa"><span>${t}</span><strong>${e(v)}</strong>${mais.filter(Boolean).map((x) => `<span class="mais">${e(x)}</span>`).join("")}</div>`;
   const feito = c.createdAt ? new Date(c.createdAt).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }) : dateBr(c.startsOn);
+  const emitido = isPatient ? feito : new Date().toLocaleDateString("pt-BR");
   const dias = diasDoContrato(c);
   const assina = (nome: string, papel: string) => `<div><strong>${e(nome)}</strong><span>${papel}</span></div>`;
   const quemAssina = clinic?.responsavel && clinic.responsavel !== clinicName ? ` · ${e(clinic.responsavel)}` : "";
@@ -177,13 +177,14 @@ export function buildContractHtml(c: ContractDetail, clinic: ClinicInfo, aparenc
       <div class="caixa"><span>CONTRATANTE</span><strong>${e(contratante)}</strong><p>Assina pelo link enviado no WhatsApp, com o dedo e uma selfie. A assinatura, a foto, a data e a hora ficam no comprovante de assinatura.</p></div>
     </div></section>`;
   return montarFolha({
-    arquivo: `Contrato ${c.number} · ${contratante}`,
+    arquivo: isPatient ? c.title.replace(/\//g, "-") : `Contrato ${c.number} · ${contratante}`,
     titulo: c.title,
     sub: isPatient ? "Contrato de prestação de serviços e termo de consentimento" : "Instrumento particular de prestação de serviços de saúde",
     ref: [`Contrato ${c.number}`, `Emitido em ${emitido}`],
     clinica: { name: clinicName, address: clinicAddr, phone: clinic?.phone, email: clinic?.email, logoUrl: clinic?.logoUrl },
-    aparencia,
-    css: `.caixa .mais { margin-top: 2px; font-size: 0.92em; color: inherit; } .place { margin: calc(var(--doc-vao) + 14px) 0 0; text-align: right; } table { break-inside: avoid; } .assinada { position: relative; } .assinada img { position: absolute; left: 50%; bottom: calc(100% - 10px); max-width: 90%; max-height: 66px; transform: translateX(-50%); } .online { break-inside: avoid; } .online img { display: block; height: 64px; max-width: 100%; margin: 10px 0 4px; object-fit: contain; object-position: left; } .online .caixa p { margin-top: 8px; } .anexo { font-size: 1.35em; break-before: page; }`,
+    // As caixas do contrato têm sempre borda e fundo lilás claro, em qualquer estilo escolhido nas configurações.
+    aparencia: { ...aparencia, caixas: "antigo" },
+    css: `:root { --doc-suave: #ece6fa; } .caixa, .titulo { -webkit-print-color-adjust: exact; print-color-adjust: exact; } .caixa .mais { margin-top: 2px; font-size: 0.92em; color: inherit; } .place { margin: calc(var(--doc-vao) + 14px) 0 0; text-align: right; } table { break-inside: avoid; } .assinada { position: relative; } .assinada img { position: absolute; left: 50%; bottom: calc(100% - 10px); max-width: 90%; max-height: 66px; transform: translateX(-50%); } .online { break-inside: avoid; } .online img { display: block; height: 64px; max-width: 100%; margin: 10px 0 4px; object-fit: contain; object-position: left; } .online .caixa p { margin-top: 8px; } .anexo { font-size: 1.35em; break-before: page; }`,
     corpo: `${aparencia.resumo ? `<div class="caixas duas resumo">${caixa("Contratante", contratante, ...(isPatient ? dadosDoContratante(c) : []))}${caixa("Contratada", clinicName, clinic?.cnpj ? `CNPJ ${clinic.cnpj}` : "", clinic?.responsavel || "")}${caixa(isPatient ? "Valor e pagamento" : "Valor", valor, isPatient ? comoPaga(c) : "")}${caixa("Vigência", `Feito em ${feito}`, feito === dateBr(c.startsOn) ? "" : `Começa em ${dateBr(c.startsOn)}`, dias ? `Válido por ${dias} dias, até ${dateBr(c.endsOn)}` : isPatient ? "" : "Prazo indeterminado")}</div>` : ""}
     <div class="caixas">
       <div class="caixa"><p><strong>CONTRATADA:</strong> ${e(clinic?.razaoSocial || clinicName)}${clinic?.razaoSocial && clinic.razaoSocial !== clinicName ? ` (${e(clinicName)})` : ""}${clinic?.cnpj ? `, CNPJ nº ${e(clinic.cnpj)}` : ""}${clinicAddr ? `, com sede em ${e(clinicAddr)}` : ""}${clinic?.phone ? `, telefone ${e(clinic.phone)}` : ""}${clinic?.email ? `, e-mail ${e(clinic.email)}` : ""}${clinic?.responsavel ? `, responsável técnico(a) ${e(clinic.responsavel)}${clinic.responsavelRegistro ? `, ${e(clinic.responsavelRegistro)}` : ""}` : ""}.</p></div>

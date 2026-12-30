@@ -74,11 +74,11 @@ export const Documentos: React.FC<PainelProps> = ({ dados, onDados, avisar }) =>
         <section className="panel cf-cartao">
           <h3>Caixas e espaço</h3>
           <div className="es-campos">
-            {escolha("caixas", "Estilo das caixas", [["antigo", "Modelo antigo"], ["sem", "Sem caixas, só o texto"], ["contorno", "Com contorno fino"], ["fundo", "Com fundo claro"]])}
+            {escolha("caixas", "Estilo das caixas (o contrato sai sempre com lilás claro)", [["antigo", "Modelo antigo"], ["sem", "Sem caixas, só o texto"], ["contorno", "Com contorno fino"], ["fundo", "Com fundo claro"]])}
             {escolha("tamanhoCaixa", "Tamanho das caixas", TAMANHOS, "Vale também para a altura das linhas das tabelas.")}
             {escolha("espaco", "Espaço entre as partes", [["junto", "Pouco"], ["normal", "Médio"], ["amplo", "Bastante"]])}
           </div>
-          <Chave titulo="Resumo no começo do contrato" texto="Três caixas com contratante, contratada e valor. Esses dados já aparecem no texto do contrato." ligado={f.resumo} onChange={(resumo) => mudar({ resumo })} />
+          <Chave titulo="Resumo no começo do contrato" texto="Quatro caixas com contratante, contratada, valor e vigência. Esses dados já aparecem no texto do contrato." ligado={f.resumo} onChange={(resumo) => mudar({ resumo })} />
         </section>
         <section className="panel cf-cartao">
           <h3>Cor e letra</h3>

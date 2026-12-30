@@ -406,6 +406,10 @@ function production(db, c, month) {
   };
 }
 
+const diaBr = (iso) => new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "numeric" }).format(new Date(iso));
+/** Todo contrato de paciente tem o mesmo nome: "Contrato – nome – data em que foi emitido". */
+const nomeDoContrato = (c, paciente) => (c.kind === "paciente" && paciente ? `Contrato – ${paciente} – ${diaBr(c.created_at)}` : c.title);
+
 function formatContract(db, c, { month, detail = false } = {}) {
   const patient = c.patient_id ? db.prepare("SELECT id, name, cpf, phone, email, birth_date, address_json FROM patients WHERE id = ?").get(c.patient_id) : null;
   const installments = daVenda(c) ? pagamentosDaVenda(db, c) : db
@@ -416,7 +420,8 @@ function formatContract(db, c, { month, detail = false } = {}) {
     id: c.id,
     number: c.number,
     kind: c.kind,
-    title: c.title,
+    title: nomeDoContrato(c, patient?.name),
+    descricao: c.title,
     status: c.status,
     patientId: c.patient_id,
     patientName: patient?.name || "",
@@ -470,7 +475,10 @@ function readBody(db, clinic, body, current) {
   if (!KINDS.has(kind)) throw fail(400, "Escolha o tipo: paciente ou convênio.", "INVALID_KIND");
   const pick = (k, fallback) => (body[k] !== undefined ? body[k] : fallback);
 
-  const title = clip(pick("title", current?.title), 180);
+  // No contrato de paciente o nome é padrão; aqui fica o que foi contratado, tirado dos serviços.
+  const dosItens = (l) => (l.length ? [...l.slice(0, 2).map((i) => clip(i?.name, 80)), l.length > 2 ? `mais ${l.length - 2}` : ""].filter(Boolean).join(", ") : "") || "Prestação de serviços";
+  const refazer = kind === "paciente" && body.title === undefined && Array.isArray(body.items);
+  const title = clip(refazer ? dosItens(body.items) : pick("title", current?.title ?? (kind === "paciente" ? dosItens([]) : "")), 180);
   if (title.length < 3) throw fail(400, "Dê um nome ao contrato (ex.: Pacote 10 sessões de fisioterapia).", "INVALID_TITLE");
 
   let patientId = current?.patient_id || null;

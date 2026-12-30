@@ -219,8 +219,15 @@ export interface ProfessionalItem {
   active?: boolean;
 }
 
-/** Preço no site: sem valor, ou escondido pela clínica, aparece "Consulte". */
-export const precoPublico = (cents?: number | null) => (cents ? formatCurrency(cents) : "Consulte");
+/** O que o site recebe do preço: a parcela, ou o valor à vista quando a clínica escolhe. */
+export interface PrecoPublico {
+  priceCents: number;
+  parcelas?: number;
+  parcelaCents?: number;
+}
+/** Preço no site: "6x de R$ 100,00 por mês". Sem parcelas definidas, ou escondido, aparece "Consulte". */
+export const precoPublico = (p?: PrecoPublico | null) =>
+  p?.parcelas && p.parcelaCents ? `${p.parcelas}x de ${formatCurrency(p.parcelaCents)} por mês` : p?.priceCents ? formatCurrency(p.priceCents) : "Consulte";
 
 export interface ServiceItem {
   id: string;
@@ -244,6 +251,10 @@ export interface ServiceItem {
   planTipo?: string;
   /** Dias que o procedimento vale no contrato; 0 = não definido. */
   validDays?: number;
+  /** Parcelas no site (cadastro): 0 = "Consulte", 1 = à vista. */
+  siteParcelas?: number;
+  parcelas?: number;
+  parcelaCents?: number;
 }
 
 /** Sala ou equipamento. `exclusive` = um atendimento por vez. */
@@ -560,6 +571,8 @@ export interface PublicConfirmResponse {
     durationMin: number;
     status: string;
     priceCents: number;
+    parcelas?: number;
+    parcelaCents?: number;
     depositCents: number;
     depositStatus: string;
     depositPaidAt: string | null;
@@ -983,7 +996,10 @@ export interface Contract {
   id: string;
   number: string;
   kind: ContractKind;
+  /** No contrato de paciente: "Contrato – nome – data", montado pelo sistema. */
   title: string;
+  /** O que foi contratado, em poucas palavras. */
+  descricao: string;
   status: ContractStatus;
   patientId: string | null;
   patientName: string;
@@ -2875,7 +2891,7 @@ export const api = {
       ),
     createService: (body: Record<string, unknown>) =>
       request<Record<string, unknown>>("/api/admin/studio/services", { method: "POST", body }),
-    servicosEmMassa: (body: { ids: string[]; acao: "preco" | "categoria" | "link" | "ativo"; valor: string | number | boolean }) =>
+    servicosEmMassa: (body: { ids: string[]; acao: "preco" | "parcelas" | "categoria" | "link" | "ativo"; valor: string | number | boolean }) =>
       request<{ alterados: number }>("/api/admin/studio/services/massa", { method: "POST", body }),
     updateService: (id: string, body: Record<string, unknown>) =>
       request<Record<string, unknown>>(`/api/admin/studio/services/${encodeURIComponent(id)}`, {

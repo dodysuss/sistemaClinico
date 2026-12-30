@@ -62,6 +62,17 @@ export function atendePeloLink(servico, professionalId) {
 
 // ---------------------------------------------------------------- cadastro do serviço
 
+const parcelasValidas = (v) => {
+  const n = Number(v || 0);
+  if (!Number.isInteger(n) || n < 0 || n > 48) throw falha(400, "O parcelamento no site vai de 1 a 48 vezes.", "INVALID_INSTALLMENTS");
+  return n;
+};
+/** O preço que pode ir para o site: só a parcela. O total só sai quando a clínica escolhe "à vista". */
+export function precoDoSite({ cents, hidden, parcelas }) {
+  if (hidden || !cents || !parcelas) return { priceCents: 0, parcelas: 0, parcelaCents: 0 };
+  return parcelas === 1 ? { priceCents: cents, parcelas: 1, parcelaCents: 0 } : { priceCents: 0, parcelas, parcelaCents: Math.ceil(cents / parcelas) };
+}
+
 export const extrasDoServico = (s) => ({
   color: s.color || "",
   roomId: s.room_id || null,
@@ -69,6 +80,7 @@ export const extrasDoServico = (s) => ({
   hidePrice: Boolean(s.hide_price),
   planTipo: s.plan_tipo || "",
   validDays: s.valid_days || 0,
+  siteParcelas: s.site_parcelas || 0,
 });
 /** Só para a gestão. */
 export const financeiroDoServico = (s) => ({ costCents: s.cost_cents || 0, commissionPct: s.commission_pct ?? null });
@@ -99,8 +111,9 @@ export function salvarExtras(db, clinicId, servico, body) {
   if (!PLANO_TIPOS.has(planTipo)) throw falha(400, "Escolha o tipo no planejamento 3D.", "INVALID_PLAN_TYPE");
   const validade = body.validDays === undefined ? servico.valid_days || 0 : Number(body.validDays || 0);
   if (!Number.isInteger(validade) || validade < 0 || validade > 3650) throw falha(400, "A validade vai de 1 a 3650 dias.", "INVALID_VALIDITY");
-  db.prepare("UPDATE services SET valid_days = ?, plan_tipo = ?, color = ?, cost_cents = ?, commission_pct = ?, room_id = ?, equipment_id = ?, hide_price = ?, online_professionals_json = ? WHERE id = ?")
-    .run(validade, planTipo, cor, custo, comissao, novo.roomId, novo.equipmentId, body.hidePrice === undefined ? servico.hide_price : body.hidePrice ? 1 : 0, online, servico.id);
+  const parcelas = body.siteParcelas === undefined ? servico.site_parcelas || 0 : parcelasValidas(body.siteParcelas);
+  db.prepare("UPDATE services SET site_parcelas = ?, valid_days = ?, plan_tipo = ?, color = ?, cost_cents = ?, commission_pct = ?, room_id = ?, equipment_id = ?, hide_price = ?, online_professionals_json = ? WHERE id = ?")
+    .run(parcelas, validade, planTipo, cor, custo, comissao, novo.roomId, novo.equipmentId, body.hidePrice === undefined ? servico.hide_price : body.hidePrice ? 1 : 0, online, servico.id);
 
   if (body.materiais !== undefined) salvarMateriais(db, clinicId, servico.id, body.materiais);
 
@@ -137,6 +150,9 @@ export function alterarServicosEmMassa(db, clinicId, { ids, acao, valor }) {
     const nome = limpo(valor, 60);
     if (!nome) throw falha(400, "Informe a categoria.", "INVALID_CATEGORY");
     mudar = () => ["category", nome];
+  } else if (acao === "parcelas") {
+    const n = parcelasValidas(valor);
+    mudar = () => ["site_parcelas", n];
   } else if (acao === "link") mudar = () => ["featured", valor ? 1 : 0];
   else if (acao === "ativo") mudar = () => ["active", valor ? 1 : 0];
   else throw falha(400, "Escolha o que mudar.", "INVALID_ACTION");

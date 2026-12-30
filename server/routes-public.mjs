@@ -15,7 +15,7 @@ import { samePhone } from "./whatsapp.mjs";
 import { restoDaVisita } from "./agenda-serie.mjs";
 import { getDayRule, pausaNoCaminho } from "./expediente.mjs";
 import { online, prazoDoSinal, soltarSemSinal } from "./configuracoes.mjs";
-import { atendePeloLink, gravarRecursos, ocupacaoDosRecursos, recursoOcupado, recursosDe } from "./recursos.mjs";
+import { atendePeloLink, gravarRecursos, ocupacaoDosRecursos, precoDoSite, recursoOcupado, recursosDe } from "./recursos.mjs";
 import { describeIcpNotice, verifyDocumentSignature } from "./icp.mjs";
 
 const TZ_OFFSET = "-03:00";
@@ -153,8 +153,7 @@ function formatServicePublic(srv) {
     category: srv.category,
     description: srv.description,
     durationMin: srv.duration_min,
-    // Preço escondido sai como zero: o site mostra "Consulte" e o valor não vai para o navegador.
-    priceCents: srv.hide_price ? 0 : srv.price_cents,
+    ...precoDoSite({ cents: srv.price_cents, hidden: srv.hide_price, parcelas: srv.site_parcelas }),
     depositCents: srv.deposit_cents,
     returnCycleDays: srv.return_cycle_days,
     featured: Boolean(srv.featured),
@@ -428,7 +427,7 @@ function loadAppointmentByToken(db, token, tokenColumn = "confirm_token") {
         pr.registry AS professional_registry, pr.avatar_url AS professional_avatar_url,
         pr.room_name AS professional_room_name,
         s.name AS service_name, s.duration_min AS service_duration_min,
-        s.price_cents AS service_price_cents, s.deposit_cents AS service_deposit_cents, s.hide_price AS service_hide_price
+        s.price_cents AS service_price_cents, s.deposit_cents AS service_deposit_cents, s.hide_price AS service_hide_price, s.site_parcelas AS service_site_parcelas
       FROM appointments a
       JOIN clinics c ON c.id = a.clinic_id
       LEFT JOIN patients p ON p.id = a.patient_id
@@ -922,7 +921,7 @@ export function createPublicRouter(db) {
           startsAt: slotCheck.startsAt,
           endsAt: slotCheck.endsAt,
           durationMin: service.duration_min,
-          priceCents: service.hide_price ? 0 : service.price_cents,
+          ...precoDoSite({ cents: service.price_cents, hidden: service.hide_price, parcelas: service.site_parcelas }),
           depositCents,
           depositStatus: depositCents > 0 ? "pending" : "none",
           confirmToken,
@@ -1010,7 +1009,7 @@ export function createPublicRouter(db) {
           endsAt: row.ends_at,
           durationMin: row.duration_min,
           status: row.status,
-          priceCents: row.service_hide_price ? 0 : row.price_cents,
+          ...precoDoSite({ cents: row.price_cents, hidden: row.service_hide_price, parcelas: row.service_site_parcelas }),
           depositCents: row.deposit_cents,
           depositStatus: row.deposit_status,
           depositPaidAt: row.deposit_paid_at,

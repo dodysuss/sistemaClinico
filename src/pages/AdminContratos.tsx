@@ -351,7 +351,7 @@ const ContractForm: React.FC<{
       .map((r) => ({ serviceId: r.serviceId || null, name: r.name.trim(), qty: Math.max(1, Number(r.qty) || 1), unitCents: reaisToCents(r.price) }));
     const body: Record<string, unknown> = {
       kind: f.kind,
-      title: f.title.trim(),
+      ...(isPatient ? {} : { title: f.title.trim() }),
       items,
       startsOn: f.startsOn,
       endsOn: isPatient ? fim : f.endsOn || null,
@@ -455,15 +455,14 @@ const ContractForm: React.FC<{
         </>
       )}
 
-      <label className="field-label" htmlFor="ct-title">Nome do contrato</label>
-      <input
-        id="ct-title"
-        className="input"
-        placeholder={isPatient ? "Ex.: Contrato anual de tratamentos" : "Ex.: Desconto em procedimentos para funcionários"}
-        value={f.title}
-        onChange={(e) => set("title", e.target.value)}
-        maxLength={180}
-      />
+      {isPatient ? (
+        <p className="field-hint">Nome do contrato: <strong>{f.id ? f.title : `Contrato – ${f.patientName || "nome do paciente"} – ${formatDateBr(hoje())}`}</strong>. Sai sozinho.</p>
+      ) : (
+        <>
+          <label className="field-label" htmlFor="ct-title">Nome do contrato</label>
+          <input id="ct-title" className="input" placeholder="Ex.: Desconto em procedimentos para funcionários" value={f.title} onChange={(e) => set("title", e.target.value)} maxLength={180} />
+        </>
+      )}
 
       <span className="field-label">{isPatient ? "Serviços do pacote" : "Tabela de preços (valor por atendimento)"}</span>
       <div className="ct-items">
@@ -634,7 +633,7 @@ const ContractForm: React.FC<{
         <button type="button" className="btn btn-ghost" onClick={onCancel}>
           Cancelar
         </button>
-        <button type="submit" className="btn btn-primary" disabled={busy || f.title.trim().length < 3}>
+        <button type="submit" className="btn btn-primary" disabled={busy || (!isPatient && f.title.trim().length < 3)}>
           <Save size={16} /> {f.id ? "Salvar" : "Criar rascunho"}
         </button>
       </footer>

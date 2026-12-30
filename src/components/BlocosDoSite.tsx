@@ -263,7 +263,7 @@ export const BlocoDaPagina: React.FC<{ b: BlocoDoSite; id: string; ctx: Contexto
                       <div className="cl-card-precos">
                         <div className="cl-card-preco-item">
                           <span>Consulta</span>
-                          <strong>{precoPublico(service.priceCents)}</strong>
+                          <strong>{precoPublico(service)}</strong>
                         </div>
                         <div className="cl-card-preco-item">
                           <span>Sinal Pix (abatido)</span>

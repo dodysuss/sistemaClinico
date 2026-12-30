@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Cadastros, EscolherDaLista } from "../components/Cadastros";
 import { AlertCircle, Archive, Clock, DoorOpen, Download, EyeOff, Globe, Loader2, Pencil, Plus, Save, Search, Tags, Trash2 } from "lucide-react";
-import { api, ApiError, formatCurrency, type AdminContextResponse, type EstoqueProduto, type MaterialDoServico, type Recurso } from "../lib/api";
+import { api, ApiError, formatCurrency, precoPublico, type AdminContextResponse, type EstoqueProduto, type MaterialDoServico, type Recurso } from "../lib/api";
 import { PONTO_TIPOS, deCentavos, erroTexto, paraCentavos } from "../lib/estetica";
 import { Janela } from "../components/Janela";
 import { MateriaisDoServico, linhasDe, materiaisParaSalvar, somaDosMateriais } from "../components/MateriaisDoServico";
@@ -32,6 +32,7 @@ interface Servico {
   /** Tipo no planejamento 3D: vazio = pelo nome. */
   planTipo: string;
   validDays: number;
+  siteParcelas: number;
   onlineProfessionalIds: string[];
   /** O que cada atendimento gasta do estoque. */
   materiais: MaterialDoServico[];
@@ -39,13 +40,15 @@ interface Servico {
 
 const DURACOES = [30, 45, 60, 90];
 const CORES = ["#2f6bff", "#0891b2", "#0f8a55", "#84a312", "#e0a100", "#e2622b", "#d6336c", "#7c3aed", "#8a5a44", "#4c566b"];
+/** O mesmo que o site mostra. */
+const precoNoSite = (cents: number, n: number) => (n ? precoPublico(n === 1 ? { priceCents: cents } : { priceCents: 0, parcelas: n, parcelaCents: Math.ceil(cents / n) }) : "Consulte");
 const minutos = (n: number) => (n < 60 ? `${n} min` : `${Math.floor(n / 60)}h${n % 60 ? String(n % 60).padStart(2, "0") : ""}`);
 const simples = (v: string) => v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const soDigitos = (v: string) => v.replace(/\D/g, "").slice(0, 5);
 
 const NOVO: Servico = {
   id: "", name: "", category: "", description: "", durationMin: 60, priceCents: 0, depositCents: 0, returnCycleDays: 180, featured: true, active: true,
-  color: "", costCents: 0, commissionPct: null, roomId: null, equipmentId: null, hidePrice: false, planTipo: "", validDays: 0, onlineProfessionalIds: [], materiais: [],
+  color: "", costCents: 0, commissionPct: null, roomId: null, equipmentId: null, hidePrice: false, planTipo: "", validDays: 0, siteParcelas: 0, onlineProfessionalIds: [], materiais: [],
 };
 
 const Campo: React.FC<{ id: string; label: string; dica?: string; largo?: boolean; children: React.ReactNode }> = ({ id, label, dica, largo, children }) => (
@@ -85,6 +88,9 @@ const ServicoModal: React.FC<{
 
   const pct = comissao.trim() ? Number(comissao.replace(",", ".")) : null;
   const precoCents = paraCentavos(preco) || 0;
+  const noSite = f.hidePrice ? "O preço está escondido: no site aparece “Consulte”."
+    : f.siteParcelas ? `No site aparece: ${precoNoSite(precoCents, f.siteParcelas)}.${f.siteParcelas > 1 ? " O total não aparece." : ""}`
+    : "Escolha em quantas vezes. Vazio, no site aparece “Consulte”.";
   const sobra = precoCents - custoCents - Math.round((precoCents * (pct || 0)) / 100);
 
   async function submit(e: React.FormEvent) {
@@ -109,6 +115,7 @@ const ServicoModal: React.FC<{
       hidePrice: f.hidePrice,
       planTipo: f.planTipo,
       validDays: f.validDays,
+      siteParcelas: f.siteParcelas,
       onlineProfessionalIds: todos ? [] : f.onlineProfessionalIds,
       featured: f.featured,
       active: f.active,
@@ -170,7 +177,7 @@ const ServicoModal: React.FC<{
               {DURACOES.map((d) => <button key={d} type="button" className={`ex-chip${Number(dur) === d ? " is-on" : ""}`} aria-pressed={Number(dur) === d} onClick={() => setDur(String(d))}>{minutos(d)}</button>)}
             </div>
           </Campo>
-          <Campo id="sv-price" label="Preço (R$)" dica="Vazio aparece como “Consulte” no link.">
+          <Campo id="sv-price" label="Preço (R$)" dica="O valor total. No site aparece só a parcela.">
             <input id="sv-price" className="input mono" inputMode="decimal" placeholder="0,00" value={preco} onChange={(e) => setPreco(e.target.value)} />
           </Campo>
           <Campo id="sv-dep" label="Sinal no agendamento (R$)">
@@ -178,6 +185,12 @@ const ServicoModal: React.FC<{
           </Campo>
           <Campo id="sv-com" label="Comissão deste serviço (%)" dica="Vazio usa a comissão de cada profissional.">
             <input id="sv-com" className="input mono" inputMode="decimal" placeholder="Padrão" value={comissao} onChange={(e) => setComissao(e.target.value.replace(/[^\d.,]/g, "").slice(0, 5))} />
+          </Campo>
+          <Campo id="sv-parcelas" label="Parcelas no site" dica={noSite} largo>
+            <div className="sv-duracao">
+              <input id="sv-parcelas" className="input mono" inputMode="numeric" placeholder="12" value={f.siteParcelas || ""} onChange={(e) => set("siteParcelas", Math.min(48, Number(e.target.value.replace(/\D/g, "").slice(0, 2))))} />
+              {[1, 3, 6, 10, 12].map((n) => <button key={n} type="button" className={`ex-chip${f.siteParcelas === n ? " is-on" : ""}`} aria-pressed={f.siteParcelas === n} onClick={() => set("siteParcelas", n)}>{n === 1 ? "À vista" : `${n}x`}</button>)}
+            </div>
           </Campo>
           <Campo id="sv-validade" label="Validade no contrato (dias)" dica="Prazo para fazer as sessões. Vazio, o contrato usa 180 dias." largo>
             <div className="sv-duracao">
@@ -350,7 +363,7 @@ export const AdminServicos: React.FC<{ context: AdminContextResponse }> = ({ con
   const [verListas, setVerListas] = useState(false);
   const [categoria, setCategoria] = useState("");
   const [marcados, setMarcados] = useState<Set<string>>(new Set());
-  const [acao, setAcao] = useState<"preco" | "categoria" | "link_sim" | "link_nao" | "desativar">("preco");
+  const [acao, setAcao] = useState<"preco" | "parcelas" | "categoria" | "link_sim" | "link_nao" | "desativar">("preco");
   const [valor, setValor] = useState("");
 
   const flash = useCallback((tone: "ok" | "err", text: string) => {
@@ -409,7 +422,7 @@ export const AdminServicos: React.FC<{ context: AdminContextResponse }> = ({ con
     const quantos = n === 1 ? "1 serviço" : `${n} serviços`;
     const ids = escolhidos.map((s) => s.id);
     const body =
-      acao === "preco" ? { ids, acao, valor: Number(valor.replace(",", ".")) }
+      acao === "preco" || acao === "parcelas" ? { ids, acao, valor: Number(valor.replace(",", ".")) }
       : acao === "categoria" ? { ids, acao, valor }
       : acao === "desativar" ? { ids, acao: "ativo" as const, valor: false }
       : { ids, acao: "link" as const, valor: acao === "link_sim" };
@@ -456,6 +469,7 @@ export const AdminServicos: React.FC<{ context: AdminContextResponse }> = ({ con
           {(s.roomId || s.equipmentId) && <span><DoorOpen size={12} aria-hidden="true" /> {[nomeDe(s.roomId), nomeDe(s.equipmentId)].filter(Boolean).join(" + ")}</span>}
           {s.commissionPct !== null && <span>Comissão {String(s.commissionPct).replace(".", ",")}%</span>}
           {s.featured && s.active && <span><Globe size={12} aria-hidden="true" /> no link</span>}
+          {s.featured && s.active && !s.hidePrice && s.priceCents > 0 && <span>{s.siteParcelas ? `site: ${precoNoSite(s.priceCents, s.siteParcelas)}` : "site: Consulte (falta definir as parcelas)"}</span>}
           {s.featured && s.hidePrice && <span><EyeOff size={12} aria-hidden="true" /> preço escondido</span>}
         </span>
       </div>
@@ -526,14 +540,16 @@ export const AdminServicos: React.FC<{ context: AdminContextResponse }> = ({ con
                   <strong>{escolhidos.length === 1 ? "1 marcado" : `${escolhidos.length} marcados`}</strong>
                   <select className="input" aria-label="O que mudar" value={acao} onChange={(e) => { setAcao(e.target.value as typeof acao); setValor(""); }}>
                     <option value="preco">Reajustar preço (%)</option>
+                    <option value="parcelas">Parcelas no site</option>
                     <option value="categoria">Trocar categoria</option>
                     <option value="link_sim">Mostrar no link</option>
                     <option value="link_nao">Tirar do link</option>
                     <option value="desativar">Desativar</option>
                   </select>
                   {acao === "preco" && <input className="input mono" aria-label="Percentual" inputMode="text" placeholder="Ex.: 10 ou -5" value={valor} onChange={(e) => setValor(e.target.value.replace(/[^\d.,-]/g, "").slice(0, 6))} />}
+                  {acao === "parcelas" && <input className="input mono" aria-label="Número de parcelas" inputMode="numeric" placeholder="Ex.: 12" value={valor} onChange={(e) => setValor(e.target.value.replace(/\D/g, "").slice(0, 2))} />}
                   {acao === "categoria" && <EscolherDaLista id="sv-massa-cat" tipo="categoria" valor={valor} onChange={setValor} />}
-                  <button type="button" className="btn btn-primary btn-sm" disabled={(acao === "preco" || acao === "categoria") && !valor.trim()} onClick={() => void emMassa()}>Aplicar</button>
+                  <button type="button" className="btn btn-primary btn-sm" disabled={(acao === "preco" || acao === "parcelas" || acao === "categoria") && !valor.trim()} onClick={() => void emMassa()}>Aplicar</button>
                 </div>
               )}
               {grupos.map((g) => (

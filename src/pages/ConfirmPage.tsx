@@ -601,7 +601,7 @@ export const ConfirmPage: React.FC<ConfirmPageProps> = ({ token }) => {
                 <div className="cl-pt-meta-item">
                   <span className="cl-pt-meta-label">Valor da consulta</span>
                   <span className="cl-pt-meta-val mono">
-                    {precoPublico(appointment.priceCents)}
+                    {precoPublico(appointment)}
                   </span>
                   {appointment.depositCents > 0 && (
                     <span className="cl-pt-hint">

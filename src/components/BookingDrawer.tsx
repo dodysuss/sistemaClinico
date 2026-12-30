@@ -682,7 +682,7 @@ export const BookingDrawer: React.FC<BookingDrawerProps> = ({
                             {srv.durationMin} min
                           </span>
                         </div>
-                        <span className="cl-bk-price">{precoPublico(srv.priceCents)}</span>
+                        <span className="cl-bk-price">{precoPublico(srv)}</span>
                       </div>
 
                       <strong className="cl-bk-card-title">{srv.name}</strong>
@@ -721,7 +721,7 @@ export const BookingDrawer: React.FC<BookingDrawerProps> = ({
                   <div>
                     <span>Procedimento selecionado</span>
                     <strong>
-                      {selectedService.name} · {precoPublico(selectedService.priceCents)} (
+                      {selectedService.name} · {precoPublico(selectedService)} (
                       {selectedService.durationMin} min)
                     </strong>
                   </div>
@@ -1018,7 +1018,7 @@ export const BookingDrawer: React.FC<BookingDrawerProps> = ({
                 <div className="cl-bk-summary-row">
                   <span>Valor da consulta ({selectedService?.durationMin} min)</span>
                   <strong className="is-mono">
-                    {precoPublico(selectedService?.priceCents)}
+                    {precoPublico(selectedService)}
                   </strong>
                 </div>
                 <div className="cl-bk-summary-row is-highlight">
