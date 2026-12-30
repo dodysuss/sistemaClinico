@@ -1535,18 +1535,14 @@ export function createPublicRouter(db) {
     }
   });
 
-  // Aceite ou duvida na proposta (POST)
-  router.post("/proposal/:token", async (req, res, next) => {
+  // Duvida na proposta (POST). O aceite e pela assinatura.
+  router.post("/proposal/:token", (req, res, next) => {
     try {
       const row = db
         .prepare(`
-          SELECT prp.*, c.name AS clinic_name, c.city AS clinic_city, c.whatsapp AS clinic_whatsapp,
-                 c.phone AS clinic_phone, c.pix_key AS clinic_pix_key, c.pix_key_type AS clinic_pix_key_type,
-                 c.pix_merchant_name AS clinic_pix_merchant_name, c.pix_merchant_city AS clinic_pix_merchant_city,
-                 p.name AS patient_name, p.stage AS patient_stage, p.stage_history_json AS patient_stage_history
+          SELECT prp.*, c.whatsapp AS clinic_whatsapp, c.phone AS clinic_phone
           FROM proposals prp
           JOIN clinics c ON c.id = prp.clinic_id
-          JOIN patients p ON p.id = prp.patient_id
           WHERE prp.token = ?
           LIMIT 1
         `)
@@ -1583,108 +1579,8 @@ export function createPublicRouter(db) {
         return res.status(400).json({ error: "Acao invalida.", code: "INVALID_ACTION" });
       }
 
-      const pixAmount = row.deposit_cents > 0 ? row.deposit_cents : row.final_cents;
-      let pix = null;
-      if (pixAmount > 0 && row.clinic_pix_key) {
-        pix = await buildPixDetailsForClinic(
-          {
-            name: row.clinic_name,
-            city: row.clinic_city,
-            pix_key: row.clinic_pix_key,
-            pix_key_type: row.clinic_pix_key_type,
-            pix_merchant_name: row.clinic_pix_merchant_name,
-            pix_merchant_city: row.clinic_pix_merchant_city,
-          },
-          pixAmount,
-          row.pix_txid || `PRP${row.id.replace(/[^a-zA-Z0-9]/g, "").slice(-16).toUpperCase()}`,
-          `Entrada ${row.title}`.slice(0, 32),
-        );
-      }
-
-      db.exec("BEGIN");
-      try {
-        const acceptedAt = row.accepted_at || nowIso;
-        db.prepare(`
-          UPDATE proposals
-          SET status = 'accepted',
-              accepted_at = ?,
-              pix_txid = COALESCE(NULLIF(pix_txid, ''), ?),
-              pix_payload = COALESCE(NULLIF(pix_payload, ''), ?),
-              updated_at = ?
-          WHERE id = ?
-        `).run(acceptedAt, pix?.txid || "", pix?.payload || "", nowIso, row.id);
-
-        const history = safeJsonParse(row.patient_stage_history, []);
-        if (row.patient_stage !== "active_patient") {
-          history.push({
-            stage: "active_patient",
-            at: nowIso,
-            note: `Aceitou proposta "${row.title}"`,
-          });
-          db.prepare(`
-            UPDATE patients
-            SET stage = 'active_patient',
-                estimated_value_cents = MAX(estimated_value_cents, ?),
-                stage_history_json = ?,
-                updated_at = ?
-            WHERE id = ?
-          `).run(row.final_cents, JSON.stringify(history), nowIso, row.patient_id);
-        }
-
-        const existingTx = db
-          .prepare("SELECT id FROM transactions WHERE proposal_id = ? LIMIT 1")
-          .get(row.id);
-        if (!existingTx && pixAmount > 0) {
-          db.prepare(`
-            INSERT INTO transactions (
-              id, clinic_id, patient_id, proposal_id, professional_id,
-              type, category, description, amount_cents, method, status,
-              pix_txid, pix_payload, due_date, created_at
-            ) VALUES (?, ?, ?, ?, ?, 'income', 'plano', ?, ?, 'pix', 'pending', ?, ?, ?, ?)
-          `).run(
-            makeId("tx"),
-            row.clinic_id,
-            row.patient_id,
-            row.id,
-            row.professional_id,
-            `Entrada Proposta · ${row.title} (${row.patient_name})`,
-            pixAmount,
-            pix?.txid || row.pix_txid || "",
-            pix?.payload || row.pix_payload || "",
-            getSaoPauloTodayDateStr(),
-            nowIso,
-          );
-        }
-
-        db.exec("COMMIT");
-      } catch (txErr) {
-        db.exec("ROLLBACK");
-        throw txErr;
-      }
-
-      dispatchWebhookEvent(db, row.clinic_id, "proposal.accepted", {
-        proposal_id: row.id,
-        title: row.title,
-        patient_name: row.patient_name,
-        final_cents: row.final_cents,
-        deposit_cents: row.deposit_cents,
-      }).catch(() => {});
-
-      return res.json({
-        ok: true,
-        action: "accept",
-        status: "accepted",
-        acceptedAt: row.accepted_at || nowIso,
-        pix: pix
-          ? {
-              payload: row.pix_payload || pix.payload,
-              txid: row.pix_txid || pix.txid,
-              amountCents: pixAmount,
-              qrDataUrl: pix.qrDataUrl,
-            }
-          : null,
-        message: "Proposta aceita! Use o QR Code Pix abaixo para liberar seu cronograma.",
-      });
+      // Aceitar é assinar: a clínica manda o link com o orçamento, o contrato e os termos.
+      return res.status(409).json({ error: "Para aceitar, é preciso assinar. Peça à clínica o link de assinatura deste orçamento.", code: "SIGNATURE_REQUIRED" });
     } catch (err) {
       return next(err);
     }

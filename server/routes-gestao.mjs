@@ -324,7 +324,7 @@ function pagamentosDaVenda(db, c) {
   const grupos = new Map();
   for (const t of db.prepare(`SELECT id, amount_cents, method, installments, due_date, paid_at, status FROM transactions WHERE clinic_id = ? AND ${coluna} = ? AND type = 'income' AND status != 'cancelled' ORDER BY due_date, created_at, rowid`).all(c.clinic_id, c.sale_id || c.patient_plan_id)) {
     const pago = t.status === "paid";
-    const forma = !pago ? "A receber" : `${FORMA[t.method] || "Outra forma"}${t.installments > 1 ? ` em ${t.installments}x` : ""}`;
+    const forma = !pago ? (t.method === "cartao_credito" && t.installments > 1 ? `Cartão de crédito em ${t.installments}x` : "A receber") : `${FORMA[t.method] || "Outra forma"}${t.installments > 1 ? ` em ${t.installments}x` : ""}`;
     const k = `${t.status}|${forma}|${t.due_date}`;
     const g = grupos.get(k);
     if (g && c.sale_id) g.amount_cents += t.amount_cents;
@@ -410,7 +410,19 @@ const diaBr = (iso) => new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao
 /** Todo contrato de paciente tem o mesmo nome: "Contrato – nome – data em que foi emitido". */
 const nomeDoContrato = (c, paciente) => (c.kind === "paciente" && paciente ? `Contrato – ${paciente} – ${diaBr(c.created_at)}` : c.title);
 
-function formatContract(db, c, { month, detail = false } = {}) {
+/** Assinado pelo paciente no celular: o contrato em si, ou o orçamento que virou este contrato. */
+const assinadoEm = (db, c) => db.prepare("SELECT signed_at FROM signature_requests WHERE clinic_id = ? AND contract_id = ? AND status = 'assinado' ORDER BY signed_at DESC").get(c.clinic_id, c.id)?.signed_at || null;
+const combinadoDe = (db, c) => (c.sale_id && safeJsonParse(db.prepare("SELECT aceite_json FROM proposals WHERE sale_id = ? AND clinic_id = ?").get(c.sale_id, c.clinic_id)?.aceite_json, null)?.combinado) || null;
+
+/** Dados da clínica que saem no contrato, com a assinatura salva. */
+export function clinicaDoContrato(db, clinicId, comAssinatura = true) {
+  const clinic = db.prepare("SELECT name, address, city, state, phone, email, cnpj, razao_social AS razaoSocial, responsavel_nome AS responsavel, responsavel_registro AS responsavelRegistro, assinatura_secret FROM clinics WHERE id = ?").get(clinicId);
+  clinic.assinatura = comAssinatura ? assinaturaDaClinica(clinic) : "";
+  delete clinic.assinatura_secret;
+  return clinic;
+}
+
+export function formatContract(db, c, { month, detail = false } = {}) {
   const patient = c.patient_id ? db.prepare("SELECT id, name, cpf, phone, email, birth_date, address_json FROM patients WHERE id = ?").get(c.patient_id) : null;
   const installments = daVenda(c) ? pagamentosDaVenda(db, c) : db
     .prepare("SELECT id, description, amount_cents, due_date, status, paid_at FROM transactions WHERE contract_id = ? AND category != 'convenio' ORDER BY due_date")
@@ -446,6 +458,7 @@ function formatContract(db, c, { month, detail = false } = {}) {
     notes: c.notes,
     activatedAt: c.activated_at,
     createdAt: c.created_at,
+    assinadoEm: assinadoEm(db, c),
     paidCents: paid,
     sessions: sessionsUsage(db, c),
     expired: Boolean(c.ends_on && c.ends_on < today() && c.status === "ativo"),
@@ -456,6 +469,7 @@ function formatContract(db, c, { month, detail = false } = {}) {
       return [[a.street, a.number].filter(Boolean).join(", "), a.neighborhood, [a.city, a.state].filter(Boolean).join("/")].filter(Boolean).join(", ");
     };
     out.clausulas = clausulasDe(c);
+    out.combinado = combinadoDe(db, c);
     Object.assign(out, termosDoContrato(db, c));
     out.patient = patient ? { id: patient.id, name: patient.name, cpf: patient.cpf, phone: patient.phone, email: patient.email, birthDate: patient.birth_date || "", address: enderecoDe(patient) } : null;
     out.schedule = installments.map((t) => ({ id: t.id, description: t.description, amountCents: t.amount_cents, dueDate: t.due_date, status: t.status, paidAt: t.paid_at, method: t.method || c.method, parcelas: t.installments || 1 }));
@@ -750,9 +764,7 @@ export function createGestaoRouter(db) {
     "/contracts/:id",
     handle((req, res) => {
       const c = getContract(req);
-      const clinic = db.prepare("SELECT name, address, city, state, phone, email, cnpj, razao_social AS razaoSocial, responsavel_nome AS responsavel, responsavel_registro AS responsavelRegistro, assinatura_secret FROM clinics WHERE id = ?").get(req.clinic.id);
-      clinic.assinatura = c.status === "cancelado" ? "" : assinaturaDaClinica(clinic);
-      delete clinic.assinatura_secret;
+      const clinic = clinicaDoContrato(db, req.clinic.id, c.status !== "cancelado");
       return res.json({ contract: formatContract(db, c, { month: validMonth(req.query.month), detail: true }), clinic });
     }),
   );
@@ -798,6 +810,7 @@ export function createGestaoRouter(db) {
     handle((req, res) => {
       const current = getContract(req);
       if (current.status === "cancelado" || current.status === "encerrado") throw fail(409, "Contrato encerrado ou cancelado não muda mais.", "CONTRACT_CLOSED");
+      if (assinadoEm(db, current)) throw fail(409, "O paciente já assinou este contrato: ele não muda mais. Se precisar, cancele e faça outro.", "CONTRACT_SIGNED");
       const data = readBody(db, req.clinic, req.body || {}, current);
       const clausulas = req.body?.clausulas === undefined ? null : lerClausulas(req.body.clausulas);
       // Parcelas já geradas: valor, parcelas e paciente ficam travados.

@@ -317,7 +317,7 @@ export const AssinarPage: React.FC<{ token: string }> = ({ token }) => {
       </div>,
     );
 
-  if (fim?.tipo === "assinado") return recado(<CheckCircle2 size={40} />, responde ? "Respostas enviadas" : "Documento assinado", `Pronto! A clínica já recebeu. Código da assinatura: ${fim.codigo}. Pode fechar esta página.`);
+  if (fim?.tipo === "assinado") return recado(<CheckCircle2 size={40} />, responde ? "Respostas enviadas" : info?.orcamento ? "Orçamento aceito e assinado" : "Documento assinado", `Pronto! A clínica já recebeu. Código da assinatura: ${fim.codigo}. Pode fechar esta página.`);
   if (fim) return recado(<CheckCircle2 size={36} />, "Recusa registrada", "A clínica vai ver que você preferiu não assinar. Pode fechar esta página.");
   if (erro) return recado(<AlertCircle size={36} />, "Não dá para abrir este link", erro);
   if (!info) return recado(<Loader2 size={28} className="cl-spin" />, "Abrindo…", "Um instante.");

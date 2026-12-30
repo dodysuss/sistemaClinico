@@ -18,14 +18,17 @@
 import crypto from "node:crypto";
 import express from "express";
 import { assinaturaDaClinica } from "./aparencia-docs.mjs";
-import { createActiveClinicMiddleware, createRequireAuth, hasClinicalAccess } from "./auth.mjs";
-import { marcarEscolhas } from "./contrato-texto.mjs";
+import { createActiveClinicMiddleware, createRequireAuth, hasAccess, hasClinicalAccess } from "./auth.mjs";
+import { clausulasPadrao, marcarEscolhas } from "./contrato-texto.mjs";
 import { ensureColumn, makeId, safeJsonParse } from "./db.mjs";
+import { clinicaDoContrato, formatContract } from "./routes-gestao.mjs";
+import { lerCombinado, venderAssinado } from "./vendas.mjs";
 import { decryptSecret, encryptSecret } from "./secrets.mjs";
 import { validCpf } from "./documentos-br.mjs";
 import { camposDoPaciente, guardarFichaDoPaciente, limparRespostas, textoDaFicha } from "./modelos.mjs";
 import { cofre, comErro as embrulhar, conversaDoPaciente, digitos, ehJpg, ehPdf, ehPng, falha, limpo, mandarArquivo, pacienteDe as acharPaciente, sha, transacao } from "./rotas-util.mjs";
 import { ensureTermosSchema, guardarConsentimentos, limparDecisoes, listarTermos, montarTermos, textoDosTermos } from "./termos-lgpd.mjs";
+import { dispatchWebhookEvent } from "./webhooks.mjs";
 import { audit, getClientIp, origemPublica } from "./security.mjs";
 
 const MAX_PDF = 8 * 1024 * 1024;
@@ -39,12 +42,13 @@ const ABERTOS = new Set(["pendente", "visualizado"]);
 export const ACEITE = {
   versao: "2026-12",
   documento: "Li o documento e concordo em assiná-lo eletronicamente.",
+  orcamento: "Li o orçamento, o contrato e os termos. Aceito o orçamento e concordo em assinar tudo eletronicamente.",
   ficha: "Conferi minhas respostas, elas são verdadeiras e concordo em assiná-las eletronicamente.",
   termos: "Li os termos, conferi as minhas respostas e concordo em assiná-las eletronicamente.",
   selfie: "Autorizo o uso da minha selfie somente como prova desta assinatura.",
 };
 
-const aceiteDe = (kind) => ACEITE[kind] || ACEITE.documento;
+const aceiteDe = (r) => (r.proposal_id ? ACEITE.orcamento : ACEITE[r.doc_kind] || ACEITE.documento);
 
 const iguais = (a, b) => crypto.timingSafeEqual(Buffer.from(sha(a)), Buffer.from(sha(b)));
 
@@ -87,6 +91,10 @@ function ensureSchema(db) {
   `);
   // Cópia da assinatura da clínica no dia em que o contrato foi enviado: trocar a assinatura depois não muda os antigos.
   ensureColumn(db, "signature_requests", "clinic_sign_secret", "TEXT NOT NULL DEFAULT ''");
+  // Assinar o orçamento cria a venda e o contrato; assinar o contrato fica marcado nele.
+  ensureColumn(db, "signature_requests", "proposal_id", "TEXT DEFAULT NULL");
+  ensureColumn(db, "signature_requests", "contract_id", "TEXT DEFAULT NULL");
+  db.exec("CREATE INDEX IF NOT EXISTS idx_signature_requests_contract ON signature_requests(contract_id); CREATE INDEX IF NOT EXISTS idx_signature_requests_proposal ON signature_requests(proposal_id)");
 }
 
 function evidencia(r) {
@@ -117,6 +125,8 @@ export function createAssinaturas(db, { dir, wa, team }) {
     patientId: r.patient_id,
     title: r.title,
     kind: r.doc_kind,
+    proposalId: r.proposal_id,
+    contractId: r.contract_id,
     status: statusDe(r),
     blocked: ABERTOS.has(statusDe(r)) && r.failed_attempts >= MAX_TENTATIVAS,
     createdBy: r.created_by,
@@ -170,7 +180,7 @@ export function createAssinaturas(db, { dir, wa, team }) {
 
     const link = `${origemPublica(db)}/assinar/${token}`;
     const primeiro = String(paciente.name || "").trim().split(/\s+/)[0] || "";
-    const texto = `Olá${primeiro ? `, ${primeiro}` : ""}! A ${req.clinic.name} enviou ${{ ficha: "algumas perguntas para você responder", termos: "termos para você ler, responder" }[r.doc_kind] || "um documento para você ler"} e assinar pelo celular:\n\n${link}\n\nTenha em mãos o seu CPF e deixe a câmera liberada para a selfie. O link vale por ${dias} ${dias === 1 ? "dia" : "dias"} e é só seu: não encaminhe.`;
+    const texto = `Olá${primeiro ? `, ${primeiro}` : ""}! A ${req.clinic.name} enviou ${r.proposal_id ? "o seu orçamento para você ler, aceitar" : { ficha: "algumas perguntas para você responder", termos: "termos para você ler, responder" }[r.doc_kind] || "um documento para você ler"} e assinar pelo celular:\n\n${link}\n\nTenha em mãos o seu CPF e deixe a câmera liberada para a selfie. O link vale por ${dias} ${dias === 1 ? "dia" : "dias"} e é só seu: não encaminhe.`;
     const { numero, contato: abrirConversa } = conversaDoPaciente(db, wa, req.clinic.id, paciente);
     let enviado = false;
     let erro = numero ? "" : "O paciente está sem telefone válido na ficha.";
@@ -217,6 +227,38 @@ export function createAssinaturas(db, { dir, wa, team }) {
     res.json({ assinaturas: linhas.map((r) => ({ ...formatar(r), canOpen: podeAbrir(req, r) })) });
   }));
 
+  const orcamentoDe = (req, id) => {
+    if (!hasAccess(req, "recepcao")) throw falha(403, "Quem manda o orçamento para assinar é a recepção ou a gestão.", "ROLE_FORBIDDEN");
+    const o = db.prepare("SELECT * FROM proposals WHERE id = ? AND clinic_id = ?").get(String(id || ""), req.clinic.id);
+    if (!o) throw falha(404, "Orçamento não encontrado.", "NOT_FOUND");
+    return o;
+  };
+  /** Dias do link sem passar do primeiro vencimento combinado, contando o próprio dia. */
+  const ateOVencimento = (dias, { primeira }) => {
+    if (!primeira) return dias;
+    const resta = (Date.parse(`${primeira}T23:59:59-03:00`) - Date.now()) / 86400000;
+    if (resta <= 0) throw falha(409, "O primeiro vencimento combinado já passou. Envie o orçamento de novo pela ficha, com outra data.", "INVALID_DATE");
+    return Math.min(dias, resta);
+  };
+  /** A venda e o contrato como vão ficar. Nada fica gravado: a transação é sempre desfeita. */
+  const previaDoOrcamento = (req, o, combinado, clausulas) => {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      // Recusado antes pode ser mandado de novo.
+      db.prepare("UPDATE proposals SET status = 'sent' WHERE id = ? AND status = 'declined'").run(o.id);
+      const { contractId } = venderAssinado(db, req, o.id, combinado, clausulas);
+      return formatContract(db, db.prepare("SELECT * FROM contracts WHERE id = ?").get(contractId), { detail: true });
+    } finally {
+      db.exec("ROLLBACK");
+    }
+  };
+  admin.post("/orcamento/:id/previa", comErro((req, res) => {
+    const o = orcamentoDe(req, req.params.id);
+    const combinado = lerCombinado(req.body, o.final_cents);
+    const contract = previaDoOrcamento(req, o, combinado, clausulasPadrao(req.clinic, "paciente"));
+    res.json({ contract: { ...contract, combinado, previa: true }, clinic: clinicaDoContrato(db, req.clinic.id) });
+  }));
+
   admin.get("/termos", comErro((req, res) => res.json({ termos: listarTermos(req.clinic.name) })));
 
   admin.post("/", comErro(async (req, res) => {
@@ -251,18 +293,37 @@ export function createAssinaturas(db, { dir, wa, team }) {
       buf = Buffer.from(texto, "utf8");
       kind = "texto";
     }
-    const dias = diasDe(b.days);
+    let dias = diasDe(b.days);
+    const o = b.proposalId ? orcamentoDe(req, b.proposalId) : null;
+    if (o && (o.patient_id !== p.id || kind !== "texto")) throw falha(400, "O orçamento não é deste paciente.", "INVALID_PROPOSAL");
+    const aceite = o && { combinado: lerCombinado(b.pagamento, o.final_cents), clausulas: clausulasPadrao(req.clinic, "paciente") };
+    if (o) {
+      // Confere já, com o acesso e o limite de desconto de quem manda, o que a assinatura vai criar.
+      previaDoOrcamento(req, o, aceite.combinado, aceite.clausulas);
+      // O link não passa do primeiro vencimento combinado.
+      dias = ateOVencimento(dias, aceite.combinado);
+    }
+    const contractId = b.contractId ? db.prepare("SELECT id FROM contracts WHERE id = ? AND clinic_id = ? AND patient_id = ?").get(String(b.contractId), req.clinic.id, p.id)?.id : null;
+    if (b.contractId && !contractId) throw falha(400, "O contrato não é deste paciente.", "INVALID_CONTRACT");
     const agora = new Date().toISOString();
     const c = b.assinadoPelaClinica === true ? db.prepare("SELECT * FROM clinics WHERE id = ?").get(req.clinic.id) : null;
     const png = c && kind === "texto" ? assinaturaDaClinica(c) : "";
     const daClinica = png ? encryptSecret(JSON.stringify({ png, nome: c.responsavel_nome || c.razao_social || c.name })) : "";
-    const r = { id: makeId("ass"), clinic_id: req.clinic.id, doc_kind: kind };
+    const r = { id: makeId("ass"), clinic_id: req.clinic.id, doc_kind: kind, proposal_id: o?.id || null };
     gravar(r, "doc", buf);
     try {
+      transacao(db, () => {
       db.prepare(`
-        INSERT INTO signature_requests (id, clinic_id, patient_id, title, doc_kind, doc_name, doc_sha256, token_hash, created_by_user, created_by, created_at, expires_at, clinic_sign_secret)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(r.id, req.clinic.id, p.id, title, kind, nome, sha(buf), sha(crypto.randomBytes(32)), req.user.id, limpo(req.user.name, 120), agora, agora, daClinica);
+        INSERT INTO signature_requests (id, clinic_id, patient_id, title, doc_kind, doc_name, doc_sha256, token_hash, created_by_user, created_by, created_at, expires_at, clinic_sign_secret, proposal_id, contract_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(r.id, req.clinic.id, p.id, title, kind, nome, sha(buf), sha(crypto.randomBytes(32)), req.user.id, limpo(req.user.name, 120), agora, agora, daClinica, o?.id || null, contractId || null);
+      if (o) {
+        // Só o último link vale: o de antes podia ter outro pagamento.
+        db.prepare("UPDATE signature_requests SET status = 'cancelado', access_hash = '' WHERE proposal_id = ? AND id != ? AND status IN ('pendente', 'visualizado')").run(o.id, r.id);
+        const fim = new Date(Date.now() + dias * 86400000).toISOString().slice(0, 10);
+        db.prepare("UPDATE proposals SET aceite_json = ?, status = 'sent', sent_at = ?, viewed_at = NULL, accepted_at = NULL, valid_until = MAX(COALESCE(valid_until, ''), ?), updated_at = ? WHERE id = ?").run(JSON.stringify(aceite), agora, fim, agora, o.id);
+      }
+      });
     } catch (e) {
       apagarArquivos(r);
       throw e;
@@ -275,7 +336,9 @@ export function createAssinaturas(db, { dir, wa, team }) {
     if (!ABERTOS.has(r.status)) throw falha(409, "Este documento já foi encerrado. Envie um novo.", "ALREADY_CLOSED");
     const p = pacienteDe(req, r.patient_id);
     exigeIdentidade(p);
-    res.json(await enviar(req, r, p, diasDe(req.body?.days)));
+    exigeOrcamento(r);
+    const combinado = r.proposal_id && safeJsonParse(db.prepare("SELECT aceite_json FROM proposals WHERE id = ?").get(r.proposal_id).aceite_json, null)?.combinado;
+    res.json(await enviar(req, r, p, combinado ? ateOVencimento(diasDe(req.body?.days), combinado) : diasDe(req.body?.days)));
   }));
 
   admin.post("/:id/cancelar", comErro((req, res) => {
@@ -316,7 +379,7 @@ export function createAssinaturas(db, { dir, wa, team }) {
       identityCheck: r.identity_check,
       ip: r.signer_ip,
       userAgent: r.signer_user_agent,
-      consent: r.consent_version === ACEITE.versao ? [aceiteDe(r.doc_kind), ACEITE.selfie] : [],
+      consent: r.consent_version === ACEITE.versao ? [aceiteDe(r), ACEITE.selfie] : [],
       docSha256: r.doc_sha256,
       evidenceSha256: r.evidence_sha256,
       integro,
@@ -349,6 +412,38 @@ export function createAssinaturas(db, { dir, wa, team }) {
     if (s === "expirado") throw falha(410, "Este link venceu. Peça um novo à clínica.", "LINK_EXPIRED");
     if (!ABERTOS.has(s)) throw falha(409, "Este documento já foi encerrado.", "ALREADY_CLOSED");
   };
+  /** O orçamento do link ainda pode ser aceito? Vendido, recusado ou apagado, não. */
+  const exigeOrcamento = (r) => {
+    if (!r.proposal_id) return;
+    const o = db.prepare("SELECT sale_id, status FROM proposals WHERE id = ?").get(r.proposal_id);
+    if (!o || o.sale_id || o.status === "declined") throw falha(409, "Este orçamento não está mais aberto. Fale com a clínica.", "PROPOSAL_CLOSED");
+  };
+  /** Assinou o orçamento: cria a venda e o contrato em nome de quem enviou. A assinatura já está salva: se isto falhar, a equipe vende pela ficha. */
+  const aceitarOrcamento = (req, r) => {
+    const clinic = db.prepare("SELECT * FROM clinics WHERE id = ?").get(r.clinic_id);
+    const quem = Object.create(req, {
+      originalUrl: { value: "/api/public/assinar" }, clinic: { value: clinic }, clinicAccesses: { value: new Set(["gestao"]) },
+      user: { value: { id: r.created_by_user, name: r.created_by } },
+    });
+    const agora = new Date().toISOString();
+    try {
+      const o = db.prepare("SELECT * FROM proposals WHERE id = ?").get(r.proposal_id);
+      const { combinado, clausulas } = safeJsonParse(o.aceite_json, {});
+      transacao(db, () => {
+        const { contractId } = venderAssinado(db, quem, o.id, combinado, clausulas);
+        db.prepare("UPDATE signature_requests SET contract_id = ? WHERE id = ?").run(contractId, r.id);
+        const p = db.prepare("SELECT stage, stage_history_json FROM patients WHERE id = ?").get(r.patient_id);
+        if (p.stage !== "active_patient") {
+          const historia = [...safeJsonParse(p.stage_history_json, []), { stage: "active_patient", at: agora, note: `Assinou o orçamento "${o.title}"` }];
+          db.prepare("UPDATE patients SET stage = 'active_patient', stage_history_json = ?, updated_at = ? WHERE id = ?").run(JSON.stringify(historia), agora, r.patient_id);
+        }
+      });
+      dispatchWebhookEvent(db, r.clinic_id, "proposal.accepted", { proposalId: o.id, patientId: r.patient_id, finalCents: o.final_cents })?.catch?.(() => {});
+    } catch (e) {
+      console.error("[pulso] orçamento assinado não virou venda:", e?.message);
+      db.prepare("UPDATE proposals SET status = 'accepted', accepted_at = COALESCE(accepted_at, ?), updated_at = ? WHERE id = ?").run(agora, agora, r.proposal_id);
+    }
+  };
   const exigeChave = (req, r) => {
     const chave = String(req.headers["x-assinatura-chave"] || "");
     if (!chave || !r.access_hash || !iguais(sha(chave), r.access_hash) || r.access_expires_at <= new Date().toISOString()) {
@@ -370,13 +465,15 @@ export function createAssinaturas(db, { dir, wa, team }) {
       pede: provaDe(r).tipo,
       signedAt: r.signed_at,
       clinic: { name: c?.name || "", logoUrl: c?.logo_url || "", palette: c?.palette || "", phone: c?.phone || "" },
-      aceite: ACEITE,
+      aceite: { ...ACEITE, documento: aceiteDe({ ...r, doc_kind: "documento" }) },
+      orcamento: Boolean(r.proposal_id),
     });
   }));
 
   publico.post("/:token/entrar", comErro((req, res) => {
     const r = peloToken(req);
     exigeAberto(r);
+    exigeOrcamento(r);
     if (r.failed_attempts >= MAX_TENTATIVAS) throw falha(429, "Muitas tentativas. Peça um novo link à clínica.", "TOO_MANY_ATTEMPTS");
     const { paciente, tipo, valor } = provaDe(r);
     const dado = tipo === "cpf" ? digitos(req.body?.cpf) : String(req.body?.nascimento || "").slice(0, 10);
@@ -393,6 +490,7 @@ export function createAssinaturas(db, { dir, wa, team }) {
       UPDATE signature_requests SET access_hash = ?, access_expires_at = ?, failed_attempts = 0, identity_check = ?,
         status = 'visualizado', viewed_at = COALESCE(viewed_at, ?) WHERE id = ?
     `).run(sha(chave), new Date(agora.getTime() + CHAVE_MS).toISOString(), tipo, agora.toISOString(), r.id);
+    if (r.proposal_id) db.prepare("UPDATE proposals SET status = 'viewed', viewed_at = COALESCE(viewed_at, ?), updated_at = ? WHERE id = ? AND status = 'sent'").run(agora.toISOString(), agora.toISOString(), r.proposal_id);
     auditar(req, r, "signature.opened");
     const doc = r.doc_kind === "texto" ? ler(r, "doc") : null;
     // O que acende alerta na ficha é assunto da equipe: não vai para o paciente.
@@ -413,6 +511,7 @@ export function createAssinaturas(db, { dir, wa, team }) {
     const r = peloToken(req);
     exigeAberto(r);
     exigeChave(req, r);
+    exigeOrcamento(r);
     const b = req.body || {};
     if (b.aceiteDocumento !== true || b.aceiteSelfie !== true) throw falha(400, "Marque os dois aceites para assinar.", "CONSENT_REQUIRED");
     const nome = limpo(b.nome, 120);
@@ -482,6 +581,7 @@ export function createAssinaturas(db, { dir, wa, team }) {
       throw e;
     }
     auditar(req, r, "signature.signed", { evidencia: evidence });
+    if (r.proposal_id) aceitarOrcamento(req, r);
     res.status(201).json({ ok: true, signedAt: f.signed_at, codigo: evidence.slice(0, 16).toUpperCase() });
   }));
 
@@ -490,6 +590,7 @@ export function createAssinaturas(db, { dir, wa, team }) {
     exigeAberto(r);
     exigeChave(req, r);
     db.prepare("UPDATE signature_requests SET status = 'recusado', access_hash = '', declined_at = ?, decline_reason = ? WHERE id = ?").run(new Date().toISOString(), limpo(req.body?.motivo, 300), r.id);
+    if (r.proposal_id) db.prepare("UPDATE proposals SET status = 'declined', updated_at = ? WHERE id = ? AND sale_id IS NULL").run(new Date().toISOString(), r.proposal_id);
     auditar(req, r, "signature.declined");
     res.json({ ok: true });
   }));

@@ -1,6 +1,7 @@
 import React from "react";
+import { PrecoNoSite } from "./PrecoNoSite";
 import { ArrowRight, CalendarCheck, Check, ClipboardCheck, Clock, MapPin, MessageCircle, Phone, Plus, QrCode, ShieldCheck, Star, Stethoscope } from "lucide-react";
-import { formatCurrency, formatNumberBr, precoPublico, type PublicClinicPayload } from "../lib/api";
+import { formatCurrency, formatNumberBr, type PublicClinicPayload } from "../lib/api";
 import { cidadeUf, destinoDe, diaDoHorario, valorDe, type BlocoDoSite, type Botao, type FotoDoBloco, type ItemDoBloco, type PaginaDoSite, type Site } from "../lib/site";
 
 export interface ContextoDoSite {
@@ -263,7 +264,7 @@ export const BlocoDaPagina: React.FC<{ b: BlocoDoSite; id: string; ctx: Contexto
                       <div className="cl-card-precos">
                         <div className="cl-card-preco-item">
                           <span>Consulta</span>
-                          <strong>{precoPublico(service)}</strong>
+                          <strong><PrecoNoSite p={service} /></strong>
                         </div>
                         <div className="cl-card-preco-item">
                           <span>Sinal Pix (abatido)</span>

@@ -70,6 +70,8 @@ export function ensureVendasSchema(db) {
   ensureColumn(db, "transactions", "sale_id", "TEXT DEFAULT NULL");
   ensureColumn(db, "transactions", "sale_item_id", "TEXT DEFAULT NULL");
   ensureColumn(db, "proposals", "sale_id", "TEXT DEFAULT NULL");
+  // Pagamento e cláusulas que o paciente aceita ao assinar o orçamento.
+  ensureColumn(db, "proposals", "aceite_json", "TEXT NOT NULL DEFAULT ''");
   db.exec("CREATE INDEX IF NOT EXISTS idx_tx_sale ON transactions(sale_id) WHERE sale_id IS NOT NULL");
   // Vendas de antes desta versão: o lançamento passa a saber de qual venda veio.
   db.exec("UPDATE transactions SET sale_id = (SELECT m.sale_id FROM cash_moves m WHERE m.transaction_id = transactions.id) WHERE sale_id IS NULL AND id IN (SELECT transaction_id FROM cash_moves WHERE sale_id IS NOT NULL)");
@@ -280,6 +282,45 @@ function lancar(db, req, sessao, { id, patientId, partes, pagos, vence, texto, c
   for (const x of partes) if (x.resta) gravar(x, x.resta, null);
 }
 
+const maisMeses = (dia, n) => {
+  const [a, m, d] = dia.split("-").map(Number);
+  return new Date(Date.UTC(a, m - 1 + n, Math.min(d, new Date(Date.UTC(a, m + n, 0)).getUTCDate()))).toISOString().slice(0, 10);
+};
+const FORMAS_COMBINADAS = new Set(["pix", "dinheiro", "cartao_credito", "cartao_debito", "transferencia"]);
+
+/** Como o paciente vai pagar o orçamento. Sem 1º vencimento, conta do dia da assinatura. */
+export function lerCombinado(b = {}, totalCents) {
+  const method = String(b?.method || "");
+  const parcelas = Number(b?.parcelas);
+  const entradaCents = centavos(b?.entradaCents ?? 0);
+  const primeira = b?.primeira ? String(b.primeira) : "";
+  if (!FORMAS_COMBINADAS.has(method)) throw falha(400, "Escolha a forma de pagamento.", "INVALID_METHOD");
+  if (!Number.isInteger(parcelas) || parcelas < 1 || parcelas > MAX_PARCELAS) throw falha(400, `Escolha de 1 a ${MAX_PARCELAS} parcelas.`, "INVALID_INSTALLMENTS");
+  if (entradaCents === null || (entradaCents && entradaCents >= totalCents)) throw falha(400, "A entrada precisa ser menor que o total.", "INVALID_AMOUNT");
+  if (primeira) lerVencimento(primeira);
+  return { method, parcelas, entradaCents, primeira };
+}
+
+/** Deixa a receber o que foi combinado: a entrada, e as parcelas mês a mês. No cartão de crédito é uma cobrança só, em N vezes. */
+function lancarCombinado(db, req, { id, patientId, partes, combinado: k, jaPago, texto, ts }) {
+  const hoje = getSaoPauloTodayDateStr();
+  const por = (cents, vence, method, vezes) => repartir(cents, partes.map((x) => x.resta)).forEach((v, n) => {
+    if (!v) return;
+    partes[n].resta -= v;
+    db.prepare("INSERT INTO transactions (id, clinic_id, patient_id, appointment_id, professional_id, sale_id, sale_item_id, type, category, description, amount_cents, method, installments, status, due_date, created_at) VALUES (?, ?, ?, NULL, ?, ?, ?, 'income', 'venda', ?, ?, ?, ?, 'pending', ?, ?)")
+      .run(makeId("tx"), req.clinic.id, patientId, partes[n].prof, id, partes[n].item, texto, v, method, vezes, vence, ts);
+  });
+  const resta = () => partes.reduce((n, x) => n + x.resta, 0);
+  const entrada = Math.min(Math.max(0, k.entradaCents - jaPago), resta());
+  if (entrada) por(entrada, hoje, k.method === "cartao_credito" ? "pix" : k.method, 1);
+  const total = resta();
+  if (!total) return;
+  const primeira = k.primeira || (k.entradaCents ? maisMeses(hoje, 1) : hoje);
+  if (k.method === "cartao_credito") return por(total, primeira, k.method, k.parcelas);
+  const base = Math.floor(total / k.parcelas);
+  for (let i = 0; i < k.parcelas; i++) por(i ? base : total - base * (k.parcelas - 1), maisMeses(primeira, i), k.method, 1);
+}
+
 export function vender(db, req, sessao, b = {}) {
   const clinicId = req.clinic.id;
   const gestao = hasAccess(req);
@@ -377,18 +418,29 @@ export function orcamentoParaVender(db, req, id) {
  * Transforma o orçamento em venda. O sinal já pago passa a fazer parte dela; a cobrança que estava em aberto dá lugar ao
  * que faltar. O item com o mesmo nome de um serviço é ligado a ele, para custo e comissão.
  */
-export function venderOrcamento(db, req, sessao, proposalId, b = {}) {
-  const clinicId = req.clinic.id;
-  return transacao(db, () => {
+export const venderOrcamento = (db, req, sessao, proposalId, b = {}) => transacao(db, () => gravarVendaDoOrcamento(db, req, sessao, proposalId, b));
+
+/**
+ * O paciente assinou o orçamento: nasce a venda, com o pagamento combinado, e o contrato. Chamar dentro de uma transação.
+ * Também serve de prévia, quando quem chama desfaz a transação.
+ */
+export function venderAssinado(db, req, proposalId, combinado, clausulas) {
+  const v = gravarVendaDoOrcamento(db, req, null, proposalId, { combinado, clausulas });
+  return { saleId: v.id, contractId: v.contractId };
+}
+
+function gravarVendaDoOrcamento(db, req, sessao, proposalId, b) {
+    const clinicId = req.clinic.id;
     const o = orcamentoParaVender(db, req, proposalId);
     const { limiteDesconto } = ajustesDaVenda(db, clinicId);
     if (!hasAccess(req) && o.descontoCents * 100 > o.brutoCents * limiteDesconto + 1e-6) throw falha(403, `O desconto deste orçamento passa do seu limite de ${String(limiteDesconto).replace(".", ",")}%. Peça para a gestão.`, "DISCOUNT_LIMIT");
     const pagos = lerPagamentos(b.pagamentos);
     const falta = o.totalCents - o.jaPagoCents;
     const recebido = pagos.reduce((n, p) => n + p.cents, 0);
-    if (recebido > falta || (recebido < falta && !b.emAberto)) throw falha(400, "A soma dos pagamentos não bate com o que falta pagar.", "PAYMENT_MISMATCH");
-    const vence = recebido < falta ? lerVencimento(b.vence) : null;
-    const campos = lerCampos(db, clinicId, b.campos);
+    if (recebido > falta || (recebido < falta && !b.emAberto && !b.combinado)) throw falha(400, "A soma dos pagamentos não bate com o que falta pagar.", "PAYMENT_MISMATCH");
+    const vence = recebido < falta && !b.combinado ? lerVencimento(b.vence) : null;
+    // Campos da venda são perguntas da recepção: quem assina pelo celular não responde.
+    const campos = b.combinado ? [] : lerCampos(db, clinicId, b.campos);
     const ts = agoraIso();
     const id = makeId("ven");
     db.prepare("INSERT INTO sales (id, clinic_id, patient_id, gross_cents, discount_cents, total_cents, fields_json, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
@@ -407,11 +459,12 @@ export function venderOrcamento(db, req, sessao, proposalId, b = {}) {
     if (o.jaPagoCents) repartir(o.jaPagoCents, partes.map((x) => x.resta)).forEach((v, n) => { partes[n].resta -= v; });
     // Guarda a ligação para poder voltar tudo se a venda for desfeita.
     db.prepare("UPDATE transactions SET sale_id = ?, status = CASE status WHEN 'pending' THEN 'cancelled' ELSE status END WHERE proposal_id = ? AND type = 'income' AND status IN ('paid', 'pending')").run(id, o.id);
-    lancar(db, req, sessao, { id, patientId: o.patientId, partes, pagos, vence, texto: limpo(`Venda: ${o.title}`, 200), categoria: "venda", ts });
+    const texto = limpo(`Venda: ${o.title}`, 200);
+    if (b.combinado) lancarCombinado(db, req, { id, patientId: o.patientId, partes, combinado: b.combinado, jaPago: o.jaPagoCents, texto, ts });
+    else lancar(db, req, sessao, { id, patientId: o.patientId, partes, pagos, vence, texto, categoria: "venda", ts });
     db.prepare("UPDATE proposals SET sale_id = ?, status = 'accepted', accepted_at = COALESCE(accepted_at, ?), updated_at = ? WHERE id = ?").run(id, ts, ts, o.id);
-    contratoDaVenda(db, req, { saleId: id, proposalId: o.id });
-    return { id, totalCents: o.totalCents, faltaCents: falta - recebido };
-  });
+    const contractId = contratoDaVenda(db, req, { saleId: id, proposalId: o.id, clausulas: b.clausulas });
+    return { id, contractId, totalCents: o.totalCents, faltaCents: falta - recebido };
 }
 
 /** Venda da clínica que não foi desfeita. */
@@ -433,7 +486,19 @@ export function receberVenda(db, req, sessao, saleId, b = {}) {
     const recebido = pagos.reduce((n, p) => n + p.cents, 0);
     if (!recebido || recebido > falta) throw falha(400, falta ? "O valor recebido passa do que falta." : "Esta venda já está paga.", "PAYMENT_MISMATCH");
     const recibo = makeId("vrc");
-    for (const p of pagos) repartir(p.cents, pend.map((t) => t.amount_cents)).forEach((cents, n) => {
+    // Venda parcelada: o dinheiro quita primeiro a parcela que vence antes. No mesmo dia, divide pelos itens.
+    const dias = [...new Set(pend.map((t) => t.due_date))].sort();
+    const porVencimento = (valor) => {
+      const r = pend.map(() => 0);
+      for (const dia of dias) {
+        const partes = pend.map((t) => (t.due_date === dia ? t.amount_cents : 0));
+        const cabe = Math.min(valor, partes.reduce((n, v) => n + v, 0));
+        repartir(cabe, partes).forEach((v, n) => { r[n] += v; });
+        valor -= cabe;
+      }
+      return r;
+    };
+    for (const p of pagos) porVencimento(p.cents).forEach((cents, n) => {
       if (!cents) return;
       const t = pend[n];
       let tx = t.id;
@@ -448,7 +513,7 @@ export function receberVenda(db, req, sessao, saleId, b = {}) {
       t.amount_cents -= cents;
       moverNoCaixa(db, req, sessao, { tx, cents, method: p.method, texto: t.description, saleId: v.id, receiptId: recibo, em: p.em });
     });
-    if (vence) db.prepare("UPDATE transactions SET due_date = ? WHERE sale_id = ? AND status = 'pending'").run(vence, v.id);
+    if (vence && dias.length === 1) db.prepare("UPDATE transactions SET due_date = ? WHERE sale_id = ? AND status = 'pending'").run(vence, v.id);
     return { id: v.id, recebidoCents: recebido, faltaCents: falta - recebido };
   });
 }
@@ -460,7 +525,7 @@ export function desfazerRecebimento(db, req, recibo) {
     db.prepare("UPDATE cash_moves SET undone_at = ?, undone_by = ? WHERE id = ?").run(agoraIso(), autorDe(req), m.id);
     const t = db.prepare("SELECT * FROM transactions WHERE id = ? AND status = 'paid'").get(m.transaction_id);
     if (!t) continue;
-    const irmao = db.prepare("SELECT id FROM transactions WHERE sale_id = ? AND status = 'pending' AND sale_item_id IS ?").get(t.sale_id, t.sale_item_id);
+    const irmao = db.prepare("SELECT id FROM transactions WHERE sale_id = ? AND status = 'pending' AND sale_item_id IS ? ORDER BY due_date IS ? DESC, due_date").get(t.sale_id, t.sale_item_id, t.due_date);
     if (irmao) {
       db.prepare("UPDATE transactions SET amount_cents = amount_cents + ? WHERE id = ?").run(t.amount_cents, irmao.id);
       db.prepare("DELETE FROM transactions WHERE id = ?").run(t.id);

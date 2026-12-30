@@ -67,10 +67,10 @@ const parcelasValidas = (v) => {
   if (!Number.isInteger(n) || n < 0 || n > 48) throw falha(400, "O parcelamento no site vai de 1 a 48 vezes.", "INVALID_INSTALLMENTS");
   return n;
 };
-/** O preço que pode ir para o site: só a parcela. O total só sai quando a clínica escolhe "à vista". */
+/** O preço que vai para o site: a parcela em destaque e o total, que a lei do consumidor manda informar junto. */
 export function precoDoSite({ cents, hidden, parcelas }) {
-  if (hidden || !cents || !parcelas) return { priceCents: 0, parcelas: 0, parcelaCents: 0 };
-  return parcelas === 1 ? { priceCents: cents, parcelas: 1, parcelaCents: 0 } : { priceCents: 0, parcelas, parcelaCents: Math.ceil(cents / parcelas) };
+  if (hidden || !cents) return { priceCents: 0, parcelas: 0, parcelaCents: 0 };
+  return parcelas > 1 ? { priceCents: cents, parcelas, parcelaCents: Math.ceil(cents / parcelas) } : { priceCents: cents, parcelas: 0, parcelaCents: 0 };
 }
 
 export const extrasDoServico = (s) => ({

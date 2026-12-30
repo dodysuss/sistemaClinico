@@ -370,8 +370,8 @@ try {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "accept" }),
     });
-    assert.equal(propAccept.status, 200);
-    assert.equal(propAccept.json.ok, true);
+    assert.equal(propAccept.status, 409, "sem assinatura o orçamento não é aceito");
+    assert.equal(propAccept.json.code, "SIGNATURE_REQUIRED");
 
     const beforeOv = await httpJson("/api/admin/overview", {
       headers: { Cookie: adminCookie, "X-Clinic-Id": clinicA.id },

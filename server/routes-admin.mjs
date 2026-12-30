@@ -468,6 +468,8 @@ function formatProposal(row, baseOrigin = "") {
     finalCents: row.final_cents,
     depositCents: row.deposit_cents,
     saleId: row.sale_id || null,
+    enviadoEm: row.enviado_em || null,
+    assinadoEm: row.assinado_em || null,
     installmentsLabel: row.installments_label,
     guaranteeText: row.guarantee_text,
     status: row.status,
@@ -2662,7 +2664,8 @@ export function createAdminRouter(db, { aoApagarPaciente, sinaisDosPacientes } =
 
     const proposals = db
       .prepare(`
-        SELECT pr.*, p.name AS patient_name, p.phone AS patient_phone, prof.name AS professional_name
+        SELECT pr.*, (SELECT MAX(a.created_at) FROM signature_requests a WHERE a.proposal_id = pr.id) AS enviado_em,
+          (SELECT a.signed_at FROM signature_requests a WHERE a.proposal_id = pr.id ORDER BY a.created_at DESC, a.rowid DESC LIMIT 1) AS assinado_em, p.name AS patient_name, p.phone AS patient_phone, prof.name AS professional_name
         FROM proposals pr
         JOIN patients p ON p.id = pr.patient_id
         LEFT JOIN professionals prof ON prof.id = pr.professional_id

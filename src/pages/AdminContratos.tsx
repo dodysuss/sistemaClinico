@@ -740,6 +740,7 @@ export const ContractView: React.FC<{
           onFechar={() => setBaixa(null)}
         />
       )}
+      {c.assinadoEm && <p className="field-hint"><CheckCircle2 size={14} aria-hidden="true" /> Assinado pelo paciente, com selfie, em {dataHora(c.assinadoEm)}. O comprovante está na ficha, em Contratos e assinaturas.</p>}
       <div className="ct-facts">
         <div>
           <span>Contratante</span>
@@ -982,12 +983,12 @@ export const ContractView: React.FC<{
         <button type="button" className="btn btn-ghost" onClick={() => openContract(c, clinic)}>
           <Printer size={15} /> {isPatient ? "Ver em PDF" : "Imprimir contrato"}
         </button>
-        {isPatient && c.status !== "cancelado" && (
+        {isPatient && c.status !== "cancelado" && !c.assinadoEm && (
           <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void enviar()}>
             <Send size={15} /> Enviar para assinar
           </button>
         )}
-        {isPatient && (c.status === "ativo" || c.status === "rascunho") && (
+        {isPatient && !c.assinadoEm && (c.status === "ativo" || c.status === "rascunho") && (
           <button type="button" className="btn btn-secondary" onClick={() => setTexto(true)}>
             <PenLine size={15} /> Editar texto
           </button>
@@ -1003,7 +1004,7 @@ export const ContractView: React.FC<{
             >
               <Trash2 size={15} /> Apagar
             </button>
-            {!semEditar && <button type="button" className="btn btn-secondary" disabled={busy} onClick={onEdit}>
+            {!semEditar && !c.assinadoEm && <button type="button" className="btn btn-secondary" disabled={busy} onClick={onEdit}>
               Editar
             </button>}
             <button

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { PrecoNoSite } from "../components/PrecoNoSite";
 import {
   AlertCircle,
   ArrowLeft,
@@ -26,7 +27,6 @@ import {
   api,
   ApiError,
   formatCurrency,
-  precoPublico,
   formatDateBr,
   formatTimeBr,
   type PublicConfirmResponse,
@@ -601,7 +601,7 @@ export const ConfirmPage: React.FC<ConfirmPageProps> = ({ token }) => {
                 <div className="cl-pt-meta-item">
                   <span className="cl-pt-meta-label">Valor da consulta</span>
                   <span className="cl-pt-meta-val mono">
-                    {precoPublico(appointment)}
+                    <PrecoNoSite p={appointment} />
                   </span>
                   {appointment.depositCents > 0 && (
                     <span className="cl-pt-hint">

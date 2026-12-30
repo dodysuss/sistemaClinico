@@ -144,7 +144,7 @@ body:not(:has(.pulso-shell)) .cl::before {
     radial-gradient(760px 560px at 70% 108%, color-mix(in srgb, var(--cl-cor) 20%, transparent), transparent 72%);
 }
 body:not(:has(.pulso-shell)) .cl :is(.cl-hero, .cl-faixa, .cl-fundo-suave) { background: transparent; }
-body:not(:has(.pulso-shell)) .cl :is(.cl-etapa, .cl-depo-lista figure:not(.grande), .cl-faq details, .cl-prof, .cl-cartoes article, .cl-fatos li, .cl-pt-sheet) {
+body:not(:has(.pulso-shell)) .cl :is(.cl-etapa, .cl-depo-lista figure:not(.grande), .cl-faq details, .cl-prof, .cl-cartoes article, .cl-fatos li, .cl-pt-sheet:not(.cl-pt-sheet--dark)) {
   background-color: var(--cl-vidro);
   border: 1px solid var(--cl-vidro-borda);
   box-shadow: var(--cl-sombra-vidro);

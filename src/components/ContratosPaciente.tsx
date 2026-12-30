@@ -83,14 +83,14 @@ export const ContratosPaciente: React.FC<{ patientId: string; onEnviado: () => v
               <div className="es-linha-topo">
                 <span className="es-card-nome">
                   <strong>{c.title}</strong>
-                  <span>{c.number} · {formatDateBr(c.startsOn)}{c.endsOn ? ` a ${formatDateBr(c.endsOn)}` : ""} · {formatCurrency(c.totalCents)}{c.status !== "rascunho" ? `, recebido ${formatCurrency(c.paidCents)}` : ""}</span>
+                  <span>{c.number} · {formatDateBr(c.startsOn)}{c.endsOn ? ` a ${formatDateBr(c.endsOn)}` : ""} · {formatCurrency(c.totalCents)}{c.status !== "rascunho" ? `, recebido ${formatCurrency(c.paidCents)}` : ""}{c.assinadoEm ? ` · assinado em ${formatDateBr(c.assinadoEm)}` : ""}</span>
                 </span>
                 <span className={`badge ${STATUS[c.status].c}`}>{STATUS[c.status].l}</span>
               </div>
               <div className="asp-linha">
                 <button type="button" className="btn btn-secondary btn-sm" disabled={Boolean(busy)} onClick={() => com(c.id, (x, clinic) => setAberto({ c: x, clinic }))}>Ver contrato</button>
                 <button type="button" className="btn btn-ghost btn-sm" disabled={Boolean(busy)} onClick={() => com(c.id, (x, clinic) => { if (!openContract(x, clinic)) throw new Error("O navegador bloqueou a janela. Libere os pop-ups do sistema."); })}><Printer size={14} /> Imprimir</button>
-                {c.status !== "cancelado" && (
+                {c.status !== "cancelado" && !c.assinadoEm && (
                   <button type="button" className="btn btn-primary btn-sm" disabled={Boolean(busy)} onClick={() => enviar(c.id)}>
                     {busy === c.id ? <Loader2 size={14} className="wa-spin" /> : <Send size={14} />} Enviar para assinar
                   </button>

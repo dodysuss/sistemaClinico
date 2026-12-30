@@ -42,6 +42,14 @@ function parcelasDe(c: ContractDetail): Parcela[] {
   const base = Math.floor(c.totalCents / c.installments);
   return Array.from({ length: c.installments }, (_, i) => ({ amountCents: i ? base : c.totalCents - base * (c.installments - 1), dueDate: maisMeses(c.firstDueDate || c.startsOn, i) }));
 }
+/** Na prévia que vai com o orçamento a assinatura ainda não aconteceu: o vencimento conta a partir dela. */
+function quandoVence(c: ContractDetail, dia: string | null, n: number): string {
+  if (!c.previa || !c.combinado || (c.combinado.primeira && (n > 0 || !c.combinado.entradaCents))) return dateBr(dia);
+  const [a, m] = (dia || "").split("-").map(Number);
+  const [a0, m0] = c.startsOn.split("-").map(Number);
+  const meses = (a - a0) * 12 + m - m0;
+  return meses < 1 ? "na assinatura" : `${meses} ${meses === 1 ? "mês" : "meses"} depois da assinatura`;
+}
 /** "12x de R$ 100,00": quando a divisão deixa centavos, eles ficam na primeira. */
 const vezes = (n: number, l: Parcela[]) => {
   const [um, resto] = [l[0].amountCents, l[l.length - 1].amountCents];
@@ -52,9 +60,15 @@ export function comoPaga(c: ContractDetail): string {
   const l = parcelasDe(c);
   if (!l.length) return "";
   if (!c.origem) return c.installments > 1 ? `${vezes(c.installments, l)}, ${METHOD_LABEL[c.method] || c.method}` : `À vista, ${METHOD_LABEL[c.method] || c.method}`;
-  if (l.length > 1) return vezes(l.length, l);
   const [t] = c.schedule;
-  const forma = METHOD_LABEL[t.method] || "outra forma";
+  const forma = METHOD_LABEL[c.combinado?.method || t.method] || "outra forma";
+  if (c.combinado && t.status !== "paid") {
+    const { parcelas: n, entradaCents } = c.combinado;
+    const resto = entradaCents && l.length > 1 ? l.slice(1) : l;
+    const depois = c.combinado.method === "cartao_credito" && n > 1 ? `${n}x de ${money(Math.round(resto[0].amountCents / n))}` : resto.length > 1 ? vezes(resto.length, resto) : `${resto === l ? "à vista, " : ""}${money(resto[0].amountCents)}`;
+    return `${resto === l ? "" : `entrada de ${money(l[0].amountCents)} e mais `}${depois}, ${forma.toLowerCase()}`.replace(/^./, (x) => x.toUpperCase());
+  }
+  if (l.length > 1) return vezes(l.length, l);
   return t.parcelas > 1 ? `${t.parcelas}x de ${money(Math.round(t.amountCents / t.parcelas))}, ${forma}` : t.status === "paid" ? `À vista, ${forma}` : `A receber em ${dateBr(t.dueDate)}`;
 }
 
@@ -87,7 +101,7 @@ function scheduleTable(c: ContractDetail): string {
   if (c.origem)
     return `<table class="items">
     <thead><tr><th>Pagamento</th><th class="r">Data</th><th class="r">Valor</th></tr></thead>
-    <tbody>${c.schedule.map((t) => `<tr><td>${e(t.status === "paid" ? `Pago: ${t.description}` : t.description)}${t.parcelas > 1 ? ` de ${money(Math.round(t.amountCents / t.parcelas))}` : ""}</td><td class="r">${dateBr(t.dueDate)}</td><td class="r">${money(t.amountCents)}</td></tr>`).join("")}</tbody>
+    <tbody>${c.schedule.map((t, n) => `<tr><td>${e(t.status === "paid" ? `Pago: ${t.description}` : t.description)}${t.parcelas > 1 ? ` de ${money(Math.round(t.amountCents / t.parcelas))}` : ""}</td><td class="r">${e(quandoVence(c, t.dueDate, n))}</td><td class="r">${money(t.amountCents)}</td></tr>`).join("")}</tbody>
   </table>`;
   return `<table class="items">
     <thead><tr><th>Parcela</th><th class="r">Vencimento</th><th class="r">Valor</th></tr></thead>
@@ -111,11 +125,11 @@ export function preencher(texto: string, c: ContractDetail, clinic: string): str
     clinica: clinic,
     total: money(c.totalCents),
     sessoes: sessoes ? `, totalizando ${sessoes} sessão(ões)` : "",
-    pagamento: c.origem ? (lista.length ? `, ${comoPaga(c).replace(/^[AÀ]/, (x) => x.toLowerCase())}, conforme o quadro abaixo` : "") : `, por ${METHOD_LABEL[c.method] || c.method}, ${parcela}`,
+    pagamento: c.origem ? (lista.length ? `, ${comoPaga(c).replace(/^[AÀE]/, (x) => x.toLowerCase())}, conforme o quadro abaixo` : "") : `, por ${METHOD_LABEL[c.method] || c.method}, ${parcela}`,
     vigencia: c.kind === "convenio"
       ? `de ${dateBr(c.startsOn)} ${c.endsOn ? `até ${dateBr(c.endsOn)}` : "por prazo indeterminado"}`
       : c.endsOn
-        ? `a partir de ${dateBr(c.startsOn)} e é válido por ${dias} dias, até ${dateBr(c.endsOn)}${prazos.length ? `. Estes procedimentos têm prazo próprio, contado da mesma data: ${prazos.join("; ")}` : ""}`
+        ? `a partir ${c.previa ? "do dia da assinatura" : `de ${dateBr(c.startsOn)}`} e é válido por ${dias} dias${c.previa ? "" : `, até ${dateBr(c.endsOn)}`}${prazos.length ? `. Estes procedimentos têm prazo próprio, contado da mesma data: ${prazos.join("; ")}` : ""}`
         : `de ${dateBr(c.startsOn)} até a realização de todas as sessões contratadas`,
     teto: c.monthlyCapCents ? `, limitado ao teto mensal de ${money(c.monthlyCapCents)}` : "",
     tipo: (CLIENT_LABEL[c.clientType] || "Contratante").toLowerCase(),

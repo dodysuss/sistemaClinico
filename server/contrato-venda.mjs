@@ -55,7 +55,7 @@ function doPlano(db, clinicId, id) {
 }
 
 /** Cria o contrato da venda ou devolve o que já existe. `saleId` ou `patientPlanId`. */
-export function contratoDaVenda(db, req, { saleId, patientPlanId, proposalId = null }) {
+export function contratoDaVenda(db, req, { saleId, patientPlanId, proposalId = null, clausulas = null }) {
   const clinicId = req.clinic.id;
   let id = saleId || patientPlanId;
   let d = saleId ? daVenda(db, clinicId, id) : doPlano(db, clinicId, id);
@@ -84,7 +84,7 @@ export function contratoDaVenda(db, req, { saleId, patientPlanId, proposalId = n
   db.prepare(`
     INSERT INTO contracts (id, clinic_id, number, kind, title, patient_id, items_json, total_cents, installments, first_due_date, method, starts_on, ends_on, status, activated_at, created_at, updated_at, clausulas_json, ${d.coluna})
     VALUES (?, ?, ?, 'paciente', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ativo', ?, ?, ?, ?, ?)
-  `).run(contrato, clinicId, nextNumber(db, clinicId), (d.title || "Prestação de serviços").slice(0, 180), d.patientId, JSON.stringify(d.items), d.total, Math.max(1, txs.length), txs[0]?.due_date || dia, txs[0]?.method || "pix", dia, d.ate || fimDoContrato(dia, d.items), agora, agora, agora, JSON.stringify(clausulasPadrao(req.clinic, "paciente")), id);
+  `).run(contrato, clinicId, nextNumber(db, clinicId), (d.title || "Prestação de serviços").slice(0, 180), d.patientId, JSON.stringify(d.items), d.total, Math.max(1, new Set(txs.map((t) => t.due_date)).size), txs[0]?.due_date || dia, txs[0]?.method || "pix", dia, d.ate || fimDoContrato(dia, d.items), agora, agora, agora, JSON.stringify(clausulas || clausulasPadrao(req.clinic, "paciente")), id);
   audit(db, req, "contract.created", { meta: { contractId: contrato, kind: "paciente", origem: d.coluna } });
   return contrato;
 }

@@ -56,7 +56,6 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({ token }) => {
   const [data, setData] = useState<PublicProposalResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [acceptBusy, setAcceptBusy] = useState(false);
   const [acceptedPix, setAcceptedPix] = useState<PublicPortalPix | null>(null);
   const [feedback, setFeedback] = useState<{ tone: "ok" | "err" | "warn"; text: string } | null>(null);
   const [pixCopied, setPixCopied] = useState(false);
@@ -96,46 +95,6 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({ token }) => {
       document.title = `${data.proposal.title} · ${data.clinic.name}`;
     }
   }, [data?.proposal?.title, data?.clinic?.name]);
-
-  const handleAcceptProposal = async () => {
-    if (!data || acceptBusy) return;
-    setAcceptBusy(true);
-    setFeedback(null);
-    try {
-      const res = await api.pub.postProposal(token, { action: "accept" });
-      setData((prev) =>
-        prev
-          ? {
-              ...prev,
-              proposal: {
-                ...prev.proposal,
-                status: res.status || "accepted",
-                acceptedAt: res.acceptedAt || new Date().toISOString(),
-              },
-              pix: res.pix || prev.pix,
-            }
-          : prev,
-      );
-      if (res.pix) {
-        setAcceptedPix(res.pix);
-      } else if (data.pix) {
-        setAcceptedPix(data.pix);
-      }
-      setFeedback({
-        tone: "ok",
-        text:
-          res.message ||
-          "Plano aceito com sucesso! Use o Pix de entrada abaixo para liberar seu cronograma.",
-      });
-    } catch (err) {
-      setFeedback({
-        tone: "err",
-        text: err instanceof Error ? err.message : "Não foi possível registrar o aceite agora.",
-      });
-    } finally {
-      setAcceptBusy(false);
-    }
-  };
 
   const handleSendQuestion = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -223,6 +182,7 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({ token }) => {
 
   const { proposal, clinic, patient, professional, links } = data;
   const activePix = acceptedPix || data.pix;
+  const linkParaAssinar = links.whatsappUrl.replace(/text=[^&]*/, `text=${encodeURIComponent(`Olá! Quero aceitar o orçamento "${proposal.title}". Pode me mandar o link para assinar?`)}`);
   const isAccepted = proposal.status === "accepted";
   const hasDiscount = proposal.discountCents > 0 && proposal.totalCents > proposal.finalCents;
   const discountPct = hasDiscount
@@ -461,23 +421,17 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({ token }) => {
               </div>
 
               {!isAccepted ? (
-                <button
-                  type="button"
-                  className="cl-pt-dark-cta"
-                  disabled={acceptBusy}
-                  onClick={() => void handleAcceptProposal()}
-                >
-                  {acceptBusy ? (
-                    <Loader2 size={19} className="cl-spin" />
-                  ) : (
-                    <CheckCircle2 size={19} />
+                <>
+                  <p className="cl-pt-price-install" style={{ margin: 0 }}>
+                    Para aceitar, você assina pelo celular, com o link que a clínica envia no WhatsApp.
+                  </p>
+                  {links.whatsappUrl && (
+                    <a className="cl-pt-dark-cta" href={linkParaAssinar} target="_blank" rel="noopener noreferrer">
+                      <MessageCircle size={19} />
+                      <span>Pedir o link para assinar</span>
+                    </a>
                   )}
-                  <span>
-                    {proposal.depositCents > 0
-                      ? "Aceitar plano e gerar Pix de entrada"
-                      : "Aceitar plano de tratamento"}
-                  </span>
-                </button>
+                </>
               ) : (
                 <div
                   style={{
@@ -508,8 +462,7 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({ token }) => {
                   className="cl-pt-price-install"
                   style={{ margin: 0, fontSize: "var(--fs-xs)", textAlign: "center" }}
                 >
-                  Condição válida até {formatDateBr(proposal.validUntil)}. Ao aceitar, seu
-                  cronograma é reservado automaticamente.
+                  Condição válida até {formatDateBr(proposal.validUntil)}.
                 </p>
               )}
             </section>

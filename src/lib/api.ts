@@ -225,9 +225,11 @@ export interface PrecoPublico {
   parcelas?: number;
   parcelaCents?: number;
 }
-/** Preço no site: "6x de R$ 100,00 por mês". Sem parcelas definidas, ou escondido, aparece "Consulte". */
+/** Preço no site: "6x de R$ 100,00 por mês", ou o valor à vista. Sem valor, ou escondido, aparece "Consulte". */
 export const precoPublico = (p?: PrecoPublico | null) =>
   p?.parcelas && p.parcelaCents ? `${p.parcelas}x de ${formatCurrency(p.parcelaCents)} por mês` : p?.priceCents ? formatCurrency(p.priceCents) : "Consulte";
+/** O total, que acompanha a parcela no rodapé do preço. */
+export const totalPublico = (p?: PrecoPublico | null) => (p?.parcelas && p.priceCents ? `Total: ${formatCurrency(p.priceCents)}, à vista ou em até ${p.parcelas}x sem juros.` : "");
 
 export interface ServiceItem {
   id: string;
@@ -251,7 +253,7 @@ export interface ServiceItem {
   planTipo?: string;
   /** Dias que o procedimento vale no contrato; 0 = não definido. */
   validDays?: number;
-  /** Parcelas no site (cadastro): 0 = "Consulte", 1 = à vista. */
+  /** Parcelas no site (cadastro): 0 ou 1 = só o preço à vista. */
   siteParcelas?: number;
   parcelas?: number;
   parcelaCents?: number;
@@ -1024,6 +1026,8 @@ export interface Contract {
   terms: string;
   notes: string;
   activatedAt: string | null;
+  /** Quando o paciente assinou pelo celular. */
+  assinadoEm?: string | null;
   createdAt: string;
   paidCents: number;
   sessions: { total: number; used: number; done: number } | null;
@@ -1073,6 +1077,13 @@ export interface ContratoPadrao {
   convenio: Clausula[];
 }
 
+export interface PagamentoCombinado {
+  method: string;
+  parcelas: number;
+  entradaCents: number;
+  /** Vazio: conta do dia da assinatura. */
+  primeira: string;
+}
 export interface ContractDetail extends Contract {
   clausulas: Clausula[];
   /** Termos de consentimento dos procedimentos contratados, dos Modelos da clínica. */
@@ -1080,6 +1091,10 @@ export interface ContractDetail extends Contract {
   /** Serviços para os quais a clínica não tem termo. */
   semTermo: string[];
   patient: { id: string; name: string; cpf: string; phone: string; email: string; birthDate?: string; address?: string } | null;
+  /** Pagamento combinado no orçamento que o paciente assinou. */
+  combinado?: PagamentoCombinado | null;
+  /** Texto que vai junto do orçamento, antes da assinatura: as datas contam a partir dela. */
+  previa?: boolean;
   schedule: { id: string; description: string; amountCents: number; dueDate: string; status: string; paidAt: string | null; method: string; parcelas: number }[];
   production: ContractProduction | null;
 }
@@ -2961,8 +2976,11 @@ export const api = {
   assinaturas: {
     termos: () => request<{ termos: TermoModelo[] }>("/api/admin/assinaturas/termos"),
     listar: (patientId: string) => request<{ assinaturas: Assinatura[] }>("/api/admin/assinaturas", { query: { patientId } }),
-    criar: (body: { patientId: string; title?: string; days: number; templateId?: string; termos?: Array<{ category: string; detalhe?: string }>; text?: string; assinadoPelaClinica?: boolean; file?: { name: string; dataBase64: string } }) =>
+    criar: (body: { patientId: string; title?: string; days: number; templateId?: string; termos?: Array<{ category: string; detalhe?: string }>; text?: string; assinadoPelaClinica?: boolean; contractId?: string; proposalId?: string; pagamento?: PagamentoCombinado; file?: { name: string; dataBase64: string } }) =>
       request<AssinaturaEnvio>("/api/admin/assinaturas", { method: "POST", body }),
+    /** O contrato que vai nascer se o paciente assinar este orçamento. Nada fica gravado. */
+    previaDoOrcamento: (id: string, body: PagamentoCombinado) =>
+      request<{ contract: ContractDetail; clinic: ContractClinic }>(`/api/admin/assinaturas/orcamento/${encodeURIComponent(id)}/previa`, { method: "POST", body }),
     reenviar: (id: string) => request<AssinaturaEnvio>(`/api/admin/assinaturas/${encodeURIComponent(id)}/reenviar`, { method: "POST", body: {} }),
     cancelar: (id: string) => request<{ ok: boolean }>(`/api/admin/assinaturas/${encodeURIComponent(id)}/cancelar`, { method: "POST", body: {} }),
     comprovante: (id: string) => request<AssinaturaComprovante>(`/api/admin/assinaturas/${encodeURIComponent(id)}/comprovante`),
@@ -3669,6 +3687,8 @@ export interface AssinarInfo {
   signedAt: string | null;
   clinic: { name: string; logoUrl: string; palette: string; phone: string };
   aceite: { versao: string; documento: string; ficha: string; termos: string; selfie: string };
+  /** O documento é um orçamento: assinar cria a venda e o contrato. */
+  orcamento?: boolean;
 }
 
 /** Texto do termo como a equipe lê antes de enviar; `detalhe` é o que ela precisa preencher. */

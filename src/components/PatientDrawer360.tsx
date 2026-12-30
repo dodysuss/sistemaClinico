@@ -16,6 +16,7 @@ import {
   MessageCircle,
   Paperclip,
   Plus,
+  Send,
   ShoppingBag,
   Layers,
   Printer,
@@ -57,6 +58,7 @@ import { InjetaveisPanel } from "./ficha/InjetaveisPanel";
 import { Planejamento3dPanel } from "./ficha/Planejamento3dPanel";
 import { PlanosPanel } from "./ficha/PlanosPanel";
 import { PagamentoJanela, type PagamentoDaFicha } from "./PagamentoJanela";
+import { EnviarOrcamento } from "./EnviarOrcamento";
 import { imprimirOrcamento, type OrcamentoDoc } from "../lib/orcamento-a4";
 import { nomeDaForma } from "../lib/pagamento";
 import { accessesOf, canSeeClinical } from "../lib/spaces";
@@ -159,6 +161,8 @@ interface PatientDetailPayload {
     title: string;
     status: string;
     saleId?: string | null;
+    enviadoEm?: string | null;
+    assinadoEm?: string | null;
     totalCents: number;
     createdAt: string;
     publicUrl?: string;
@@ -383,7 +387,7 @@ export const PatientDrawer360: React.FC<{
   /** Condições que aparecem para o paciente: só as marcadas. */
   const [condicoes, setCondicoes] = useState(CONDICOES_VAZIAS);
   const [pagamento, setPagamento] = useState<PagamentoDaFicha | null>(null);
-  const [copiedToken, setCopiedToken] = useState<string | null>(null);
+  const [enviarOrc, setEnviarOrc] = useState<string | null>(null);
 
   // Acesso emergencial (break-glass) quando a clínica usa escopo restrito por profissional
   const [scopeRestricted, setScopeRestricted] = useState<string | null>(null);
@@ -699,30 +703,24 @@ export const PatientDrawer360: React.FC<{
       return;
     }
     try {
-      await api.admin.createProposal(patient.id, {
+      const criado = (await api.admin.createProposal(patient.id, {
         title: propTitle.trim(),
         notes: propNotes.trim(),
         items: validItems,
         installmentsLabel: [condicoes.parcelas.on && `Até ${condicoes.parcelas.n}x sem juros`, condicoes.avista.on && `${condicoes.avista.n}% de desconto à vista no Pix`].filter(Boolean).join(" ou "),
         guaranteeText: condicoes.retorno.on ? `Acompanhamento de retorno incluso por ${condicoes.retorno.n} dias.` : "",
-      });
+      })) as { proposal?: { id?: string } };
       setCondicoes(CONDICOES_VAZIAS);
       setPropTitle("");
       setPropNotes("");
       setPropItems([PROP_VAZIO]);
-      setFeedback({ kind: "ok", msg: "Orçamento criado. Copie o link para mandar ao paciente." });
+      setFeedback({ kind: "ok", msg: "Orçamento criado. Agora combine o pagamento e mande para o paciente assinar." });
       await loadPatient();
+      if (canMoney && criado.proposal?.id) setEnviarOrc(criado.proposal.id);
       onChanged();
     } catch (err) {
       setFeedback({ kind: "err", msg: err instanceof Error ? err.message : "Erro ao criar orçamento." });
     }
-  };
-
-  const copyProposalLink = (token: string) => {
-    const url = `${window.location.origin}/p/${token}`;
-    navigator.clipboard?.writeText(url).catch(() => {});
-    setCopiedToken(token);
-    window.setTimeout(() => setCopiedToken(null), 2000);
   };
 
   const finalizar = async () => {
@@ -1976,7 +1974,7 @@ export const PatientDrawer360: React.FC<{
                   <div className="p360-section">
                     <form onSubmit={handleCreateProposal} className="p360-section">
                       <div className="p360-section-head">
-                        <h3 className="p360-section-title">Novo orçamento com Pix</h3>
+                        <h3 className="p360-section-title">Novo orçamento</h3>
                         <button type="submit" className="btn btn-primary btn-sm">
                           <Plus size={14} /> Gerar orçamento
                         </button>
@@ -2103,19 +2101,14 @@ export const PatientDrawer360: React.FC<{
                               </div>
                               <div className="p360-inline-actions">
                                 <ApagarRegistro tipo="orcamento" id={pr.id} nome={pr.title} onApagado={() => void loadPatient()} />
-                                <span className={`badge ${pr.saleId ? "badge-ok" : "badge-neutral"}`}>{pr.saleId ? "Virou venda" : STATUS_ORCAMENTO[pr.status] || pr.status}</span>
+                                <span className={`badge ${pr.saleId ? "badge-ok" : "badge-neutral"}`}>{pr.saleId ? (pr.assinadoEm ? "Assinado: virou venda e contrato" : "Virou venda") : pr.assinadoEm ? "Assinado, falta virar venda" : pr.status === "sent" && !pr.enviadoEm ? "Ainda não enviado" : STATUS_ORCAMENTO[pr.status] || pr.status}</span>
+                                {canMoney && !pr.saleId && (
+                                  <button type="button" className="btn btn-primary btn-sm" onClick={() => setEnviarOrc(pr.id)}><Send size={13} /> {pr.enviadoEm ? "Enviar de novo" : "Enviar para assinar"}</button>
+                                )}
                                 {canMoney && !pr.saleId && pr.status !== "declined" && (
-                                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => navigate(`/admin/caixa/orcamento-${pr.id}`)}><ShoppingBag size={13} /> Transformar em venda</button>
+                                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => navigate(`/admin/caixa/orcamento-${pr.id}`)}><ShoppingBag size={13} /> {pr.assinadoEm ? "Transformar em venda" : "Vender sem assinar"}</button>
                                 )}
                                 <button type="button" className="btn btn-secondary btn-sm" onClick={() => !imprimirOrcamento({ proposal: { ...pr, items: pr.items || [], sentAt: pr.sentAt || pr.createdAt }, clinic: { ...data?.clinic, name: data?.clinic?.name || "" }, patient: { name: patient?.name || "" }, professional: pr.professionalName ? { name: pr.professionalName } : null }) && setFeedback({ kind: "err", msg: "O navegador bloqueou a janela. Libere os pop-ups do sistema." })}><Printer size={13} /> PDF</button>
-                                <button
-                                  type="button"
-                                  className="btn btn-secondary btn-sm"
-                                  onClick={() => copyProposalLink(pr.token)}
-                                >
-                                  {copiedToken === pr.token ? <Check size={13} /> : <Copy size={13} />}
-                                  {copiedToken === pr.token ? "Copiado" : "Copiar link"}
-                                </button>
                               </div>
                             </div>
                           </div>
@@ -2124,6 +2117,11 @@ export const PatientDrawer360: React.FC<{
                     </div>
                   </div>
                 )}
+
+                {tab === "propostas" && canMoney && patient && (() => {
+                  const pr = data?.proposals?.find((x) => x.id === enviarOrc);
+                  return pr && <EnviarOrcamento key={pr.id} patientId={patient.id} orcamento={{ ...pr, items: pr.items || [] }} onClose={() => setEnviarOrc(null)} onEnviado={() => { void loadPatient(); onChanged(); }} />;
+                })()}
 
                 {tab === "financeiro" && canMoney && (
                   <div className="p360-section">

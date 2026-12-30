@@ -41,7 +41,7 @@ interface Servico {
 const DURACOES = [30, 45, 60, 90];
 const CORES = ["#2f6bff", "#0891b2", "#0f8a55", "#84a312", "#e0a100", "#e2622b", "#d6336c", "#7c3aed", "#8a5a44", "#4c566b"];
 /** O mesmo que o site mostra. */
-const precoNoSite = (cents: number, n: number) => (n ? precoPublico(n === 1 ? { priceCents: cents } : { priceCents: 0, parcelas: n, parcelaCents: Math.ceil(cents / n) }) : "Consulte");
+const precoNoSite = (cents: number, n: number) => precoPublico({ priceCents: cents, ...(n > 1 ? { parcelas: n, parcelaCents: Math.ceil(cents / n) } : {}) });
 const minutos = (n: number) => (n < 60 ? `${n} min` : `${Math.floor(n / 60)}h${n % 60 ? String(n % 60).padStart(2, "0") : ""}`);
 const simples = (v: string) => v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const soDigitos = (v: string) => v.replace(/\D/g, "").slice(0, 5);
@@ -89,8 +89,8 @@ const ServicoModal: React.FC<{
   const pct = comissao.trim() ? Number(comissao.replace(",", ".")) : null;
   const precoCents = paraCentavos(preco) || 0;
   const noSite = f.hidePrice ? "O preço está escondido: no site aparece “Consulte”."
-    : f.siteParcelas ? `No site aparece: ${precoNoSite(precoCents, f.siteParcelas)}.${f.siteParcelas > 1 ? " O total não aparece." : ""}`
-    : "Escolha em quantas vezes. Vazio, no site aparece “Consulte”.";
+    : f.siteParcelas > 1 ? `No site aparece em destaque: ${precoNoSite(precoCents, f.siteParcelas)}. O total vai pequeno, embaixo, como a lei pede.`
+    : `Escolha em quantas vezes. Sem isso, no site aparece ${precoNoSite(precoCents, 0)}.`;
   const sobra = precoCents - custoCents - Math.round((precoCents * (pct || 0)) / 100);
 
   async function submit(e: React.FormEvent) {
@@ -177,7 +177,7 @@ const ServicoModal: React.FC<{
               {DURACOES.map((d) => <button key={d} type="button" className={`ex-chip${Number(dur) === d ? " is-on" : ""}`} aria-pressed={Number(dur) === d} onClick={() => setDur(String(d))}>{minutos(d)}</button>)}
             </div>
           </Campo>
-          <Campo id="sv-price" label="Preço (R$)" dica="O valor total. No site aparece só a parcela.">
+          <Campo id="sv-price" label="Preço (R$)" dica="O valor total do procedimento.">
             <input id="sv-price" className="input mono" inputMode="decimal" placeholder="0,00" value={preco} onChange={(e) => setPreco(e.target.value)} />
           </Campo>
           <Campo id="sv-dep" label="Sinal no agendamento (R$)">
@@ -469,7 +469,7 @@ export const AdminServicos: React.FC<{ context: AdminContextResponse }> = ({ con
           {(s.roomId || s.equipmentId) && <span><DoorOpen size={12} aria-hidden="true" /> {[nomeDe(s.roomId), nomeDe(s.equipmentId)].filter(Boolean).join(" + ")}</span>}
           {s.commissionPct !== null && <span>Comissão {String(s.commissionPct).replace(".", ",")}%</span>}
           {s.featured && s.active && <span><Globe size={12} aria-hidden="true" /> no link</span>}
-          {s.featured && s.active && !s.hidePrice && s.priceCents > 0 && <span>{s.siteParcelas ? `site: ${precoNoSite(s.priceCents, s.siteParcelas)}` : "site: Consulte (falta definir as parcelas)"}</span>}
+          {s.featured && s.active && !s.hidePrice && s.priceCents > 0 && <span>site: {precoNoSite(s.priceCents, s.siteParcelas)}</span>}
           {s.featured && s.hidePrice && <span><EyeOff size={12} aria-hidden="true" /> preço escondido</span>}
         </span>
       </div>

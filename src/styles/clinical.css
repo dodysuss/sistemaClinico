@@ -2024,6 +2024,18 @@
   white-space: nowrap;
 }
 
+.cl-preco-total {
+  display: block;
+  margin-top: 2px;
+  font-family: var(--fonte-corpo, inherit);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+  white-space: normal;
+  opacity: 0.85;
+}
+.cl-bk-price:has(.cl-preco-total) { max-width: 60%; text-align: right; }
+
 .cl-bk-card-title {
   font-size: var(--fs-md);
   line-height: 1.3;
