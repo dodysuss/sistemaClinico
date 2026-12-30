@@ -44,6 +44,7 @@ import { navigate } from "../lib/router";
 import { dataHora, maisDias } from "../lib/estetica";
 import { reaisToCents } from "../lib/money";
 import { clausulasProntas, comoPaga, dadosDoContratante, diasDoContrato, openContract } from "../lib/contrato-a4";
+import { abrirAssinado } from "../lib/comprovante-a4";
 import { enviarContrato } from "../lib/enviar-contrato";
 import { AvisoDeEnvio } from "../components/AvisoDeEnvio";
 import { comoItens, EditorClausulas, ListaClausulas, semId, type ItemClausula } from "../components/EditorClausulas";
@@ -740,7 +741,7 @@ export const ContractView: React.FC<{
           onFechar={() => setBaixa(null)}
         />
       )}
-      {c.assinadoEm && <p className="field-hint"><CheckCircle2 size={14} aria-hidden="true" /> Assinado pelo paciente, com selfie, em {dataHora(c.assinadoEm)}. O comprovante está na ficha, em Contratos e assinaturas.</p>}
+      {c.assinadoEm && <p className="field-hint"><CheckCircle2 size={14} aria-hidden="true" /> Assinado pelo paciente, com selfie, em {dataHora(c.assinadoEm)}. Em Ver assinado, a rubrica sai em todas as páginas.</p>}
       <div className="ct-facts">
         <div>
           <span>Contratante</span>
@@ -983,6 +984,15 @@ export const ContractView: React.FC<{
         <button type="button" className="btn btn-ghost" onClick={() => openContract(c, clinic)}>
           <Printer size={15} /> {isPatient ? "Ver em PDF" : "Imprimir contrato"}
         </button>
+        {c.assinaturaId && (
+          <button type="button" className="btn btn-primary" disabled={busy} onClick={() => {
+            setBusy(true);
+            setErr("");
+            api.assinaturas.comprovante(c.assinaturaId!).then(abrirAssinado).catch((e) => setErr(e instanceof Error ? e.message : "Não deu para abrir.")).finally(() => setBusy(false));
+          }}>
+            <CheckCircle2 size={15} /> Ver assinado
+          </button>
+        )}
         {isPatient && c.status !== "cancelado" && !c.assinadoEm && (
           <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void enviar()}>
             <Send size={15} /> Enviar para assinar

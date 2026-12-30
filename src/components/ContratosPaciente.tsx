@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { FilePlus2, Loader2, Printer, Send } from "lucide-react";
+import { FileSignature, FilePlus2, Loader2, Printer, Send } from "lucide-react";
 import { api, formatCurrency, formatDateBr, type AssinaturaEnvio, type Contract, type ContractClinic, type ContractDetail, type VendaSemContrato } from "../lib/api";
 import { openContract } from "../lib/contrato-a4";
+import { abrirAssinado } from "../lib/comprovante-a4";
 import { enviarContrato } from "../lib/enviar-contrato";
 import { erroTexto } from "../lib/estetica";
 import { ContractView } from "../pages/AdminContratos";
@@ -90,6 +91,9 @@ export const ContratosPaciente: React.FC<{ patientId: string; onEnviado: () => v
               <div className="asp-linha">
                 <button type="button" className="btn btn-secondary btn-sm" disabled={Boolean(busy)} onClick={() => com(c.id, (x, clinic) => setAberto({ c: x, clinic }))}>Ver contrato</button>
                 <button type="button" className="btn btn-ghost btn-sm" disabled={Boolean(busy)} onClick={() => com(c.id, (x, clinic) => { if (!openContract(x, clinic)) throw new Error("O navegador bloqueou a janela. Libere os pop-ups do sistema."); })}><Printer size={14} /> Imprimir</button>
+                {c.assinaturaId && (
+                  <button type="button" className="btn btn-primary btn-sm" disabled={Boolean(busy)} onClick={() => void fazer(c.id, async () => abrirAssinado(await api.assinaturas.comprovante(c.assinaturaId!)))}><FileSignature size={14} /> Ver assinado</button>
+                )}
                 {c.status !== "cancelado" && !c.assinadoEm && (
                   <button type="button" className="btn btn-primary btn-sm" disabled={Boolean(busy)} onClick={() => enviar(c.id)}>
                     {busy === c.id ? <Loader2 size={14} className="wa-spin" /> : <Send size={14} />} Enviar para assinar

@@ -24,7 +24,7 @@ export function montarMapaPdf(c, p, mapa, { imagens = [], observacoes = false } 
   const { a, fonte, escala, vao, texto: corDoTitulo } = estiloPdf(c);
   const [E, D, FIM] = [18, 192, 280];
   let y = 20;
-  const cx = caixasPdf(d, c, { E, D });
+  const cx = caixasPdf(d, c, { E, D, comoContrato: true });
   let aberta = false;
   const abrir = (mm = 24) => {
     if (y + mm > FIM) {

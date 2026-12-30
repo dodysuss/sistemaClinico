@@ -2,7 +2,7 @@
 import type { PublicProposalResponse } from "./api";
 import { formatCurrency, formatDateBr } from "./api";
 import { escapeHtml as e, openHtmlPrintWindow } from "./a4-print";
-import { caixinha, montarFolha, paragrafos, quadro, type AparenciaDocs } from "./aparencia";
+import { caixinha, comCaixasLilas, CSS_LILAS, montarFolha, paragrafos, quadro, textoEmPartes, type AparenciaDocs } from "./aparencia";
 
 type P = PublicProposalResponse["proposal"];
 export interface OrcamentoDoc {
@@ -38,17 +38,10 @@ export function buildOrcamentoHtml(d: OrcamentoDoc, aparencia?: AparenciaDocs): 
 }
 export const imprimirOrcamento = (d: OrcamentoDoc) => openHtmlPrintWindow(buildOrcamentoHtml(d));
 
-const TITULO = /^(cláusula|\d+[ªº.)]\s?)/i;
+/** `contrato`: caixas sempre lilás, como no contrato. */
+type TextoDoc = { titulo: string; texto: string; paciente?: string; contrato?: boolean };
 /** Termo, contrato do modelo ou contrato em texto: linhas em maiúsculas e cláusulas viram títulos. */
-export function buildTextoHtml(d: { titulo: string; texto: string; paciente?: string }, aparencia?: AparenciaDocs): string {
-  const blocos = d.texto.split(/\n\s*\n/).map((b) => b.trim()).filter(Boolean);
-  // O contrato começa repetindo o próprio título.
-  if (blocos[0]?.toLowerCase() === d.titulo.trim().toLowerCase()) blocos.shift();
-  const corpo = blocos.map((b) => {
-    const [um, ...resto] = b.split("\n");
-    const titulo = um.length <= 120 && !/[.;,]$/.test(um) && ((/\p{Lu}{3}/u.test(um) && um === um.toUpperCase()) || (TITULO.test(um) && (resto.length > 0 || um.length < 70)));
-    return titulo ? `<h2>${e(um.replace(/\*\*/g, ""))}</h2>${resto.length ? paragrafos(resto.join("\n")) : ""}` : paragrafos(b);
-  }).join("");
-  return montarFolha({ titulo: d.titulo, sub: d.paciente, corpo, aparencia });
+export function buildTextoHtml(d: TextoDoc, aparencia?: AparenciaDocs): string {
+  return montarFolha({ titulo: d.titulo, sub: d.paciente, corpo: textoEmPartes(d.texto, d.titulo), ...(d.contrato ? { aparencia: comCaixasLilas(aparencia), css: CSS_LILAS } : { aparencia }) });
 }
-export const imprimirTexto = (d: { titulo: string; texto: string; paciente?: string }) => openHtmlPrintWindow(buildTextoHtml(d));
+export const imprimirTexto = (d: TextoDoc) => openHtmlPrintWindow(buildTextoHtml(d));

@@ -125,6 +125,17 @@ const CSS = `
   @media print { html, body { background: #fff; } .folha, .folha.deitada { width: auto; min-height: 0; margin: 0; padding: 0; box-shadow: none; } }
 `;
 
+/**
+ * O navegador repete em toda página o que tem posição fixa e o pé da tabela: a rubrica usa o primeiro, e o segundo
+ * guarda o lugar dela, para nunca ficar por cima do texto.
+ */
+const CSS_RUBRICA = `
+  .paginas { margin: 0; font-size: inherit; border: 0 !important; } .paginas > tbody > tr { break-inside: auto; } .paginas > * > tr > td { padding: 0; border: 0; font-weight: 400; }
+  .rubrica { display: flex; align-items: flex-end; justify-content: flex-end; gap: 10px; height: 14mm; font-size: 10px; line-height: 1.3; color: #5d5768; text-align: right; }
+  .rubrica img { display: block; max-width: 34mm; height: 11mm; object-fit: contain; object-position: right bottom; }
+  @media print { .paginas > tfoot { display: table-footer-group; } .paginas > tfoot td { height: 16mm; } .rubrica { position: fixed; left: 0; right: 0; bottom: 0; } }
+  @page { @bottom-right { content: "Página " counter(page) " de " counter(pages); font: 10px Arial, sans-serif; color: #5d5768; vertical-align: top; padding-top: 4px; } }`;
+
 export interface Folha {
   /** Nome do arquivo ao salvar em PDF. */
   arquivo?: string;
@@ -137,6 +148,8 @@ export interface Folha {
   rodape?: string;
   css?: string;
   deitada?: boolean;
+  /** Assinatura pequena no pé de cada página, com o número da página. */
+  rubrica?: { img: string; nome: string };
   /** Tabelas grandes: letra menor e margem mais estreita. */
   densa?: boolean;
   clinica?: ClinicaDoc;
@@ -150,14 +163,17 @@ export function montarFolha(o: Folha): string {
   const logo = a.logo !== "nao" && c.logoUrl ? `<img src="${e(new URL(c.logoUrl, window.location.origin).href)}" alt="">` : "";
   const info = [c.address, [c.phone, c.email].filter(Boolean).join(" · ")].filter(Boolean).map((x) => `<div>${e(String(x))}</div>`).join("");
   const vars = Object.entries(varsDosDocs(a)).map(([k, v]) => `${k}: ${v};`).join(" ");
-  return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>${e(o.arquivo || o.titulo)}</title><style>
-  @page { size: A4${o.deitada ? " landscape" : ""}; margin: ${o.densa ? "13mm" : "20mm 20mm 18mm"}; }
-  :root { ${vars} }${CSS}${o.css || ""}</style></head>
-<body><div class="folha caixas-${a.caixas}${o.deitada ? " deitada" : ""}${o.densa ? " densa" : ""}">
-  <header class="topo topo-${a.topo} logo-${a.logo}"><div class="topo-marca">${logo}<div><div class="topo-nome">${e(c.name || "Clínica")}</div><div class="topo-info">${info}</div></div></div>${o.ref?.length ? `<div class="topo-ref">${o.ref.map((r) => `<div>${e(r)}</div>`).join("")}</div>` : ""}</header>
+  const dentro = `<header class="topo topo-${a.topo} logo-${a.logo}"><div class="topo-marca">${logo}<div><div class="topo-nome">${e(c.name || "Clínica")}</div><div class="topo-info">${info}</div></div></div>${o.ref?.length ? `<div class="topo-ref">${o.ref.map((r) => `<div>${e(r)}</div>`).join("")}</div>` : ""}</header>
   <div class="titulo"><h1>${e(o.titulo)}</h1>${o.sub ? `<div>${e(o.sub)}</div>` : ""}</div>
   ${o.corpo}
-  ${o.rodape || a.rodape ? `<footer class="rodape">${a.rodape ? `<div>${e(a.rodape)}</div>` : ""}${o.rodape ? `<div>${e(o.rodape)}</div>` : ""}</footer>` : ""}
+  ${o.rodape || a.rodape ? `<footer class="rodape">${a.rodape ? `<div>${e(a.rodape)}</div>` : ""}${o.rodape ? `<div>${e(o.rodape)}</div>` : ""}</footer>` : ""}`;
+  const rubricada = o.rubrica && `<table class="paginas"><tbody><tr><td>${dentro}</td></tr></tbody><tfoot><tr><td></td></tr></tfoot></table>
+  <div class="rubrica"><span>Rubrica de<br>${e(o.rubrica.nome)}</span><img src="${e(o.rubrica.img)}" alt="Rubrica"></div>`;
+  return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>${e(o.arquivo || o.titulo)}</title><style>
+  @page { size: A4${o.deitada ? " landscape" : ""}; margin: ${o.densa ? "13mm" : "20mm 20mm 18mm"}; }
+  :root { ${vars} }${CSS}${o.rubrica ? CSS_RUBRICA : ""}${o.css || ""}</style></head>
+<body><div class="folha caixas-${a.caixas}${o.deitada ? " deitada" : ""}${o.densa ? " densa" : ""}">
+  ${rubricada || dentro}
 </div></body></html>`;
 }
 
@@ -169,3 +185,23 @@ export const caixinha = (rotulo: string, valor: string) => (valor ? `<div class=
 /** Texto com **negrito** e linhas em branco vira parágrafos. */
 export const paragrafos = (t: string) =>
   t.split(/\n\s*\n/).filter((x) => x.trim()).map((x) => `<p>${x.trim().split("\n").map(e).join("<br/>").replace(/\*\*([\s\S]+?)\*\*/g, "<strong>$1</strong>")}</p>`).join("");
+
+/** Borda e fundo lilás claro nas caixas em qualquer estilo escolhido, também ao imprimir sem gráficos de fundo. */
+export const CSS_LILAS = ":root { --doc-suave: #ece6fa; } .caixa, .titulo { -webkit-print-color-adjust: exact; print-color-adjust: exact; }";
+export const comCaixasLilas = (a: AparenciaDocs = atual): AparenciaDocs => ({ ...a, caixas: "antigo" });
+
+const TITULO = /^(contrato – |cláusula|\d+[ªº.)]\s?)/i;
+/** Documento em texto: linha em maiúsculas ou "Cláusula" abre uma parte. As cláusulas ficam soltas, como no contrato; o resto vai em caixas. */
+export function textoEmPartes(texto: string, titulo = ""): string {
+  const blocos = texto.split(/\n\s*\n/).map((b) => b.trim()).filter(Boolean);
+  // O contrato começa repetindo o próprio título.
+  if (blocos[0]?.toLowerCase() === titulo.trim().toLowerCase()) blocos.shift();
+  const partes: { titulo: string; corpo: string }[] = [{ titulo: "", corpo: "" }];
+  for (const b of blocos) {
+    const [um, ...resto] = b.split("\n");
+    const abre = um.length <= 120 && !/[.;,]$/.test(um) && ((/\p{Lu}{3}/u.test(um) && um === um.toUpperCase()) || (TITULO.test(um) && (resto.length > 0 || um.length < 70)));
+    if (abre) partes.push({ titulo: um.replace(/\*\*/g, ""), corpo: resto.length ? paragrafos(resto.join("\n")) : "" });
+    else partes[partes.length - 1].corpo += paragrafos(b);
+  }
+  return partes.map((p) => (!p.titulo ? p.corpo : /^cláusula/i.test(p.titulo) || !p.corpo ? `<h2>${e(p.titulo)}</h2>${p.corpo}` : quadro(p.titulo, p.corpo))).join("");
+}

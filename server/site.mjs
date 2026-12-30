@@ -142,7 +142,9 @@ export function sitePublico(clinic) {
   return { geral: s.geral || {}, paginas: s.paginas.filter((p) => p.publicada).map((p) => ({ ...p, blocos: p.blocos.filter((b) => !b.oculto) })) };
 }
 
-export const paginaPublica = (clinic, endereco) => sitePublico(clinic).paginas.find((p) => p.endereco && p.endereco === endereco) || null;
+/** Privacidade, termos, cancelamento e contato existem em todo site; a página que a clínica fizer com o mesmo endereço vale no lugar. */
+const LEGAIS = JSON.parse(fs.readFileSync(new URL("./dados/site-legais.json", import.meta.url), "utf8"));
+export const paginaPublica = (clinic, endereco) => sitePublico(clinic).paginas.find((p) => p.endereco && p.endereco === endereco) || LEGAIS.find((p) => p.endereco === endereco) || null;
 
 const paraEditar = (clinic) => {
   const site = doBanco(clinic);

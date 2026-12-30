@@ -35,7 +35,7 @@ export const EnviarOrcamento: React.FC<{ patientId: string; orcamento: Orcamento
   };
   const ver = () => fazer("ver", async () => {
     const { texto, paciente } = await textoDoOrcamento(o, pagamento);
-    if (!imprimirTexto({ titulo: "Orçamento e contrato", texto, paciente })) throw new Error("O navegador bloqueou a janela. Libere os pop-ups do sistema.");
+    if (!imprimirTexto({ titulo: "Orçamento e contrato", texto, paciente, contrato: true })) throw new Error("O navegador bloqueou a janela. Libere os pop-ups do sistema.");
   });
   const enviar = () => fazer("enviar", async () => {
     setEnvio(await enviarOrcamento(patientId, o, pagamento));

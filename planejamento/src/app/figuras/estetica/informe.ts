@@ -254,7 +254,8 @@ export function informe(
   }
 
   // —— aviso ——
-  if (y + 40 > ABAJO) {
+  // la misma altura que se reservó al medir las fotos: si no, el aviso se iba solo a otra hoja
+  if (y + partir(aviso, 8.5, DER - M).length * 11.5 + 8 > ABAJO) {
     pdf.pagina();
     y = 40;
   }

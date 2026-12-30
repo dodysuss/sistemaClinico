@@ -76,8 +76,10 @@ export function estiloPdf(c) {
 }
 
 /** Caixas do jsPDF: abre, escreve e, ao fechar, desenha o fundo por baixo do que foi escrito. */
-export function caixasPdf(d, c, { E, D }) {
+export function caixasPdf(d, c, { E, D, comoContrato = false }) {
   const { a, cor } = estiloPdf(c);
+  // Com borda e fundo lilás claro, em qualquer estilo escolhido, igual ao contrato.
+  if (comoContrato) a.caixas = "antigo";
   const claro = (peso, base) => cor.map((v, i) => Math.round(v * (1 - peso) + base[i] * peso));
   const com = a.caixas !== "sem";
   const pad = com ? { pequena: 3.5, media: 5, grande: 6.5 }[a.tamanhoCaixa] : 0;
@@ -99,7 +101,7 @@ export function caixasPdf(d, c, { E, D }) {
       if (com) {
         const l = ops();
         const antes = l.length;
-        if (a.caixas !== "contorno") d.setFillColor(...claro(0.88, [255, 255, 255]));
+        if (a.caixas !== "contorno") d.setFillColor(...(comoContrato ? [236, 230, 250] : claro(0.88, [255, 255, 255])));
         d.setDrawColor(...claro(0.8, [217, 214, 223])).setLineWidth(0.25);
         d.roundedRect(E, topo, D - E, fim - topo, 3.5, 3.5, { antigo: "FD", contorno: "S", fundo: "F" }[a.caixas]);
         l.splice(desde, 0, ...l.splice(antes));

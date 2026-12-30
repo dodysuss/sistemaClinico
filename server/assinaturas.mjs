@@ -39,16 +39,22 @@ const CHAVE_MS = 60 * 60 * 1000;
 const ABERTOS = new Set(["pendente", "visualizado"]);
 
 /** O que o paciente aceita. Mudou o texto? Mude a versão: ela fica gravada junto da assinatura. */
+const RUBRICA = " Minha assinatura vale também, em tamanho menor, como rubrica em todas as páginas.";
 export const ACEITE = {
-  versao: "2026-12",
-  documento: "Li o documento e concordo em assiná-lo eletronicamente.",
-  orcamento: "Li o orçamento, o contrato e os termos. Aceito o orçamento e concordo em assinar tudo eletronicamente.",
-  ficha: "Conferi minhas respostas, elas são verdadeiras e concordo em assiná-las eletronicamente.",
-  termos: "Li os termos, conferi as minhas respostas e concordo em assiná-las eletronicamente.",
+  versao: "2026-12-30",
+  documento: `Li o documento e concordo em assiná-lo eletronicamente.${RUBRICA}`,
+  orcamento: `Li o orçamento, o contrato e os termos. Aceito o orçamento e concordo em assinar tudo eletronicamente.${RUBRICA}`,
+  ficha: `Conferi minhas respostas, elas são verdadeiras e concordo em assiná-las eletronicamente.${RUBRICA}`,
+  termos: `Li os termos, conferi as minhas respostas e concordo em assiná-las eletronicamente.${RUBRICA}`,
   selfie: "Autorizo o uso da minha selfie somente como prova desta assinatura.",
 };
+/** Quem assinou antes aceitou o texto sem a rubrica: o comprovante mostra o que foi aceito na época. */
+const VERSAO_SEM_RUBRICA = "2026-12";
 
-const aceiteDe = (r) => (r.proposal_id ? ACEITE.orcamento : ACEITE[r.doc_kind] || ACEITE.documento);
+const aceiteDe = (r) => {
+  const t = r.proposal_id ? ACEITE.orcamento : ACEITE[r.doc_kind] || ACEITE.documento;
+  return r.consent_version === VERSAO_SEM_RUBRICA ? t.replace(RUBRICA, "") : t;
+};
 
 const iguais = (a, b) => crypto.timingSafeEqual(Buffer.from(sha(a)), Buffer.from(sha(b)));
 
@@ -379,7 +385,8 @@ export function createAssinaturas(db, { dir, wa, team }) {
       identityCheck: r.identity_check,
       ip: r.signer_ip,
       userAgent: r.signer_user_agent,
-      consent: r.consent_version === ACEITE.versao ? [aceiteDe(r), ACEITE.selfie] : [],
+      consent: [ACEITE.versao, VERSAO_SEM_RUBRICA].includes(r.consent_version) ? [aceiteDe(r), ACEITE.selfie] : [],
+      rubrica: r.consent_version === ACEITE.versao,
       docSha256: r.doc_sha256,
       evidenceSha256: r.evidence_sha256,
       integro,

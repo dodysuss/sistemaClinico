@@ -2,7 +2,8 @@ import React, { useRef, useState } from "react";
 import { Loader2, PenLine, Save, Trash2, Upload } from "lucide-react";
 import { api } from "../../lib/api";
 import { erroTexto } from "../../lib/estetica";
-import { prepararAssinatura, Quadro } from "../QuadroAssinatura";
+import { prepararAssinatura } from "../../lib/assinatura-img";
+import { Quadro } from "../QuadroAssinatura";
 import { useSalvar, type PainelProps } from "./Partes";
 
 /** Assinatura da clínica: feita uma vez, sai sozinha em todos os contratos. */

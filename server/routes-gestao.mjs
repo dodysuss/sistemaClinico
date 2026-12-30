@@ -411,7 +411,8 @@ const diaBr = (iso) => new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao
 const nomeDoContrato = (c, paciente) => (c.kind === "paciente" && paciente ? `Contrato – ${paciente} – ${diaBr(c.created_at)}` : c.title);
 
 /** Assinado pelo paciente no celular: o contrato em si, ou o orçamento que virou este contrato. */
-const assinadoEm = (db, c) => db.prepare("SELECT signed_at FROM signature_requests WHERE clinic_id = ? AND contract_id = ? AND status = 'assinado' ORDER BY signed_at DESC").get(c.clinic_id, c.id)?.signed_at || null;
+const assinaturaDe = (db, c) => db.prepare("SELECT id, signed_at FROM signature_requests WHERE clinic_id = ? AND contract_id = ? AND status = 'assinado' ORDER BY signed_at DESC").get(c.clinic_id, c.id);
+const assinadoEm = (db, c) => assinaturaDe(db, c)?.signed_at || null;
 const combinadoDe = (db, c) => (c.sale_id && safeJsonParse(db.prepare("SELECT aceite_json FROM proposals WHERE sale_id = ? AND clinic_id = ?").get(c.sale_id, c.clinic_id)?.aceite_json, null)?.combinado) || null;
 
 /** Dados da clínica que saem no contrato, com a assinatura salva. */
@@ -459,6 +460,7 @@ export function formatContract(db, c, { month, detail = false } = {}) {
     activatedAt: c.activated_at,
     createdAt: c.created_at,
     assinadoEm: assinadoEm(db, c),
+    assinaturaId: assinaturaDe(db, c)?.id || null,
     paidCents: paid,
     sessions: sessionsUsage(db, c),
     expired: Boolean(c.ends_on && c.ends_on < today() && c.status === "ativo"),

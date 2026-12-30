@@ -1353,7 +1353,7 @@ try {
     for (const quem of [rec, med]) assert.equal((await quem("GET", "/configuracoes")).status, 403);
     const { empresa } = (await dono("GET", "/configuracoes")).json;
     assert.ok(empresa.enderecoAntigo, "o endereço antigo aparece para separar");
-    const base = { ...empresa, razaoSocial: "Clínica Teste Ltda", cnpj: "11.222.333/0001-81", responsavelNome: "Responsável Fictícia", responsavelRegistro: "CRBM 0000", endereco: { cep: "01000-000", rua: "Rua das Flores", numero: "10", complemento: "Sala 2", bairro: "Centro", cidade: "São Paulo", uf: "SP" } };
+    const base = { ...empresa, razaoSocial: "Clínica Teste Ltda", cnpj: "11.222.333/0001-81", responsavelNome: "Responsável Fictícia", responsavelRegistro: "CRBM 0000", responsavelCpf: "390.533.447-05", inscricaoMunicipal: "INSC-INTERNA-9", endereco: { cep: "01000-000", rua: "Rua das Flores", numero: "10", complemento: "Sala 2", bairro: "Centro", cidade: "São Paulo", uf: "SP" } };
     for (const [troca, code] of [[{ cnpj: "11.222.333/0001-80" }, "INVALID_CNPJ"], [{ responsavelCpf: "111.111.111-11" }, "INVALID_CPF"], [{ email: "x" }, "INVALID_EMAIL"], [{ nome: "" }, "INVALID_NAME"], [{ endereco: { ...base.endereco, cep: "123" } }, "INVALID_CEP"]]) assert.equal((await dono("PUT", "/configuracoes/empresa", { ...base, ...troca })).code, code);
     const ok = await dono("PUT", "/configuracoes/empresa", base);
     assert.equal(ok.status, 200, JSON.stringify(ok.json));
@@ -1363,7 +1363,9 @@ try {
     const site = await (await fetch(`${BASE}/api/public/clinic/dra-helena-vilar`)).json();
     assert.equal(site.clinic.address, "Rua das Flores, 10 · Sala 2 · Centro · CEP 01000-000");
     const texto = JSON.stringify(site);
-    assert.ok(!texto.includes("Clínica Teste Ltda") && !texto.includes("Responsável Fictícia"), "dado interno não vai para o site");
+    // Razão social, CNPJ e responsável técnico identificam a empresa nas páginas legais. O resto do cadastro fica dentro.
+    assert.deepEqual(site.clinic.empresa, { razaoSocial: "Clínica Teste Ltda", cnpj: "11222333000181", responsavel: "Responsável Fictícia", registro: "CRBM 0000" });
+    assert.ok(!texto.includes("39053344705") && !texto.includes("390.533.447-05") && !texto.includes("INSC-INTERNA-9"), "dado interno não vai para o site");
     // Trocar o texto pela tela do site: os campos separados deixam de valer.
     await dono("PATCH", "/studio/clinic", { address: base.nome });
     assert.equal((await dono("GET", "/configuracoes")).json.empresa.enderecoAntigo, base.nome);
@@ -2212,6 +2214,16 @@ try {
     const saleId = situacao(o.id).sale_id;
     const [ct] = (await rec("GET", `/contracts?patientId=${pid}`)).json.contracts;
     assert.deepEqual([ct.status, ct.totalCents, ct.paidCents, ct.installments, Boolean(ct.assinadoEm)], ["ativo", 100000, 0, 4, true]);
+    assert.equal(ct.assinaturaId, novo.id);
+    const prova = (await dono("GET", `/assinaturas/${novo.id}/comprovante`)).json;
+    assert.deepEqual([prova.rubrica, prova.integro], [true, true]);
+    assert.match(prova.consent[0], /rubrica em todas as páginas/);
+    // Quem assinou com o texto antigo não aceitou a rubrica: ela não aparece no documento dele.
+    db.prepare("UPDATE signature_requests SET consent_version = '2026-12' WHERE id = ?").run(novo.id);
+    const antiga = (await dono("GET", `/assinaturas/${novo.id}/comprovante`)).json;
+    assert.equal(antiga.rubrica, false);
+    assert.ok(antiga.consent[0].startsWith("Li o orçamento") && !/rubrica/.test(antiga.consent[0]));
+    db.prepare("UPDATE signature_requests SET consent_version = '2026-12-30' WHERE id = ?").run(novo.id);
     const det = (await rec("GET", `/contracts/${ct.id}`)).json.contract;
     assert.deepEqual(det.combinado, pagamento);
     const dias = det.schedule.map((x) => x.dueDate);
@@ -2262,6 +2274,29 @@ try {
     assert.deepEqual(quantos(), antes, "nada pela metade");
     assert.deepEqual({ ...situacao(o4.id) }, { status: "accepted", sale_id: null });
     assert.equal(db.prepare("SELECT status FROM signature_requests WHERE id = ?").get(l5.id).status, "assinado");
+  });
+
+  await test("Site: privacidade, termos, cancelamento e contato sempre no ar, com os dados da empresa e sem CPF", async () => {
+    const url = `${BASE}/c/dra-helena-vilar`;
+    for (const [p, titulo] of [["politica-de-privacidade", "Política de Privacidade"], ["termos-de-uso", "Termos de Uso"], ["cancelamento-e-reembolso", "Cancelamento e Reembolso"], ["quem-somos-e-contato", "Quem Somos e Contato"]]) {
+      const r = await fetch(`${url}/${p}`, { headers: { "User-Agent": "AdsBot-Google (+http://www.google.com/adsbot.html)" } });
+      assert.equal(r.status, 200, p);
+      assert.ok(!/noindex/i.test(r.headers.get("x-robots-tag") || ""));
+      const html = await r.text();
+      // Sem o build da tela o servidor devolve outra página: aí só o endereço é conferido.
+      if (/og:title/.test(html)) assert.ok(html.includes(`<title>${titulo} · `), p);
+    }
+    const antes = db.prepare("SELECT cnpj, razao_social, responsavel_nome, responsavel_registro FROM clinics WHERE id = ?").get(C);
+    const por = (cnpj) => db.prepare("UPDATE clinics SET cnpj = ?, razao_social = 'Clínica Fictícia Ltda', responsavel_nome = 'Ana Teste', responsavel_registro = 'CRBM 123' WHERE id = ?").run(cnpj, C);
+    const empresa = async () => (await (await fetch(`${BASE}/api/public/clinic/dra-helena-vilar`)).json()).clinic.empresa;
+    try {
+      por("11.222.333/0001-81");
+      assert.deepEqual(await empresa(), { razaoSocial: "Clínica Fictícia Ltda", cnpj: "11222333000181", responsavel: "Ana Teste", registro: "CRBM 123" });
+      por("111.444.777-35");
+      assert.equal((await empresa()).cnpj, "", "CPF no lugar do CNPJ não aparece no site");
+    } finally {
+      db.prepare("UPDATE clinics SET cnpj = ?, razao_social = ?, responsavel_nome = ?, responsavel_registro = ? WHERE id = ?").run(antes.cnpj, antes.razao_social, antes.responsavel_nome, antes.responsavel_registro, C);
+    }
   });
 
   await test("Contrato: um termo por procedimento, do modelo da clínica, e a assinatura da clínica cifrada", async () => {

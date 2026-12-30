@@ -2,8 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ApagarRegistro } from "./ApagarRegistro";
 import { FileSignature, FileText, Loader2, Printer, Send, ShieldCheck, Upload, X } from "lucide-react";
 import { api, ApiError, formatCurrency, type Assinatura, type AssinaturaEnvio, type Modelo, type VendaDoContrato } from "../lib/api";
-import { buildComprovanteHtml } from "../lib/comprovante-a4";
-import { openHtmlPrintWindow } from "../lib/a4-print";
+import { abrirAssinado } from "../lib/comprovante-a4";
 import { imprimirTexto } from "../lib/orcamento-a4";
 import { AvisoDeEnvio } from "./AvisoDeEnvio";
 import { fileToBase64 } from "./ExamesPanel";
@@ -145,7 +144,7 @@ export const AssinaturasPanel: React.FC<{ patientId: string; clinical: boolean; 
     });
   const abrirComprovante = (a: Assinatura) =>
     void fazer(a.id, async () => {
-      if (!openHtmlPrintWindow(buildComprovanteHtml(await api.assinaturas.comprovante(a.id)))) throw new Error("O navegador bloqueou a janela. Libere os pop-ups do sistema.");
+      await abrirAssinado(await api.assinaturas.comprovante(a.id));
     });
 
   return (
@@ -296,7 +295,7 @@ export const AssinaturasPanel: React.FC<{ patientId: string; clinical: boolean; 
                 )}
                 {a.status === "assinado" && clinical && (
                   <button type="button" className="btn btn-ghost btn-sm" disabled={busy === a.id} onClick={() => abrirComprovante(a)}>
-                    <ShieldCheck size={14} /> Comprovante
+                    <ShieldCheck size={14} /> {a.kind === "pdf" ? "Comprovante" : "Documento assinado"}
                   </button>
                 )}
                 {["pendente", "visualizado", "expirado"].includes(a.status) && (

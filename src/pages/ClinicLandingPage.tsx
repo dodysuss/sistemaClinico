@@ -3,6 +3,8 @@ import { CalendarCheck, LayoutDashboard, Menu, X } from "lucide-react";
 import { api, type ClinicBrief, type PublicClinicPayload } from "../lib/api";
 import { ancorasDe, casaDe, menuDoSite, valorDe, type Botao, type RecadoDaPrevia, type RecadoDoEditor } from "../lib/site";
 import { Acao, BlocoDaPagina, type ContextoDoSite } from "../components/BlocosDoSite";
+import { PaginaLegal } from "../components/PaginaLegal";
+import { cnpjBr, enderecoCompleto, paginaLegalDe, PAGINAS_LEGAIS } from "../lib/paginas-legais";
 import { navigate } from "../lib/router";
 import { coresProprias, PALETAS, paletaConhecida, paletaDe, visualDaPaleta } from "../lib/paleta";
 import { BookingDrawer } from "../components/BookingDrawer";
@@ -103,7 +105,7 @@ export const ClinicLandingPage: React.FC<ClinicLandingPageProps> = ({
 
   useEffect(() => {
     if (!data || previewMode) return;
-    const outra = pagina && data.site?.paginas.find((p) => p.endereco === pagina);
+    const outra = pagina && (data.site?.paginas.find((p) => p.endereco === pagina) || paginaLegalDe(pagina));
     if (outra) {
       document.title = `${outra.titulo} · ${data.clinic.name}`;
       return;
@@ -212,7 +214,8 @@ export const ClinicLandingPage: React.FC<ClinicLandingPageProps> = ({
 
   const { clinic, professionals, services } = data;
   const site = rascunho?.site || data.site;
-  const atual = rascunho ? site.paginas.find((p) => p.id === rascunho.pagina) || site.paginas[0] : site.paginas.find((p) => p.endereco === pagina);
+  const legal = rascunho || site.paginas.some((p) => p.endereco === pagina) ? null : paginaLegalDe(pagina);
+  const atual = rascunho ? site.paginas.find((p) => p.id === rascunho.pagina) || site.paginas[0] : site.paginas.find((p) => p.endereco === pagina) || (legal && { ...legal, id: legal.endereco, noMenu: false, publicada: true, blocos: [] });
   if (!atual) {
     return (
       <div className="portal-page">
@@ -269,7 +272,8 @@ export const ClinicLandingPage: React.FC<ClinicLandingPageProps> = ({
 
       <main className={visiveis[0]?.tipo === "capa" ? undefined : "cl-sem-capa"}>
         {visiveis.map((b) => <BlocoDaPagina key={b.id} b={b} id={ancoras.get(b.id) || b.id} ctx={ctx} />)}
-        {!visiveis.some((b) => b.tipo === "capa") && <h1 className="cl-so-leitor">{atual.titulo}</h1>}
+        {legal && <PaginaLegal pagina={legal} d={data} />}
+        {!legal && !visiveis.some((b) => b.tipo === "capa") && <h1 className="cl-so-leitor">{atual.titulo}</h1>}
       </main>
 
 
@@ -279,7 +283,12 @@ export const ClinicLandingPage: React.FC<ClinicLandingPageProps> = ({
           <div>
             <p className="cl-rodape-nome">{clinic.name}</p>
             <p>{valorDe<string>("geral", site.geral, "rodape", data)}</p>
+            <p className="cl-rodape-empresa">{[clinic.empresa?.razaoSocial, clinic.empresa?.cnpj && `CNPJ ${cnpjBr(clinic.empresa.cnpj)}`, enderecoCompleto(data)].filter(Boolean).join(" · ")}</p>
           </div>
+
+          <nav className="cl-rodape-legal" aria-label="Informações legais">
+            {PAGINAS_LEGAIS.map((p) => <a key={p.endereco} href={`${casaDe(data)}/${p.endereco}`}>{site.paginas.find((x) => x.publicada && x.endereco === p.endereco)?.titulo || p.titulo}</a>)}
+          </nav>
 
           {/* Trocar as cores pelo rodapé é só da demonstração: no site de verdade, quem escolhe é a clínica. */}
           {clinic.isDemo && !coresProprias(activePalette) && <div className="cl-rodape-tools" role="group" aria-label="Paletas curadas da clínica">

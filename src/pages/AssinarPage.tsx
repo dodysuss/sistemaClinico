@@ -450,6 +450,7 @@ export const AssinarPage: React.FC<{ token: string }> = ({ token }) => {
             <div className="cl-pt-field">
               <span className="cl-pt-label">Assinatura</span>
               <Quadro onMudou={setAssinatura} />
+              <p className="cl-pt-hint">A mesma assinatura sai, em tamanho menor, como rubrica em todas as páginas.</p>
             </div>
             <div className="cl-pt-actions">
               <button type="button" className="cl-sec" onClick={() => { setAssinatura(""); irPara("ler"); }}>Voltar</button>

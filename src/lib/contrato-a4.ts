@@ -4,7 +4,7 @@
  */
 import type { Clausula, ContractDetail } from "./api";
 import { escapeHtml, openHtmlPrintWindow } from "./a4-print";
-import { montarFolha, aparenciaAtual, paragrafos, type AparenciaDocs } from "./aparencia";
+import { comCaixasLilas, CSS_LILAS, montarFolha, aparenciaAtual, paragrafos, type AparenciaDocs } from "./aparencia";
 import { riscosDe } from "./riscos-procedimentos";
 
 type ClinicInfo = { name: string; address?: string; city?: string; state?: string; phone?: string; email?: string; logoUrl?: string; assinatura?: string; cnpj?: string; razaoSocial?: string; responsavel?: string; responsavelRegistro?: string } | null;
@@ -188,7 +188,7 @@ export function buildContractHtml(c: ContractDetail, clinic: ClinicInfo, aparenc
   // Paciente assina só pelo celular: nada de linha para caneta. Convênio e empresa não têm esse link.
   const online = `<section class="online"><h3>Assinaturas eletrônicas</h3><div class="caixas duas">
       <div class="caixa"><span>CONTRATADA</span><strong>${e(clinicName)}</strong>${clinic?.assinatura ? `<img src="${e(clinic.assinatura)}" alt="Assinatura da clínica"><span>Assinado eletronicamente${quemAssina}</span>` : ""}</div>
-      <div class="caixa"><span>CONTRATANTE</span><strong>${e(contratante)}</strong><p>Assina pelo link enviado no WhatsApp, com o dedo e uma selfie. A assinatura, a foto, a data e a hora ficam no comprovante de assinatura.</p></div>
+      <div class="caixa"><span>CONTRATANTE</span><strong>${e(contratante)}</strong><p>${c.assinadoEm ? `Assinado pelo celular em ${new Date(c.assinadoEm).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" })}. A assinatura e a rubrica em cada página estão no documento assinado.` : "Assina pelo link enviado no WhatsApp, com o dedo e uma selfie. A assinatura sai também como rubrica em cada página do documento assinado."}</p></div>
     </div></section>`;
   return montarFolha({
     arquivo: isPatient ? c.title.replace(/\//g, "-") : `Contrato ${c.number} · ${contratante}`,
@@ -197,8 +197,8 @@ export function buildContractHtml(c: ContractDetail, clinic: ClinicInfo, aparenc
     ref: [`Contrato ${c.number}`, `Emitido em ${emitido}`],
     clinica: { name: clinicName, address: clinicAddr, phone: clinic?.phone, email: clinic?.email, logoUrl: clinic?.logoUrl },
     // As caixas do contrato têm sempre borda e fundo lilás claro, em qualquer estilo escolhido nas configurações.
-    aparencia: { ...aparencia, caixas: "antigo" },
-    css: `:root { --doc-suave: #ece6fa; } .caixa, .titulo { -webkit-print-color-adjust: exact; print-color-adjust: exact; } .caixa .mais { margin-top: 2px; font-size: 0.92em; color: inherit; } .place { margin: calc(var(--doc-vao) + 14px) 0 0; text-align: right; } table { break-inside: avoid; } .assinada { position: relative; } .assinada img { position: absolute; left: 50%; bottom: calc(100% - 10px); max-width: 90%; max-height: 66px; transform: translateX(-50%); } .online { break-inside: avoid; } .online img { display: block; height: 64px; max-width: 100%; margin: 10px 0 4px; object-fit: contain; object-position: left; } .online .caixa p { margin-top: 8px; } .anexo { font-size: 1.35em; break-before: page; }`,
+    aparencia: comCaixasLilas(aparencia),
+    css: `${CSS_LILAS} .caixa .mais { margin-top: 2px; font-size: 0.92em; color: inherit; } .place { margin: calc(var(--doc-vao) + 14px) 0 0; text-align: right; } table { break-inside: avoid; } .assinada { position: relative; } .assinada img { position: absolute; left: 50%; bottom: calc(100% - 10px); max-width: 90%; max-height: 66px; transform: translateX(-50%); } .online { break-inside: avoid; } .online img { display: block; height: 64px; max-width: 100%; margin: 10px 0 4px; object-fit: contain; object-position: left; } .online .caixa p { margin-top: 8px; } .anexo { font-size: 1.35em; break-before: page; }`,
     corpo: `${aparencia.resumo ? `<div class="caixas duas resumo">${caixa("Contratante", contratante, ...(isPatient ? dadosDoContratante(c) : []))}${caixa("Contratada", clinicName, clinic?.cnpj ? `CNPJ ${clinic.cnpj}` : "", clinic?.responsavel || "")}${caixa(isPatient ? "Valor e pagamento" : "Valor", valor, isPatient ? comoPaga(c) : "")}${caixa("Vigência", `Feito em ${feito}`, feito === dateBr(c.startsOn) ? "" : `Começa em ${dateBr(c.startsOn)}`, dias ? `Válido por ${dias} dias, até ${dateBr(c.endsOn)}` : isPatient ? "" : "Prazo indeterminado")}</div>` : ""}
     <div class="caixas">
       <div class="caixa"><p><strong>CONTRATADA:</strong> ${e(clinic?.razaoSocial || clinicName)}${clinic?.razaoSocial && clinic.razaoSocial !== clinicName ? ` (${e(clinicName)})` : ""}${clinic?.cnpj ? `, CNPJ nº ${e(clinic.cnpj)}` : ""}${clinicAddr ? `, com sede em ${e(clinicAddr)}` : ""}${clinic?.phone ? `, telefone ${e(clinic.phone)}` : ""}${clinic?.email ? `, e-mail ${e(clinic.email)}` : ""}${clinic?.responsavel ? `, responsável técnico(a) ${e(clinic.responsavel)}${clinic.responsavelRegistro ? `, ${e(clinic.responsavelRegistro)}` : ""}` : ""}.</p></div>

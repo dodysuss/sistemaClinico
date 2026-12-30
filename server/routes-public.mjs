@@ -121,6 +121,13 @@ function formatClinicPublic(clinic) {
     openingHoursLabel: clinic.opening_hours_label,
     heroImage: clinic.hero_image,
     logoUrl: clinic.logo_url || "",
+    // Identificação da empresa no site. CPF nunca sai: o campo de CNPJ só vai com 14 números.
+    empresa: {
+      razaoSocial: clinic.razao_social || "",
+      cnpj: String(clinic.cnpj || "").replace(/\D/g, "").length === 14 ? String(clinic.cnpj).replace(/\D/g, "") : "",
+      responsavel: clinic.responsavel_nome || "",
+      registro: clinic.responsavel_registro || "",
+    },
     gallery: safeJsonParse(clinic.gallery_json, []),
     testimonials: safeJsonParse(clinic.testimonials_json, []),
     faqs: safeJsonParse(clinic.faqs_json, []),

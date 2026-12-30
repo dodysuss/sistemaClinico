@@ -6,10 +6,10 @@ import { aparenciaAtual, clinicaAtual, corDeTexto } from "../../lib/aparencia";
 import { misturar } from "../../lib/paleta";
 import { dataHora, erroTexto } from "../../lib/estetica";
 
-/** Nome da clínica e cores do PDF que a ferramenta monta: os mesmos dos outros documentos. */
+/** Nome da clínica e cores do PDF que a ferramenta monta: os mesmos dos outros documentos, com as caixas lilás do contrato. */
 const documentoDaClinica = (): Ponte["documento"] => {
   const [a, c] = [aparenciaAtual(), clinicaAtual()];
-  return { clinica: c?.name || "", contato: [c?.phone, c?.email].filter(Boolean).join(" · "), cor: a.cor, texto: corDeTexto(a.cor), fundo: a.caixas === "contorno" ? "#ffffff" : misturar(a.cor, "#ffffff", 0.88), linha: misturar(a.cor, "#d9d6df", 0.8), caixas: a.caixas !== "sem" };
+  return { clinica: c?.name || "", contato: [c?.phone, c?.email].filter(Boolean).join(" · "), cor: a.cor, texto: corDeTexto(a.cor), fundo: "#ece6fa", linha: misturar(a.cor, "#d9d6df", 0.8), caixas: true };
 };
 
 /** O que a ferramenta (pasta planejamento/, src/app/ponte.ts) lê e chama. Só existe enquanto ela está aberta. */

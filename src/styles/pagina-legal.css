@@ -1,0 +1,13 @@
+/* Páginas de privacidade, termos, cancelamento e contato do site da clínica. */
+.cl-legal { max-width: 820px; margin: 0 auto; padding: 24px 20px 64px; display: grid; gap: 16px; color: var(--cl-tinta); font-size: 16px; line-height: 1.65; overflow-wrap: anywhere; }
+.cl-legal header h1 { margin: 0; font-size: clamp(28px, 5vw, 42px); line-height: 1.15; letter-spacing: -0.02em; }
+.cl-legal header p { margin: 8px 0 8px; color: var(--cl-tinta-2); font-size: 14px; }
+.cl-legal section { padding: 20px 24px; border: 1px solid var(--cl-borda); border-radius: 18px; background: var(--cl-vidro, var(--cl-branco)); }
+.cl-legal h2 { margin: 0 0 8px; font-size: 18px; line-height: 1.35; }
+.cl-legal p { margin: 0 0 10px; }
+.cl-legal ul { margin: 0 0 10px; padding-left: 20px; list-style: disc; }
+.cl-legal li { margin: 4px 0; }
+.cl-legal section > :last-child { margin-bottom: 0; }
+.cl-rodape-legal { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 20px; }
+.cl-rodape-legal a { display: inline-flex; align-items: center; min-height: 44px; color: var(--cl-tinta-2); font-size: 14px; text-decoration: underline; text-underline-offset: 3px; }
+.cl-rodape-empresa { font-size: 13px; }

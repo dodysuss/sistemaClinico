@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, Camera, ChevronDown, Copy, ExternalLink, Eye, EyeOf
 import { api, type PublicClinicPayload } from "../lib/api";
 import { erroTexto } from "../lib/estetica";
 import { enderecoDe, GERAL, padraoDe, TIPOS, type BlocoDoSite, type Botao, type CampoDoBloco, type Dados, type FotoDoBloco, type PaginaDoSite, type RecadoDaPrevia, type RecadoDoEditor, type Site } from "../lib/site";
+import { faltaNoCadastro, PAGINAS_LEGAIS, paginaParaEditar } from "../lib/paginas-legais";
 import { fileToBase64 } from "./ExamesPanel";
 import "../styles/editor-site.css";
 
@@ -341,6 +342,31 @@ export const EditorDoSite: React.FC<{ slug: string; viewport: "desktop" | "mobil
             <div className="es-botoes"><button type="submit" className="btn btn-primary btn-sm">Criar página</button><button type="button" className="btn btn-ghost btn-sm" onClick={() => setNova(null)}>Cancelar</button></div>
           </form>
         )}
+
+        <details className="es-det">
+          <summary>Privacidade, termos, cancelamento e contato</summary>
+          <p className="field-hint">Estas páginas já estão no rodapé do site, com os dados do seu cadastro. Confira o texto com seu advogado antes de anunciar.</p>
+          {faltaNoCadastro(d).length > 0 && <p className="field-hint"><strong>Falta no cadastro da empresa:</strong> {faltaNoCadastro(d).join(", ")}. Preencha em Configurações, Empresa.</p>}
+          <ul className="es-linhas">
+            {PAGINAS_LEGAIS.map((p) => {
+              const propria = site.paginas.find((x) => x.endereco === p.endereco);
+              return (
+                <li key={p.endereco}>
+                  <span>{p.titulo}{propria && <small> · texto seu</small>}</span>
+                  <span>
+                    <a className="btn btn-ghost btn-sm" href={`/c/${encodeURIComponent(slug)}/${p.endereco}`} target="_blank" rel="noreferrer" aria-label={`Ver ${p.titulo}`}><ExternalLink size={14} /> Ver</a>
+                    <button type="button" className="btn btn-ghost btn-sm" aria-label={`Editar ${p.titulo}`} onClick={() => {
+                      if (propria) return ir(propria.id);
+                      const nova = paginaParaEditar(p, d, novoId);
+                      setSite({ ...site, paginas: [...site.paginas, nova] });
+                      ir(nova.id);
+                    }}>Editar</button>
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </details>
 
         {!inicio && (
           <section className="es-pagina" aria-label="Dados da página">

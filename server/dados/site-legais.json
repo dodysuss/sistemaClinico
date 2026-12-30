@@ -1,0 +1,6 @@
+[
+  { "endereco": "politica-de-privacidade", "titulo": "Política de Privacidade", "descricao": "Como a clínica usa e protege os seus dados pessoais, conforme a LGPD." },
+  { "endereco": "termos-de-uso", "titulo": "Termos de Uso", "descricao": "Regras de uso do site, preços, resultados e responsabilidades." },
+  { "endereco": "cancelamento-e-reembolso", "titulo": "Cancelamento e Reembolso", "descricao": "Como remarcar, cancelar e receber o seu dinheiro de volta." },
+  { "endereco": "quem-somos-e-contato", "titulo": "Quem Somos e Contato", "descricao": "Dados da empresa, endereço, telefone, horário e responsável técnico." }
+]

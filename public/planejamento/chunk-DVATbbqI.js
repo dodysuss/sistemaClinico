@@ -1,1 +1,0 @@
-import{a as U,i as P,n as I,o as w,r as L,t as A}from"./main-Q57SNW7W.js";export{L as crearDetector};

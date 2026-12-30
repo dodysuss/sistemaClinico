@@ -464,6 +464,7 @@ export interface PublicClinicPayload {
     openingHoursLabel?: string;
     heroImage?: string;
     logoUrl?: string;
+    empresa?: { razaoSocial: string; cnpj: string; responsavel: string; registro: string };
     heroPhotoUrl?: string;
     aboutPhotoUrl?: string;
     gallery?: PublicGalleryItem[];
@@ -1028,6 +1029,8 @@ export interface Contract {
   activatedAt: string | null;
   /** Quando o paciente assinou pelo celular. */
   assinadoEm?: string | null;
+  /** Documento assinado, para abrir com a rubrica nas páginas. */
+  assinaturaId?: string | null;
   createdAt: string;
   paidCents: number;
   sessions: { total: number; used: number; done: number } | null;
@@ -3667,6 +3670,8 @@ export interface AssinaturaComprovante extends Assinatura {
   clinicName: string;
   signerCpf: string;
   signerRelation: "paciente" | "responsavel";
+  /** Quem assinou aceitou a assinatura como rubrica em todas as páginas. */
+  rubrica?: boolean;
   identityCheck: "cpf" | "nascimento";
   ip: string;
   userAgent: string;
