@@ -17,6 +17,7 @@ import { createAssinaturas } from "./assinaturas.mjs";
 import { createRecibosRouter } from "./recibos.mjs";
 import { createAutomacoes } from "./automacoes.mjs";
 import { createConfiguracoesRouter, soltarSemSinal } from "./configuracoes.mjs";
+import { usarPastaDaMidia } from "./aparencia-docs.mjs";
 import { createFotos } from "./fotos.mjs";
 import { createClientesRouter, sinaisDosPacientes } from "./clientes.mjs";
 import { createEstoqueRouter } from "./estoque.mjs";
@@ -199,6 +200,7 @@ export function createApp({
 
   // Fotos que a clínica sobe (logo, site, equipe): só imagem, servidas sem rodar nada.
   app.use("/midia", createMidiaStatic(midiaDir));
+  usarPastaDaMidia(midiaDir);
 
   // Arquivos estaticos de /clinica e favicon
   if (fs.existsSync(CLINICA_ASSETS_DIR)) {

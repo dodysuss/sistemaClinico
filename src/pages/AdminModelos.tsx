@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Copy, Loader2, Pencil, Plus, RotateCcw, Save, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Copy, Loader2, Palette, Pencil, Plus, RotateCcw, Save, Trash2 } from "lucide-react";
 import { api, type AreaEstetica, type CampoModelo, type CampoTipo, type Modelo, type ModeloKind } from "../lib/api";
 import { AREA_LABEL, erroTexto } from "../lib/estetica";
 import { CamposForm } from "../components/ficha/CamposForm";
 import { PerguntasProntas } from "../components/ficha/PerguntasProntas";
 import { Janela } from "../components/Janela";
 import { comoItens, ListaClausulas, semId, type ItemClausula } from "../components/EditorClausulas";
+import { navigate } from "../lib/router";
 import { juntar, modeloNovo, separar } from "../lib/modelo-clausulas";
 
 const ABAS: Array<{ id: ModeloKind; label: string; novo: string; dica: string }> = [
@@ -274,6 +275,7 @@ export const AdminModelos: React.FC = () => {
           <p className="page-sub">Fichas, termos de consentimento e contratos com os campos que a clínica quiser.</p>
         </div>
         <div className="page-actions">
+          <button type="button" className="btn btn-ghost" onClick={() => navigate("/admin/configuracoes#documentos")}><Palette size={16} /> Aparência dos PDFs</button>
           <button type="button" className="btn btn-primary" onClick={() => setEditor({ kind: aba })}><Plus size={16} /> {info.novo}</button>
         </div>
       </div>

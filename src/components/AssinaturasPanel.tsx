@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ApagarRegistro } from "./ApagarRegistro";
-import { FileSignature, FileText, Loader2, Send, ShieldCheck, Upload, X } from "lucide-react";
+import { FileSignature, FileText, Loader2, Printer, Send, ShieldCheck, Upload, X } from "lucide-react";
 import { api, ApiError, formatCurrency, type Assinatura, type AssinaturaEnvio, type Modelo, type VendaDoContrato } from "../lib/api";
 import { buildComprovanteHtml } from "../lib/comprovante-a4";
 import { openHtmlPrintWindow } from "../lib/a4-print";
+import { imprimirTexto } from "../lib/orcamento-a4";
 import { AvisoDeEnvio } from "./AvisoDeEnvio";
 import { fileToBase64 } from "./ExamesPanel";
 import { CamposForm } from "./ficha/CamposForm";
@@ -129,12 +130,16 @@ export const AssinaturasPanel: React.FC<{ patientId: string; clinical: boolean; 
 
   const abrirDocumento = (a: Assinatura) =>
     void fazer(a.id, async () => {
-      const url = URL.createObjectURL(await api.assinaturas.documento(a.id));
+      const arq = await api.assinaturas.documento(a.id);
+      if (a.kind !== "pdf") {
+        if (!imprimirTexto({ titulo: a.title, texto: await arq.text() })) throw new Error("O navegador bloqueou a janela. Libere os pop-ups do sistema.");
+        return;
+      }
+      const url = URL.createObjectURL(arq);
       const el = document.createElement("a");
       el.href = url;
       el.target = "_blank";
       el.rel = "noopener";
-      if (a.kind !== "pdf") el.download = `${a.title}.txt`;
       el.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 60000);
     });
@@ -259,6 +264,7 @@ export const AssinaturasPanel: React.FC<{ patientId: string; clinical: boolean; 
                 {busy === "novo" ? <Loader2 size={15} className="wa-spin" /> : <Send size={15} />} Enviar pelo WhatsApp
               </button>
             )}
+            {tipo === "texto" && <button type="button" className="btn btn-secondary btn-sm" disabled={!texto.trim()} onClick={() => !imprimirTexto({ titulo: titulo.trim() || "Documento", texto }) && setErr("O navegador bloqueou a janela. Libere os pop-ups do sistema.")}><Printer size={14} /> Ver em PDF</button>}
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => setForm(false)}>Cancelar</button>
           </div>
         </form>

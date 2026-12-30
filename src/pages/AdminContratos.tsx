@@ -13,6 +13,7 @@ import {
   FileSignature,
   Loader2,
   Plus,
+  Palette,
   PenLine,
   Printer,
   Receipt,
@@ -37,6 +38,7 @@ import {
   type ContractKind,
   type ContractStatus,
 } from "../lib/api";
+import { navigate } from "../lib/router";
 import { reaisToCents } from "../lib/money";
 import { clausulasProntas, openContract } from "../lib/contrato-a4";
 import { comoItens, EditorClausulas, ListaClausulas, semId, type ItemClausula } from "../components/EditorClausulas";
@@ -920,6 +922,13 @@ export const ContractView: React.FC<{
         </div>
       )}
 
+      {isPatient && (c.termos.length > 0 || c.semTermo.length > 0) && (
+        <div className="ct-termos">
+          {c.termos.length > 0 && <p><strong>Termos de consentimento no fim do contrato:</strong> {c.termos.map((t) => t.titulo).join(", ")}. O paciente assina tudo de uma vez.</p>}
+          {c.semTermo.length > 0 && <p className="ct-warn">Sem termo próprio: {c.semTermo.join(", ")}. {semEditar ? "Peça à gestão para criar em Modelos e fichas." : <>Para incluir, crie um termo com o nome do procedimento em <button type="button" className="cf-elo" onClick={() => navigate("/admin/modelos")}>Modelos e fichas</button>.</>}</p>}
+        </div>
+      )}
+
       {c.notes && <p className="ct-notes">{c.notes}</p>}
 
       {err && (
@@ -1075,6 +1084,7 @@ export const AdminContratos: React.FC<{ context: AdminContextResponse; soPacient
               <PenLine size={15} /> Texto padrão
             </button>
           )}
+          {!soPaciente && <button type="button" className="btn btn-ghost" onClick={() => navigate("/admin/configuracoes#documentos")}><Palette size={15} /> Aparência</button>}
           {!soPaciente && (
             <button type="button" className="btn btn-secondary" onClick={() => setOpen({ c: null, clinic: null, form: emptyForm("convenio") })}>
               <Building2 size={15} /> Novo convênio

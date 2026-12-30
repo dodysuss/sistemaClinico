@@ -10,6 +10,7 @@ import {
   type AuthMeResponse,
   type OverviewResponse,
 } from "./lib/api";
+import { usarAparencia } from "./lib/aparencia";
 import { navigate, useRoute } from "./lib/router";
 import { PodeApagar } from "./components/ApagarRegistro";
 import { SPACES, accessesOf, professionalIdOf, readSpace, saveSpace, sectionAllowed, type Access } from "./lib/spaces";
@@ -193,6 +194,7 @@ export const App: React.FC = () => {
         api.admin.getOverview().catch(() => null),
       ]);
       setStoredClinicId(ctx.clinic.id);
+      usarAparencia(ctx.clinic);
       setAdminCtx(ctx);
       setOverview(ov);
     } catch (err) {

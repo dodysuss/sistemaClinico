@@ -6,6 +6,7 @@ import { navigate } from "../lib/router";
 import { AcessosPanel } from "../components/AcessosPanel";
 import { AiAssistantPanel } from "../components/AiAssistantPanel";
 import { Aparelhos } from "../components/config/Aparelhos";
+import { Documentos } from "../components/config/Documentos";
 import { Empresa } from "../components/config/Empresa";
 import { Expediente } from "../components/config/Expediente";
 import { Preferencias } from "../components/config/Preferencias";
@@ -21,13 +22,13 @@ import "../styles/config-tela.css";
 
 /** id é o #endereço de cada assunto: outros lugares do sistema apontam para eles. */
 const GRUPOS: Array<[string, Array<[id: string, nome: string, sub: string]>]> = [
-  ["Clínica", [["empresa", "Empresa", "Nome, CNPJ, endereço e responsável."], ["expediente", "Expediente", "Horários da semana, férias, folgas e datas especiais."], ["preferencias", "Preferências", "O jeito de usar o sistema, igual para toda a equipe."]]],
+  ["Clínica", [["empresa", "Empresa", "Nome, CNPJ, endereço e responsável."], ["expediente", "Expediente", "Horários da semana, férias, folgas e datas especiais."], ["documentos", "Documentos e PDFs", "Sua assinatura e o visual dos contratos, orçamentos, termos, recibos e relatórios."], ["preferencias", "Preferências", "O jeito de usar o sistema, igual para toda a equipe."]]],
   ["Atendimento", [["online", "Agendamento pelo site", "O link que o cliente usa para marcar sozinho."], ["whatsapp", "WhatsApp", "Conectar o número: QR Code, API oficial da Meta ou gateway."], ["equipe", "Atendimento no WhatsApp", "Quem atende, setores, distribuição das conversas e assinatura."], ["ia", "Assistente de IA", "Responde clientes no WhatsApp com os dados da clínica."]]],
   ["Equipe e segurança", [["acessos", "Funcionários", "Cadastrar, escolher a equipe, trocar senha, apagar e ver como cada equipe."], ["aparelhos", "Aparelhos conectados", "Onde a sua conta está aberta."]]],
   ["Mais", [["outros", "Outros ajustes", "O que fica junto da tela onde é usado."]]],
 ];
 const TODOS = GRUPOS.flatMap(([, l]) => l);
-const DA_CLINICA: Record<string, typeof Empresa> = { empresa: Empresa, expediente: Expediente, online: SiteOnline, preferencias: Preferencias };
+const DA_CLINICA: Record<string, typeof Empresa> = { empresa: Empresa, expediente: Expediente, online: SiteOnline, preferencias: Preferencias, documentos: Documentos };
 const OUTROS: Array<[string, string, string]> = [
   ["/admin/site", "Página na internet", "Textos, fotos, cores, profissionais e perguntas"],
   ["/admin/financeiro", "Pix e sinal", "Chave Pix, cobrar sinal e pagar na clínica"],

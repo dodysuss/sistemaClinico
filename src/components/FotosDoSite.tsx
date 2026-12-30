@@ -4,6 +4,18 @@ import { api, type FotosDaClinica } from "../lib/api";
 import { fileToBase64 } from "./ExamesPanel";
 import "../styles/fotos-site.css";
 
+async function emPng(f: File): Promise<File> {
+  const img = await createImageBitmap(f);
+  const k = Math.min(1, 1000 / Math.max(img.width, img.height));
+  const c = document.createElement("canvas");
+  c.width = Math.round(img.width * k);
+  c.height = Math.round(img.height * k);
+  c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
+  const b = await new Promise<Blob | null>((ok) => c.toBlob(ok, "image/png"));
+  if (!b) throw new Error("Não deu para converter a imagem.");
+  return new File([b], f.name.replace(/\.webp$/i, ".png"), { type: "image/png" });
+}
+
 type Alvo = "logo" | "capa" | "galeria" | "profissional";
 
 /**
@@ -29,9 +41,11 @@ export const FotosDoSite: React.FC<{ onChanged?: () => void }> = ({ onChanged })
     input.current?.click();
   };
 
-  const enviar = async (f: File | undefined) => {
+  const enviar = async (escolhida: File | undefined) => {
     const p = pending.current;
-    if (!f || !p) return;
+    if (!escolhida || !p) return;
+    // O recibo em PDF não aceita WEBP: a logo vai em PNG.
+    const f = p.alvo === "logo" && escolhida.type === "image/webp" ? await emPng(escolhida).catch(() => escolhida) : escolhida;
     if (!/^image\/(jpeg|png|webp)$/.test(f.type)) return setMsg({ ok: false, text: "Use JPG, PNG ou WEBP." });
     if (f.size > 5 * 1024 * 1024) return setMsg({ ok: false, text: "A foto passa de 5 MB. Escolha uma menor." });
     const key = p.alvo + (p.professionalId || "");

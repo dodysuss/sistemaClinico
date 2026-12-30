@@ -169,7 +169,7 @@ export const ClinicLandingPage: React.FC<ClinicLandingPageProps> = ({
 
   const activePalette: string = useMemo(() => {
     if (selectedPalette) return selectedPalette;
-    return data?.clinic?.palette || "azul";
+    return data?.clinic?.palette || "roxo";
   }, [selectedPalette, data?.clinic?.palette]);
 
   if (loading) {

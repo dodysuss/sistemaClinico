@@ -2,6 +2,8 @@
  * Modelos que toda clínica recebe na primeira vez, para não começar do zero.
  * São ponto de partida: a clínica revisa com o responsável técnico e o advogado antes de usar.
  */
+import { FAMILIAS } from "./procedimentos.mjs";
+
 const c = (id, label, type, extra = {}) => ({ id, label, type, ...extra });
 const simNao = (id, label, alerta = false) => c(id, label, "sim_nao", alerta ? { alerta: true } : {});
 
@@ -281,3 +283,8 @@ CONTRATANTE: {{paciente.nome}}, CPF {{paciente.cpf}}, telefone {{paciente.telefo
 7. DADOS PESSOAIS. Os dados e as imagens do contratante são usados para o atendimento, conforme a Lei 13.709/2018 (LGPD). O uso de imagem em divulgação depende de autorização separada.${RODAPE}`,
   },
 ];
+
+/** Um termo para cada família que o primeiro pacote não tinha. Quem já escreveu o seu fica só com ele (modelos.mjs). */
+const semMarca = (t) => t.replace(/\*\*/g, "");
+export const MODELOS_TERMOS = FAMILIAS.filter((f) => !MODELOS_INICIAIS.some((m) => m.kind === "tcle" && f.busca.test(m.name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase())))
+  .map((f) => ({ ...tcle(`TCLE · ${f.nome}`, f.nome, `${semMarca(f.riscos)}.`, `${semMarca(f.cuidados)}.`), busca: f.busca }));

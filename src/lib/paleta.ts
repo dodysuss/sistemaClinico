@@ -21,7 +21,7 @@ export function paletaConhecida(valor?: string | null): Paleta | null {
   return PALETAS.find((p) => p.chave === v)?.id || ANTIGOS[v] || null;
 }
 
-export const paletaDe = (valor?: string | null): Paleta => paletaConhecida(valor) || "azul";
+export const paletaDe = (valor?: string | null): Paleta => paletaConhecida(valor) || "roxo";
 
 /* ---- Cores próprias: gravadas em `palette` como "propria:#principal:#escura:#fundo" ---- */
 export type CoresProprias = { cor: string; escura: string; suave: string };
@@ -35,7 +35,7 @@ export const gravarCores = (c: CoresProprias) => `propria:${c.cor}:${c.escura}:$
 
 const rgb = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 const hex = (c: number[]) => `#${c.map((v) => Math.round(v).toString(16).padStart(2, "0")).join("")}`;
-const misturar = (a: string, b: string, p: number) => hex(rgb(a).map((v, i) => v + (rgb(b)[i] - v) * p));
+export const misturar = (a: string, b: string, p: number) => hex(rgb(a).map((v, i) => v + (rgb(b)[i] - v) * p));
 const luz = (h: string) => {
   const [r, g, b] = rgb(h).map((v) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
@@ -45,7 +45,7 @@ export const contraste = (a: string, b: string) => {
   return (x + 0.05) / (y + 0.05);
 };
 /** Puxa a cor para `alvo` aos poucos até dar para ler sobre `fundo`. */
-const ateLer = (c: string, fundo: string, alvo: string, minimo: number) => {
+export const ateLer = (c: string, fundo: string, alvo: string, minimo: number) => {
   let r = c;
   for (let p = 0.04; contraste(r, fundo) < minimo && p <= 1; p += 0.04) r = misturar(c, alvo, p);
   return r;

@@ -1,0 +1,144 @@
+/** Aparência dos documentos (PDF e impressão): cores, caixas, espaço, letra, logo e rodapé, iguais em todos. */
+import type { CSSProperties } from "react";
+import { escapeHtml as e } from "./a4-print";
+import { contraste, misturar, ateLer } from "./paleta";
+
+export type AparenciaDocs = {
+  topo: "linha" | "faixa" | "simples";
+  cor: string;
+  caixas: "sem" | "contorno" | "fundo";
+  tamanhoCaixa: "pequena" | "media" | "grande";
+  espaco: "junto" | "normal" | "amplo";
+  resumo: boolean;
+  letra: "moderna" | "classica";
+  tamanhoLetra: "pequena" | "media" | "grande";
+  logo: "esquerda" | "centro" | "direita" | "nao";
+  tamanhoLogo: "pequena" | "media" | "grande";
+  rodape: string;
+};
+/** Igual ao padrão do servidor (server/aparencia-docs.mjs). */
+export const APARENCIA_PADRAO: AparenciaDocs = { topo: "linha", cor: "#6b4bb8", caixas: "sem", tamanhoCaixa: "media", espaco: "amplo", resumo: false, letra: "moderna", tamanhoLetra: "media", logo: "esquerda", tamanhoLogo: "media", rodape: "" };
+
+export type ClinicaDoc = { name: string; logoUrl?: string; phone?: string; email?: string; address?: string } | null;
+let atual: AparenciaDocs = APARENCIA_PADRAO;
+let daClinica: ClinicaDoc = null;
+/** Chamada quando o painel abre ou troca de clínica: quem imprime não precisa receber a aparência. */
+export function usarAparencia(c: (NonNullable<ClinicaDoc> & { aparenciaDocs?: AparenciaDocs }) | null | undefined) {
+  atual = c?.aparenciaDocs || APARENCIA_PADRAO;
+  daClinica = c || null;
+}
+export const aparenciaAtual = () => atual;
+/** Escurece a cor escolhida só o bastante para ler no papel branco. */
+export const corDeTexto = (cor: string) => ateLer(cor, "#ffffff", "#000000", 4.5);
+
+const PASSO = { pequena: 0, media: 1, grande: 2 } as const;
+const VAO = { junto: 0, normal: 1, amplo: 2 } as const;
+export function varsDosDocs(a: AparenciaDocs = atual): Record<string, string> {
+  const texto = corDeTexto(a.cor);
+  return {
+    "--doc-cor": a.cor,
+    "--doc-texto": texto,
+    "--doc-sobre": contraste("#ffffff", a.cor) >= 4.5 ? "#ffffff" : "#17121f",
+    "--doc-suave": misturar(a.cor, "#ffffff", 0.94),
+    "--doc-linha": misturar(a.cor, "#d9d6df", 0.8),
+    "--doc-letra": a.letra === "classica" ? "Georgia, 'Times New Roman', serif" : "'Plus Jakarta Sans', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+    "--doc-escala": String([0.92, 1, 1.1][PASSO[a.tamanhoLetra]]),
+    "--doc-caixa": `${[8, 14, 20][PASSO[a.tamanhoCaixa]]}px`,
+    "--doc-vao": `${[10, 18, 28][VAO[a.espaco]]}px`,
+    "--doc-logo": `${[40, 60, 88][PASSO[a.tamanhoLogo]]}px`,
+  };
+}
+export const estiloDosDocs = (a?: AparenciaDocs) => varsDosDocs(a) as CSSProperties;
+
+const CSS = `
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: #e9e6ef; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .folha { width: 210mm; min-height: 297mm; margin: 24px auto; padding: 20mm; background: #fff; color: #1f1b27; font-family: var(--doc-letra); font-size: calc(14px * var(--doc-escala)); line-height: 1.6; box-shadow: 0 8px 32px rgb(23 18 31 / 0.14); }
+  .folha.deitada { width: 297mm; min-height: 210mm; }
+  .folha.densa { font-size: calc(12px * var(--doc-escala)); line-height: 1.45; }
+  .topo { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin-bottom: calc(var(--doc-vao) + 6px); padding-bottom: 16px; }
+  .topo-marca { display: flex; align-items: center; gap: 16px; min-width: 0; }
+  .topo-marca img { display: block; height: var(--doc-logo); max-width: 240px; object-fit: contain; }
+  .topo-nome { font-size: 1.2em; font-weight: 700; line-height: 1.25; }
+  .topo-info { font-size: 0.82em; line-height: 1.5; color: #5d5768; }
+  .topo-ref { flex: none; font-size: 0.82em; text-align: right; color: #5d5768; }
+  .topo-linha { border-bottom: 2px solid var(--doc-cor); }
+  .topo-faixa { padding: 18px 22px; border-radius: 12px; background: var(--doc-cor); color: var(--doc-sobre); }
+  .topo-faixa .topo-info, .topo-faixa .topo-ref { color: inherit; }
+  .topo-faixa img { padding: 6px; border-radius: 8px; background: #fff; }
+  .logo-direita { flex-direction: row-reverse; }
+  .logo-direita .topo-marca { flex-direction: row-reverse; text-align: right; }
+  .logo-direita .topo-ref { text-align: left; }
+  .logo-centro, .logo-centro .topo-marca { flex-direction: column; gap: 10px; text-align: center; }
+  .logo-centro .topo-ref { text-align: center; }
+  .titulo { margin-bottom: var(--doc-vao); }
+  .titulo h1 { margin: 0; font-size: 1.7em; line-height: 1.25; letter-spacing: -0.01em; color: var(--doc-texto); text-wrap: balance; }
+  .titulo div { margin-top: 4px; color: #5d5768; }
+  .caixas { display: grid; gap: var(--doc-vao); margin: 0 0 var(--doc-vao); }
+  .caixas.lado { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .caixa { overflow-wrap: anywhere; }
+  .caixa > span { display: block; font-size: 0.82em; color: #5d5768; }
+  .caixas-contorno .caixa, .caixas-fundo .caixa { padding: var(--doc-caixa) calc(var(--doc-caixa) + 4px); border-radius: 10px; }
+  .caixas-contorno .caixa { border: 1px solid var(--doc-linha); }
+  .caixas-fundo .caixa { background: var(--doc-suave); }
+  .caixa p:last-child { margin: 0; }
+  h2, h3 { margin: calc(var(--doc-vao) + 4px) 0 8px; font-size: 1.08em; line-height: 1.35; color: var(--doc-texto); break-after: avoid; }
+  p { margin: 0 0 10px; orphans: 3; widows: 3; }
+  .texto { white-space: pre-wrap; overflow-wrap: anywhere; }
+  table { width: 100%; margin: 8px 0 var(--doc-vao); border-collapse: collapse; font-size: 0.94em; }
+  thead { display: table-header-group; } tfoot { display: table-row-group; } tr { break-inside: avoid; }
+  th, td { padding: calc(var(--doc-caixa) * 0.55) 8px; border-bottom: 1px solid var(--doc-linha); text-align: left; vertical-align: top; }
+  thead th { border-bottom: 1.5px solid var(--doc-cor); font-size: 0.9em; color: var(--doc-texto); }
+  .caixas-fundo thead th { background: var(--doc-suave); }
+  .caixas-contorno table { border: 1px solid var(--doc-linha); }
+  tfoot td { font-weight: 700; border-bottom: 0; }
+  .r, .n { text-align: right; white-space: nowrap; }
+  small { color: #5d5768; font-weight: 400; }
+  .assinaturas { display: grid; grid-template-columns: 1fr 1fr; gap: 0 40px; break-inside: avoid; }
+  .assinaturas > div { margin-top: 64px; padding-top: 7px; border-top: 1px solid #4b4556; text-align: center; font-size: 0.92em; }
+  .assinaturas strong, .assinaturas span { display: block; }
+  .assinaturas span { font-size: 0.9em; color: #5d5768; }
+  .rodape { margin-top: calc(var(--doc-vao) + 12px); padding-top: 10px; border-top: 1px solid var(--doc-linha); font-size: 0.8em; color: #5d5768; break-inside: avoid; }
+  .rodape div { white-space: pre-wrap; }
+  @media print { html, body { background: #fff; } .folha, .folha.deitada { width: auto; min-height: 0; margin: 0; padding: 0; box-shadow: none; } }
+`;
+
+export interface Folha {
+  /** Nome do arquivo ao salvar em PDF. */
+  arquivo?: string;
+  titulo: string;
+  sub?: string;
+  /** Número e data, no canto do topo. */
+  ref?: string[];
+  /** HTML já com os textos escapados. */
+  corpo: string;
+  rodape?: string;
+  css?: string;
+  deitada?: boolean;
+  /** Tabelas grandes: letra menor e margem mais estreita. */
+  densa?: boolean;
+  clinica?: ClinicaDoc;
+  aparencia?: AparenciaDocs;
+}
+
+/** O documento inteiro, com o topo, o título e o rodapé que a clínica escolheu. */
+export function montarFolha(o: Folha): string {
+  const a = o.aparencia || atual;
+  const c = { ...daClinica, ...Object.fromEntries(Object.entries(o.clinica || {}).filter(([, v]) => v)) } as NonNullable<ClinicaDoc>;
+  const logo = a.logo !== "nao" && c.logoUrl ? `<img src="${e(new URL(c.logoUrl, window.location.origin).href)}" alt="">` : "";
+  const info = [c.address, [c.phone, c.email].filter(Boolean).join(" · ")].filter(Boolean).map((x) => `<div>${e(String(x))}</div>`).join("");
+  const vars = Object.entries(varsDosDocs(a)).map(([k, v]) => `${k}: ${v};`).join(" ");
+  return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>${e(o.arquivo || o.titulo)}</title><style>
+  @page { size: A4${o.deitada ? " landscape" : ""}; margin: ${o.densa ? "13mm" : "20mm 20mm 18mm"}; }
+  :root { ${vars} }${CSS}${o.css || ""}</style></head>
+<body><div class="folha caixas-${a.caixas}${o.deitada ? " deitada" : ""}${o.densa ? " densa" : ""}">
+  <header class="topo topo-${a.topo} logo-${a.logo}"><div class="topo-marca">${logo}<div><div class="topo-nome">${e(c.name || "Clínica")}</div><div class="topo-info">${info}</div></div></div>${o.ref?.length ? `<div class="topo-ref">${o.ref.map((r) => `<div>${e(r)}</div>`).join("")}</div>` : ""}</header>
+  <div class="titulo"><h1>${e(o.titulo)}</h1>${o.sub ? `<div>${e(o.sub)}</div>` : ""}</div>
+  ${o.corpo}
+  ${o.rodape || a.rodape ? `<footer class="rodape">${a.rodape ? `<div>${e(a.rodape)}</div>` : ""}${o.rodape ? `<div>${e(o.rodape)}</div>` : ""}</footer>` : ""}
+</div></body></html>`;
+}
+
+/** Texto com **negrito** e linhas em branco vira parágrafos. */
+export const paragrafos = (t: string) =>
+  t.split(/\n\s*\n/).filter((x) => x.trim()).map((x) => `<p>${x.trim().split("\n").map(e).join("<br/>").replace(/\*\*([\s\S]+?)\*\*/g, "<strong>$1</strong>")}</p>`).join("");

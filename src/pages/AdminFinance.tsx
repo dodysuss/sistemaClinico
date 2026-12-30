@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { aparenciaAtual, estiloDosDocs } from "../lib/aparencia";
 import { FinancePainelView } from "../components/FinancePainel";
 import { FinancePeriodo } from "../components/FinancePeriodo";
 import { EscolherConta, FinanceContas } from "../components/FinanceContas";
@@ -549,9 +550,10 @@ export const AdminFinance: React.FC<{
               </button>
             </div>
           </div>
-          <div className="print-a4-sheet">
+          <div className={`print-a4-sheet dc-recibo dc-topo-${aparenciaAtual().topo} dc-logo-${aparenciaAtual().logo}`} style={estiloDosDocs()}>
             <div className="print-a4-header">
               <div className="print-a4-clinic">
+                {context?.clinic?.logoUrl && aparenciaAtual().logo !== "nao" && <img src={context.clinic.logoUrl} alt="" />}
                 <strong>{context?.clinic?.name || "Clínica"}</strong>
                 <div>{context?.clinic?.address}</div>
               </div>

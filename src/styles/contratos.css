@@ -70,3 +70,6 @@
 .cla-abre[aria-expanded="true"] svg { transform: rotate(180deg); }
 .md-contrato { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .cla-campos > .select { flex: 1 1 200px; width: auto; }
+.ct-termos { display: grid; gap: 6px; padding: 12px 14px; border-radius: 12px; background: var(--rebaixo); font-size: 13.5px; line-height: 1.5; color: var(--tinta-2); }
+.ct-termos p { margin: 0; }
+.ct-termos .cf-elo { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }

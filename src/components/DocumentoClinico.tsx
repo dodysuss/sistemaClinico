@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { Download, Printer, ShieldCheck, X } from "lucide-react";
 import html2pdf from "html2pdf.js";
+import { aparenciaAtual, estiloDosDocs } from "../lib/aparencia";
 import { api } from "../lib/api";
 import "../styles/documento-clinico.css";
 
@@ -113,6 +114,7 @@ export const DocumentoClinico: React.FC<{
 }> = ({ kind, note, clinic, patient, onClose }) => {
   const atendido = useMemo(() => new Date(note.createdAt), [note.createdAt]);
   const idade = idadeDe(patient.birthDate);
+  const doc = aparenciaAtual();
 
   // Atestado
   const [tipo, setTipo] = useState<TipoAtestado>("comparecimento");
@@ -410,10 +412,10 @@ export const DocumentoClinico: React.FC<{
 
         <div className="dc-sheets-stack">
           {(isTwoCopies ? [1, 2] : [1]).map((viaNum) => (
-            <article key={viaNum} className={`print-a4-sheet dc-sheet${viaNum === 2 ? " dc-sheet-copy-2" : ""}`}>
+            <article key={viaNum} className={`print-a4-sheet dc-sheet dc-topo-${doc.topo} dc-caixas-${doc.caixas} dc-logo-${doc.logo}${viaNum === 2 ? " dc-sheet-copy-2" : ""}`} style={estiloDosDocs(doc)}>
               <header className="dc-head">
                 <div className="dc-brand">
-                  {clinic?.logoUrl && <img src={clinic.logoUrl} alt="" />}
+                  {clinic?.logoUrl && doc.logo !== "nao" && <img src={clinic.logoUrl} alt="" />}
                   <div>
                     <strong>{clinic?.name || "Clínica"}</strong>
                     {clinic?.specialty && <span>{clinic.specialty}</span>}
@@ -691,6 +693,7 @@ export const DocumentoClinico: React.FC<{
                     )}
                   </div>
                 )}
+                {doc.rodape && <p className="dc-mini dc-pre">{doc.rodape}</p>}
               </footer>
             </article>
           ))}

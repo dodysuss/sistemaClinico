@@ -1,3 +1,4 @@
+import type { AparenciaDocs } from "./aparencia";
 import type { Site } from "./site";
 import type { Periodo, Semana } from "./expediente";
 import { readVerComo } from "./ver-como";
@@ -153,6 +154,7 @@ export interface ClinicBrief {
   clinicalIdleTimeoutMin?: number;
   require2faClinical?: boolean;
   preferencias?: PreferenciasClinica;
+  aparenciaDocs?: AparenciaDocs;
   /** Acessos da pessoa nesta clinica (recepcao, enfermagem, profissional, gestao). */
   accesses?: string[];
   professionalId?: string | null;
@@ -1053,6 +1055,10 @@ export interface ContratoPadrao {
 
 export interface ContractDetail extends Contract {
   clausulas: Clausula[];
+  /** Termos de consentimento dos procedimentos contratados, dos Modelos da clínica. */
+  termos: Clausula[];
+  /** Serviços para os quais a clínica não tem termo. */
+  semTermo: string[];
   patient: { id: string; name: string; cpf: string; phone: string; email: string; birthDate?: string; address?: string } | null;
   schedule: { id: string; description: string; amountCents: number; dueDate: string; status: string; paidAt: string | null }[];
   production: ContractProduction | null;
@@ -1067,6 +1073,7 @@ export interface ContractClinic {
   email: string;
   cnpj?: string;
   razaoSocial?: string;
+  assinatura?: string;
   responsavel?: string;
   responsavelRegistro?: string;
 }
@@ -2934,7 +2941,7 @@ export const api = {
   assinaturas: {
     termos: () => request<{ termos: TermoModelo[] }>("/api/admin/assinaturas/termos"),
     listar: (patientId: string) => request<{ assinaturas: Assinatura[] }>("/api/admin/assinaturas", { query: { patientId } }),
-    criar: (body: { patientId: string; title?: string; days: number; templateId?: string; termos?: Array<{ category: string; detalhe?: string }>; text?: string; file?: { name: string; dataBase64: string } }) =>
+    criar: (body: { patientId: string; title?: string; days: number; templateId?: string; termos?: Array<{ category: string; detalhe?: string }>; text?: string; assinadoPelaClinica?: boolean; file?: { name: string; dataBase64: string } }) =>
       request<AssinaturaEnvio>("/api/admin/assinaturas", { method: "POST", body }),
     reenviar: (id: string) => request<AssinaturaEnvio>(`/api/admin/assinaturas/${encodeURIComponent(id)}/reenviar`, { method: "POST", body: {} }),
     cancelar: (id: string) => request<{ ok: boolean }>(`/api/admin/assinaturas/${encodeURIComponent(id)}/cancelar`, { method: "POST", body: {} }),
@@ -3127,6 +3134,8 @@ export const api = {
     tudo: () => request<ConfiguracoesClinica>("/api/admin/configuracoes"),
     empresa: (body: ConfiguracoesClinica["empresa"]) => request<ConfiguracoesClinica>("/api/admin/configuracoes/empresa", { method: "PUT", body }),
     online: (body: Partial<ConfiguracoesClinica["online"]>) => request<ConfiguracoesClinica>("/api/admin/configuracoes/online", { method: "PUT", body }),
+    assinatura: (png: string) => request<ConfiguracoesClinica>("/api/admin/configuracoes/assinatura", { method: "PUT", body: { png } }),
+    documentos: (body: AparenciaDocs) => request<ConfiguracoesClinica>("/api/admin/configuracoes/documentos", { method: "PUT", body }),
     preferencias: (body: PreferenciasClinica) => request<ConfiguracoesClinica>("/api/admin/configuracoes/preferencias", { method: "PUT", body }),
     expediente: (body: { professionalId?: string; semana: Record<number, Periodo[]> | null; rotulo?: string }) => request<ConfiguracoesClinica>("/api/admin/configuracoes/expediente", { method: "PUT", body }),
     novaExcecao: (body: ExcecaoInput) => request<ConfiguracoesClinica & { marcados: MarcadosFora }>("/api/admin/configuracoes/excecoes", { method: "POST", body }),
@@ -3628,6 +3637,8 @@ export interface AssinaturaComprovante extends Assinatura {
   evidenceSha256: string;
   integro: boolean;
   text: string;
+  /** Assinatura da clínica no dia do envio, nos contratos. */
+  daClinica: { png: string; nome: string } | null;
   signatureImage: string;
   selfieImage: string;
 }
@@ -3741,6 +3752,10 @@ export type ConfiguracoesClinica = {
   online: { ativo: boolean; antecedenciaMin: number; aviso: string; cancelar: boolean; sinalHoras: number; sinalObrigatorio: boolean; caminho: string };
   site: { total: number; site: number; cancelados: number; liberados: number; faltas: number; esperandoSinal: number };
   preferencias: PreferenciasClinica;
+  documentos: AparenciaDocs;
+  /** PNG da assinatura que sai nos contratos, ou vazio. */
+  assinatura: string;
+  logoUrl: string;
   expediente: { semana: Semana; profissionais: Array<{ id: string; name: string; semana: Semana | null }> };
   excecoes: Array<{ id: string; tipo: ExcecaoTipo; titulo: string; de: string; ate: string; professionalId: string | null; profissional: string; periodos: Array<[number, number]> }>;
 };

@@ -55,7 +55,7 @@ export const ContratosPaciente: React.FC<{ patientId: string; onEnviado: () => v
     });
   const enviar = (id: string) =>
     com(id, async (c, clinic) => {
-      setEnvio(await api.assinaturas.criar({ patientId, title: `Contrato ${c.number}: ${c.title}`.slice(0, 140), days: 7, text: textoDoContrato(c, clinic) }));
+      setEnvio(await api.assinaturas.criar({ patientId, title: `Contrato ${c.number}: ${c.title}`.slice(0, 140), days: 7, text: textoDoContrato(c, clinic), assinadoPelaClinica: Boolean(clinic?.assinatura) }));
       onEnviado();
     });
 

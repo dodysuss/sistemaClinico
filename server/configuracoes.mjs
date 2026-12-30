@@ -2,6 +2,7 @@
  * Configurações da clínica: dados da empresa, expediente e exceções, regras do agendamento pelo site e preferências.
  */
 import express from "express";
+import { aparenciaDocs, assinaturaDaClinica, lerAparencia, lerAssinatura } from "./aparencia-docs.mjs";
 import { createActiveClinicMiddleware, createRequireAuth, hasAccess } from "./auth.mjs";
 import { ensureColumn, makeId, normalizePhoneDigits, safeJsonParse } from "./db.mjs";
 import { normalizarCnpj, validCpf } from "./documentos-br.mjs";
@@ -26,6 +27,12 @@ export function ensureConfiguracoesSchema(db) {
   }
   for (const [c, v] of [["online_ativo", 1], ["online_cancelar", 1], ["online_antecedencia_min", 15], ["online_sinal_horas", 0], ["pref_telefone_obrigatorio", 1], ["pref_aviso_parecido", 1], ["pref_esconder_caixa", 0]]) {
     ensureColumn(db, "clinics", c, `INTEGER NOT NULL DEFAULT ${v}`);
+  }
+  ensureColumn(db, "clinics", "assinatura_secret", "TEXT NOT NULL DEFAULT ''");
+  // Uma vez só: o azul era a cor que toda clínica recebia ao ser criada. Quem quiser azul escolhe de novo em Cores do site.
+  if (!db.prepare("PRAGMA table_info(clinics)").all().some((c) => c.name === "docs_aparencia_json")) {
+    ensureColumn(db, "clinics", "docs_aparencia_json", "TEXT NOT NULL DEFAULT ''");
+    db.prepare("UPDATE clinics SET palette = 'roxo', primary_color = '#6b4bb8' WHERE palette = 'azul'").run();
   }
   ensureColumn(db, "appointments", "liberado_em", "TEXT DEFAULT NULL");
   // A equipe confirmou o horário à mão: ele não volta mais a ficar livre por falta de sinal.
@@ -193,6 +200,9 @@ export function createConfiguracoesRouter(db) {
       online: { ativo: o.ativo, antecedenciaMin: o.antecedenciaMin, aviso: o.aviso, cancelar: o.cancelar, sinalHoras: o.sinalHoras, sinalObrigatorio: Boolean(c.deposit_required), caminho: `/c/${c.slug}` },
       site: numerosDoSite(c),
       preferencias: preferencias(c),
+      documentos: aparenciaDocs(c),
+      logoUrl: c.logo_url || "",
+      assinatura: assinaturaDaClinica(c),
       expediente: {
         semana: safeJsonParse(c.opening_hours_json, {}),
         profissionais: db.prepare("SELECT id, name, schedule_json FROM professionals WHERE clinic_id = ? AND active = 1 ORDER BY name").all(c.id).map((p) => {
@@ -267,6 +277,11 @@ export function createConfiguracoesRouter(db) {
       online_sinal_desde: horas === c.online_sinal_horas ? c.online_sinal_desde : horas ? agoraIso() : "",
     }, "online");
   }));
+
+  router.put("/documentos", rota((req, res) => gravar(req, res, { docs_aparencia_json: JSON.stringify(lerAparencia(req.body || {}, aparenciaDocs(clinica(req)))) }, "documentos")));
+
+  /** Vale para os próximos contratos; os que o paciente já assinou guardam a assinatura do dia. */
+  router.put("/assinatura", rota((req, res) => gravar(req, res, { assinatura_secret: lerAssinatura(req.body?.png) }, "assinatura")));
 
   router.put("/preferencias", rota((req, res) => {
     const b = req.body || {};

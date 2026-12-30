@@ -8,6 +8,7 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { createActiveClinicMiddleware, createRequireAuth, hasAccess, hasClinicalAccess, listClinicsForUser } from "./auth.mjs";
 import { CLINICAL_PATIENT_BODY_FIELDS } from "./dia.mjs";
+import { aparenciaDocs } from "./aparencia-docs.mjs";
 import { preferencias, segurarSemSinal, telefoneServe } from "./configuracoes.mjs";
 import { getDayRule } from "./expediente.mjs";
 import { alcanceDoCancelamento, avisoDoHorario, encadear, grupoDe, lerPedido } from "./agenda-serie.mjs";
@@ -244,6 +245,7 @@ function formatClinicBrief(clinic) {
     clinicalIdleTimeoutMin: Number(clinic.clinical_idle_timeout_min ?? 15),
     require2faClinical: Boolean(clinic.require_2fa_clinical),
     preferencias: preferencias(clinic),
+    aparenciaDocs: aparenciaDocs(clinic),
     logoUrl: clinic.logo_url || "",
     specialty: clinic.specialty,
     tagline: clinic.tagline,

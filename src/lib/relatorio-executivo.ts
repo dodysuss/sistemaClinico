@@ -5,8 +5,10 @@
  */
 import type { MonthReport } from "./api";
 import { escapeHtml, openHtmlPrintWindow } from "./a4-print";
+import { APARENCIA_PADRAO, aparenciaAtual, corDeTexto } from "./aparencia";
 
-const TEAL = "#0D9488";
+/** Cor dos documentos da clínica, lida a cada relatório. */
+let COR = APARENCIA_PADRAO.cor;
 const TEXT_PRIMARY = "#0F172A";
 const TEXT_SECONDARY = "#334155";
 const TEXT_LABEL = "#64748B";
@@ -112,7 +114,7 @@ function buildBarsSvg(items: BarItem[]): string {
     const w = it.value > 0 ? Math.max(6, Math.round((it.value / maxVal) * 180)) : 0;
     svg += `<text x="0" y="${y + 12}" font-size="9.5" fill="${TEXT_SECONDARY}" font-family="system-ui,sans-serif">${escapeHtml(trunc(it.label, 22))}</text>`;
     svg += `<rect x="132" y="${y + 2}" width="180" height="12" rx="6" fill="#F1F5F9"/>`;
-    if (w) svg += `<rect x="132" y="${y + 2}" width="${w}" height="12" rx="6" fill="${TEAL}"/>`;
+    if (w) svg += `<rect x="132" y="${y + 2}" width="${w}" height="12" rx="6" fill="${COR}"/>`;
     svg += `<text x="320" y="${y + 12}" font-size="9.5" font-weight="700" fill="${TEXT_PRIMARY}" font-family="ui-monospace,monospace">${escapeHtml(it.formatted ?? String(it.value))}</text>`;
   });
   svg += "</svg>";
@@ -153,8 +155,8 @@ export function buildExecutiveReportHtml(spec: ExecutiveReportSpec): string {
   <section class="page cover">
     <div class="cover-bar"></div>
     <svg width="78" height="78" viewBox="0 0 90 90" style="margin-bottom:28px" aria-hidden="true">
-      <rect x="15" y="15" width="48" height="48" rx="8" fill="${TEAL}" opacity="0.22" transform="rotate(45 39 39)" />
-      <rect x="27" y="27" width="48" height="48" rx="8" fill="${TEAL}" opacity="0.34" transform="rotate(45 51 51)" />
+      <rect x="15" y="15" width="48" height="48" rx="8" fill="${COR}" opacity="0.22" transform="rotate(45 39 39)" />
+      <rect x="27" y="27" width="48" height="48" rx="8" fill="${COR}" opacity="0.34" transform="rotate(45 51 51)" />
     </svg>
     <div class="cover-kicker">${escapeHtml(spec.workspaceName.toUpperCase())} · RELATÓRIO EXECUTIVO</div>
     <h1 class="cover-title">${escapeHtml(spec.reportTitle)}</h1>
@@ -261,8 +263,8 @@ export function buildExecutiveReportHtml(spec: ExecutiveReportSpec): string {
     }
     .page.last { page-break-after: auto; }
     .cover { justify-content: center; padding-left: 24mm; }
-    .cover-bar { position: absolute; left: 0; top: 0; bottom: 0; width: 10mm; background: ${TEAL}; }
-    .cover-kicker { font-size: 10px; font-weight: 700; letter-spacing: 2px; color: ${TEAL}; text-transform: uppercase; margin-bottom: 10px; }
+    .cover-bar { position: absolute; left: 0; top: 0; bottom: 0; width: 10mm; background: ${COR}; }
+    .cover-kicker { font-size: 10px; font-weight: 700; letter-spacing: 2px; color: ${COR}; text-transform: uppercase; margin-bottom: 10px; }
     .cover-title { font-size: 32px; font-weight: 800; letter-spacing: -0.6px; margin: 0 0 12px; color: ${TEXT_PRIMARY}; line-height: 1.15; }
     .cover-sub { font-size: 14px; color: ${TEXT_SECONDARY}; margin: 0 0 32px; max-width: 56ch; line-height: 1.55; }
     .cover-meta { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 24px; padding-top: 20px; border-top: 1px solid ${BORDER_SEP}; }
@@ -270,8 +272,8 @@ export function buildExecutiveReportHtml(spec: ExecutiveReportSpec): string {
     .cover-meta strong { display: block; font-size: 13px; color: ${TEXT_PRIMARY}; margin-top: 3px; }
     .page-header-row { display: flex; justify-content: space-between; font-size: 9px; color: ${TEXT_LABEL}; font-weight: 600; letter-spacing: 0.4px; }
     .sep { height: 1px; background: ${BORDER_SEP}; margin-top: 7px; }
-    .sec-title { border-left: 3px solid ${TEAL}; padding-left: 12px; }
-    .sec-kicker { font-size: 9.5px; letter-spacing: 1.8px; color: ${TEAL}; text-transform: uppercase; font-weight: 700; }
+    .sec-title { border-left: 3px solid ${COR}; padding-left: 12px; }
+    .sec-kicker { font-size: 9.5px; letter-spacing: 1.8px; color: ${COR}; text-transform: uppercase; font-weight: 700; }
     .sec-title h2 { margin: 2px 0 0; font-size: 21px; font-weight: 800; letter-spacing: -0.4px; color: ${TEXT_PRIMARY}; }
     .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
     .kpi { border: 1px solid ${BORDER_SEP}; border-radius: 10px; padding: 12px; background: ${BG_SUBTLE}; }
@@ -289,10 +291,10 @@ export function buildExecutiveReportHtml(spec: ExecutiveReportSpec): string {
     tbody td { padding: 8px 10px; border-bottom: 1px solid ${BORDER_SEP}; color: ${TEXT_PRIMARY}; font-variant-numeric: tabular-nums; }
     th.r, td.r { text-align: right; }
     td.nw { white-space: nowrap; }
-    .insights { margin-top: auto; padding: 14px 18px; background: ${BG_SUBTLE}; border-radius: 0 8px 8px 0; border-left: 3px solid ${TEAL}; }
-    .insights-title { font-size: 9.5px; font-weight: 800; letter-spacing: 1.4px; color: ${TEAL}; margin-bottom: 6px; }
+    .insights { margin-top: auto; padding: 14px 18px; background: ${BG_SUBTLE}; border-radius: 0 8px 8px 0; border-left: 3px solid ${COR}; }
+    .insights-title { font-size: 9.5px; font-weight: 800; letter-spacing: 1.4px; color: ${COR}; margin-bottom: 6px; }
     .insights p { margin: 0 0 5px; font-size: 11.5px; color: ${TEXT_SECONDARY}; line-height: 1.55; display: flex; gap: 8px; }
-    .insights p span:first-child { color: ${TEAL}; }
+    .insights p span:first-child { color: ${COR}; }
     .page-footer { position: absolute; bottom: 12mm; left: 18mm; right: 18mm; border-top: 1px solid ${BORDER_SEP}; padding-top: 7px; display: flex; justify-content: space-between; font-size: 9px; color: ${TEXT_LABEL}; }
     @media print {
       html, body { background: #ffffff; }
@@ -322,6 +324,7 @@ export function compare(cur: number, prev: number, lowerIsBetter = false): { tre
 const pct = (v: number) => `${String(v).replace(".", ",")}%`;
 
 export function buildMonthReportSpec(r: MonthReport, clinicName: string): ExecutiveReportSpec {
+  COR = corDeTexto(aparenciaAtual().cor);
   const s = r.summary;
   const p = r.previous.summary;
   const prevShort = r.previous.label.split(" de ")[0];
@@ -333,7 +336,7 @@ export function buildMonthReportSpec(r: MonthReport, clinicName: string): Execut
   const particular = r.byPayer.find((x) => !x.contractId)?.producedCents || 0;
   const topProf = r.byProfessional[0];
   const topService = r.byService[0];
-  const payerColors = [TEAL, "#2563EB", "#D97706", "#7C3AED", "#DC2626", "#64748B"];
+  const payerColors = [COR, "#2563EB", "#D97706", "#0891B2", "#DC2626", "#64748B"];
 
   return {
     workspaceName: clinicName,
@@ -353,7 +356,7 @@ export function buildMonthReportSpec(r: MonthReport, clinicName: string): Execut
         donut: {
           title: "Situação dos horários",
           items: [
-            { label: "Feitos", value: s.completed, color: TEAL },
+            { label: "Feitos", value: s.completed, color: COR },
             { label: "Faltas", value: s.noShow, color: "#DC2626" },
             { label: "Cancelados", value: s.cancelled, color: "#64748B" },
             { label: "Em aberto", value: s.open, color: "#2563EB" },
@@ -390,10 +393,10 @@ export function buildMonthReportSpec(r: MonthReport, clinicName: string): Execut
           centerValue: money(s.receivedCents),
           centerLabel: "RECEBIDO",
           items: [
-            { label: "Resultado", value: Math.max(0, s.resultCents), color: TEAL },
+            { label: "Resultado", value: Math.max(0, s.resultCents), color: COR },
             { label: "Despesas", value: s.expensesCents, color: "#D97706" },
             { label: "Repasse", value: s.payoutCents, color: "#2563EB" },
-            ...(s.feesCents ? [{ label: "Taxas de cartão", value: s.feesCents, color: "#7C3AED" }] : []),
+            ...(s.feesCents ? [{ label: "Taxas de cartão", value: s.feesCents, color: "#0891B2" }] : []),
           ],
         },
         bars: {

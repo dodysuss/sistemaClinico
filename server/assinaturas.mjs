@@ -17,9 +17,11 @@
  */
 import crypto from "node:crypto";
 import express from "express";
+import { assinaturaDaClinica } from "./aparencia-docs.mjs";
 import { createActiveClinicMiddleware, createRequireAuth, hasClinicalAccess } from "./auth.mjs";
 import { marcarEscolhas } from "./contrato-texto.mjs";
-import { makeId, safeJsonParse } from "./db.mjs";
+import { ensureColumn, makeId, safeJsonParse } from "./db.mjs";
+import { decryptSecret, encryptSecret } from "./secrets.mjs";
 import { validCpf } from "./documentos-br.mjs";
 import { camposDoPaciente, guardarFichaDoPaciente, limparRespostas, textoDaFicha } from "./modelos.mjs";
 import { cofre, comErro as embrulhar, conversaDoPaciente, digitos, ehJpg, ehPdf, ehPng, falha, limpo, mandarArquivo, pacienteDe as acharPaciente, sha, transacao } from "./rotas-util.mjs";
@@ -83,6 +85,8 @@ function ensureSchema(db) {
     );
     CREATE INDEX IF NOT EXISTS idx_signature_requests_patient ON signature_requests(clinic_id, patient_id, created_at);
   `);
+  // Cópia da assinatura da clínica no dia em que o contrato foi enviado: trocar a assinatura depois não muda os antigos.
+  ensureColumn(db, "signature_requests", "clinic_sign_secret", "TEXT NOT NULL DEFAULT ''");
 }
 
 function evidencia(r) {
@@ -242,20 +246,23 @@ export function createAssinaturas(db, { dir, wa, team }) {
       kind = "pdf";
       nome = limpo(String(b.file.name || "").replace(/[\\/]/g, ""), 120) || "documento.pdf";
     } else {
-      const texto = limpo(b.text, 30000);
+      const texto = limpo(b.text, 150000);
       if (texto.length < 20) throw falha(400, "Escreva o texto do documento ou escolha um PDF.", "EMPTY_DOCUMENT");
       buf = Buffer.from(texto, "utf8");
       kind = "texto";
     }
     const dias = diasDe(b.days);
     const agora = new Date().toISOString();
+    const c = b.assinadoPelaClinica === true ? db.prepare("SELECT * FROM clinics WHERE id = ?").get(req.clinic.id) : null;
+    const png = c && kind === "texto" ? assinaturaDaClinica(c) : "";
+    const daClinica = png ? encryptSecret(JSON.stringify({ png, nome: c.responsavel_nome || c.razao_social || c.name })) : "";
     const r = { id: makeId("ass"), clinic_id: req.clinic.id, doc_kind: kind };
     gravar(r, "doc", buf);
     try {
       db.prepare(`
-        INSERT INTO signature_requests (id, clinic_id, patient_id, title, doc_kind, doc_name, doc_sha256, token_hash, created_by_user, created_by, created_at, expires_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(r.id, req.clinic.id, p.id, title, kind, nome, sha(buf), sha(crypto.randomBytes(32)), req.user.id, limpo(req.user.name, 120), agora, agora);
+        INSERT INTO signature_requests (id, clinic_id, patient_id, title, doc_kind, doc_name, doc_sha256, token_hash, created_by_user, created_by, created_at, expires_at, clinic_sign_secret)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(r.id, req.clinic.id, p.id, title, kind, nome, sha(buf), sha(crypto.randomBytes(32)), req.user.id, limpo(req.user.name, 120), agora, agora, daClinica);
     } catch (e) {
       apagarArquivos(r);
       throw e;
@@ -314,6 +321,7 @@ export function createAssinaturas(db, { dir, wa, team }) {
       evidenceSha256: r.evidence_sha256,
       integro,
       text: r.doc_kind !== "pdf" && doc ? doc.toString("utf8") : "",
+      daClinica: safeJsonParse(decryptSecret(r.clinic_sign_secret), null),
       signatureImage: assinatura ? `data:image/png;base64,${assinatura.toString("base64")}` : "",
       selfieImage: selfie ? `data:image/jpeg;base64,${selfie.toString("base64")}` : "",
     });

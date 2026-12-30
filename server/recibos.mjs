@@ -4,6 +4,7 @@
  */
 import express from "express";
 import { jsPDF } from "jspdf";
+import { estiloPdf, topoPdf } from "./aparencia-docs.mjs";
 import { createActiveClinicMiddleware, createRequireAuth, hasAccess } from "./auth.mjs";
 import { safeJsonParse } from "./db.mjs";
 import { autorDe, comErro, conversaDoPaciente, digitos, falha, mandarArquivo, sha } from "./rotas-util.mjs";
@@ -66,13 +67,15 @@ export const cabecalhoDaClinica = (c) => [
 ];
 
 export function montarRecibo(c, p, t) {
-  const d = new jsPDF({ unit: "mm", format: "a4" });
+  const d = new jsPDF({ unit: "mm", format: "a4", compress: false });
+  const { a, fonte, escala, vao, texto: corDoTitulo } = estiloPdf(c);
   const [E, D] = [20, 190];
   let y = 24;
   const linha = (texto, { tam = 11, forte = false, cor = 40, x = E, alinhar = "left", largura = D - E } = {}) => {
     const limpo = letras(texto);
     if (!limpo) return;
-    d.setFont("helvetica", forte ? "bold" : "normal").setFontSize(tam).setTextColor(cor);
+    tam *= escala;
+    d.setFont(fonte, forte ? "bold" : "normal").setFontSize(tam).setTextColor(...[cor].flat());
     const linhas = d.splitTextToSize(limpo, largura);
     d.text(linhas, x, y, { align: alinhar, lineHeightFactor: 1.4 });
     y += linhas.length * tam * 0.3528 * 1.4;
@@ -80,27 +83,24 @@ export function montarRecibo(c, p, t) {
   const numero = numeroDe(t);
   d.setProperties({ title: `Recibo ${numero}`, creator: "Sistema de Atendimento em Estética" });
 
-  for (const [texto, op] of cabecalhoDaClinica(c)) linha(texto, op);
-  y += 3;
-  d.setDrawColor(200).line(E, y, D, y);
-  y += 14;
+  y = topoPdf(d, c, cabecalhoDaClinica(c), { E, D, y, letras }) + 10 + 6 * vao;
 
   const topo = y;
-  linha("RECIBO", { tam: 22, forte: true, cor: 20 });
+  linha("RECIBO", { tam: 22, forte: true, cor: corDoTitulo });
   y = topo;
   linha(brl(t.amount_cents), { tam: 18, forte: true, cor: 20, x: D, alinhar: "right" });
-  y = topo + 7;
+  y = topo + 7 * escala;
   linha(`Nº ${numero}`, { tam: 10, cor: 90 });
-  y += 8;
+  y += 8 * vao;
 
   const cpf = cpfBr(p.cpf);
   linha(`Recebemos de ${p.name}${cpf ? `, CPF ${cpf},` : ""} a quantia de ${brl(t.amount_cents)} (${porExtenso(t.amount_cents)}), referente a:`, { tam: 12 });
-  y += 2;
+  y += 2 * vao;
   linha(servicoDe(t, p), { tam: 12, forte: true, cor: 20 });
-  y += 4;
+  y += 4 * vao;
   linha(`Data do pagamento: ${diaDe(t.paid_at || t.due_date)}`);
   linha(`Forma de pagamento: ${FORMAS[t.method] || "Pix"}${t.installments > 1 ? ` em ${t.installments} vezes` : ""}`);
-  y += 6;
+  y += 6 * vao;
   linha("Por ser verdade, damos quitação do valor acima.");
 
   y += 32;
@@ -108,7 +108,8 @@ export function montarRecibo(c, p, t) {
   y += 5;
   linha(c.responsavel_nome || c.razao_social || c.name, { tam: 11, forte: true, x: 105, alinhar: "center", largura: 100 });
   if (c.responsavel_nome) linha([c.razao_social || c.name, c.responsavel_registro].filter(Boolean).join(" - "), { tam: 10, cor: 90, x: 105, alinhar: "center", largura: 110 });
-  y = 280;
+  y = a.rodape ? 272 : 280;
+  linha(a.rodape.replace(/\s*\n\s*/g, "  |  "), { tam: 9, cor: 90 });
   linha(`Emitido em ${diaDe(new Date().toISOString())}. Este recibo não substitui a nota fiscal.`, { tam: 9, cor: 110 });
   return { numero, nome: `recibo-${numero}.pdf`, buf: Buffer.from(d.output("arraybuffer")) };
 }

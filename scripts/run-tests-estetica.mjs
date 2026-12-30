@@ -2162,6 +2162,59 @@ try {
     assert.equal((await ler()).semContrato.length, 0);
   });
 
+  await test("Contrato: um termo por procedimento, do modelo da clínica, e a assinatura da clínica cifrada", async () => {
+    const pid = await paciente("Tania Termos", { cpf: "", birthDate: "1990-05-10" });
+    const fazer = async (nomes) => {
+      const c = (await rec("POST", "/contracts", { kind: "paciente", patientId: pid, title: "Protocolo", items: nomes.map((name) => ({ name, qty: 1, unitCents: 10000 })) })).json.contract;
+      return (await rec("GET", `/contracts/${c.id}`)).json;
+    };
+    const a = await fazer(["Toxina botulínica 3 regiões", "Botox retoque", "Peeling químico", "Massagem relaxante"]);
+    assert.deepEqual(a.contract.termos.map((t) => t.titulo), ["Toxina botulínica", "Peeling"], "um por procedimento, sem repetir");
+    assert.deepEqual(a.contract.semTermo, ["Massagem relaxante"]);
+    for (const t of a.contract.termos) {
+      assert.ok(t.texto.includes("Tania Termos") && t.texto.includes("O que pode acontecer"));
+      assert.ok(!/\{\{|____|CPF|TERMO DE CONSENTIMENTO/.test(t.texto), t.texto);
+    }
+    const meu = (await dono("POST", "/modelos", { kind: "tcle", name: "Termo de consentimento para massagem", body: "Texto da casa para {{paciente.nome}}, com cuidado.", fields: [] })).json.modelo;
+    const b = await fazer(["Massagem relaxante"]);
+    assert.deepEqual([b.contract.termos, b.contract.semTermo], [[{ titulo: "massagem", texto: "Texto da casa para Tania Termos, com cuidado." }], []]);
+    await dono("DELETE", `/modelos/${meu.id}`);
+    assert.equal(b.clinic.assinatura, "");
+
+    const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    assert.equal((await rec("PUT", "/configuracoes/assinatura", { png })).status, 403);
+    assert.equal((await dono("PUT", "/configuracoes/assinatura", { png: "data:image/png;base64,AAAA" })).code, "INVALID_SIGNATURE");
+    assert.equal((await dono("PUT", "/configuracoes/assinatura", { png })).json.assinatura, png);
+    assert.ok(!db.prepare("SELECT assinatura_secret AS s FROM clinics WHERE id = ?").get(C).s.includes("iVBOR"), "cifrada no banco");
+    assert.ok(!JSON.stringify((await rec("GET", "/context")).json).includes("iVBOR"));
+    const c = await fazer(["Peeling"]);
+    assert.equal(c.clinic.assinatura, png);
+    assert.equal(c.clinic.assinatura_secret, undefined);
+    const env = await rec("POST", "/assinaturas", { patientId: pid, title: "Contrato assinado", days: 3, text: `Contrato grande. ${"x".repeat(60000)} FIM`, assinadoPelaClinica: true });
+    assert.equal(env.status, 201);
+    const doc = await rec("GET", `/assinaturas/${env.json.assinatura.id}/documento`);
+    assert.ok(doc.buf.toString("utf8").endsWith("FIM"), "contrato com muitos termos não é cortado");
+    await dono("PUT", "/configuracoes/assinatura", { png: "" });
+    const { clinic_sign_secret: guardada } = db.prepare("SELECT clinic_sign_secret FROM signature_requests WHERE id = ?").get(env.json.assinatura.id);
+    assert.ok(guardada && !guardada.includes("iVBOR"), "o contrato enviado guarda a assinatura do dia");
+  });
+
+  await test("Aparência dos documentos: só a gestão muda, confere as opções e o recibo aceita todas", async () => {
+    const { documentos: padrao } = (await dono("GET", "/configuracoes")).json;
+    assert.equal(padrao.caixas, "sem");
+    assert.equal((await rec("PUT", "/configuracoes/documentos", { cor: "#112233" })).status, 403);
+    assert.equal((await dono("PUT", "/configuracoes/documentos", { cor: "red;}" })).code, "INVALID_COLOR");
+    assert.equal((await dono("PUT", "/configuracoes/documentos", { topo: "outro" })).code, "INVALID_OPTION");
+    for (const logo of ["esquerda", "centro", "direita", "nao"]) for (const topo of ["linha", "faixa", "simples"]) {
+      const d = (await dono("PUT", "/configuracoes/documentos", { logo, topo, cor: "#F2C94C", letra: "classica", rodape: "Rodapé da casa" })).json.documentos;
+      assert.deepEqual([d.logo, d.topo, d.cor, d.tamanhoCaixa], [logo, topo, "#f2c94c", padrao.tamanhoCaixa]);
+      const r = await rec("GET", "/recibos/tx_recibopago/pdf");
+      assert.ok(r.status === 200 && r.buf.toString("latin1").includes("Rodap"));
+    }
+    assert.equal((await rec("GET", "/context")).json.clinic.aparenciaDocs.rodape, "Rodapé da casa");
+    await dono("PUT", "/configuracoes/documentos", padrao);
+  });
+
   await test("Texto do contrato: cláusula por cláusula, padrão da clínica só nos próximos e contrato fechado não muda", async () => {
     const pid = await paciente("Clausula Teste");
     const novo = async () => (await rec("POST", "/contracts", { kind: "paciente", patientId: pid, title: "Contrato de texto", items: [{ name: "Item", qty: 1, unitCents: 10000 }] })).json.contract;

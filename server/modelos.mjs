@@ -6,7 +6,8 @@
 import express from "express";
 import { createActiveClinicMiddleware, createRequireAuth, hasAccess } from "./auth.mjs";
 import { ensureColumn, makeId, safeJsonParse } from "./db.mjs";
-import { MODELOS_FICHAS, MODELOS_INICIAIS, SO_DA_EQUIPE } from "./modelos-iniciais.mjs";
+import { MODELOS_FICHAS, MODELOS_INICIAIS, MODELOS_TERMOS, SO_DA_EQUIPE } from "./modelos-iniciais.mjs";
+import { semAcento } from "./procedimentos.mjs";
 import { agoraIso, atendimentoDe, autorDe, comErro, ehData, falha, limpo, pacienteDe } from "./rotas-util.mjs";
 import { getSaoPauloTodayDateStr, toSaoPauloIso } from "./routes-public.mjs";
 import { audit } from "./security.mjs";
@@ -54,6 +55,7 @@ function ensureSchema(db) {
   `);
   ensureColumn(db, "clinics", "modelos_iniciais_at", "TEXT DEFAULT NULL");
   ensureColumn(db, "clinics", "modelos_fichas_at", "TEXT DEFAULT NULL");
+  ensureColumn(db, "clinics", "modelos_termos_at", "TEXT DEFAULT NULL");
   ensureColumn(db, "patient_anamneses", "kind", "TEXT NOT NULL DEFAULT 'anamnese'");
   // Só na atualização: as perguntas do profissional que já vieram prontas ficam fora do link do paciente.
   if (!db.prepare("PRAGMA table_info(patient_anamneses)").all().some((x) => x.name === "signature_id")) {
@@ -68,12 +70,13 @@ const marcarEquipe = (fields) => fields.map((f) => (SO_DA_EQUIPE.has(f.id) ? { .
 /** Cada clínica recebe os modelos iniciais uma única vez (apagar não faz voltar). */
 export function garantirModelosIniciais(db, clinicId) {
   const agora = agoraIso();
-  // Dois pacotes: quem já tinha recebido o primeiro ganha só o de avaliação, evolução e contrato com a venda.
-  const novos = [["modelos_iniciais_at", MODELOS_INICIAIS], ["modelos_fichas_at", MODELOS_FICHAS]]
+  // Pacotes: quem já tinha recebido os primeiros ganha só os que vieram depois.
+  const novos = [["modelos_iniciais_at", MODELOS_INICIAIS], ["modelos_fichas_at", MODELOS_FICHAS], ["modelos_termos_at", MODELOS_TERMOS]]
     .flatMap(([coluna, lista]) => (db.prepare(`UPDATE clinics SET ${coluna} = ? WHERE id = ? AND ${coluna} IS NULL`).run(agora, clinicId).changes ? lista : []));
   if (!novos.length) return;
+  const dela = db.prepare("SELECT name FROM document_templates WHERE clinic_id = ? AND kind = 'tcle'").all(clinicId).map((m) => semAcento(m.name));
   const ins = db.prepare("INSERT INTO document_templates (id, clinic_id, kind, area, name, body, fields_json, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'Pulso', ?, ?)");
-  for (const m of novos) ins.run(makeId("mdl"), clinicId, m.kind, m.area, m.name, m.body, JSON.stringify(limparCampos(m.kind === "anamnese" ? marcarEquipe(m.fields) : m.fields)), agora, agora);
+  for (const m of novos.filter((x) => !x.busca || !dela.some((n) => x.busca.test(n)))) ins.run(makeId("mdl"), clinicId, m.kind, m.area, m.name, m.body, JSON.stringify(limparCampos(m.kind === "anamnese" ? marcarEquipe(m.fields) : m.fields)), agora, agora);
 }
 
 function limparCampos(raw) {
@@ -195,6 +198,29 @@ export function preencherTexto(body, dados) {
     const k = String(chave).toLowerCase();
     return (Object.hasOwn(dados, k) && dados[k]) || LACUNA;
   });
+}
+
+/** Dados do paciente, da clínica e do profissional que os modelos sabem preencher. */
+export function dadosDoTexto(clinica, p, prof) {
+  const end = safeJsonParse(p.address_json, {});
+  const cpf = String(p.cpf || "").replace(/\D/g, "");
+  return {
+    "paciente.nome": p.name,
+    "paciente.cpf": cpf.length === 11 ? cpf.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4") : p.cpf,
+    "paciente.nascimento": ehData(String(p.birth_date || "").slice(0, 10)) ? p.birth_date.slice(0, 10).split("-").reverse().join("/") : "",
+    "paciente.telefone": p.phone,
+    "paciente.endereco": [[end.street, end.number].filter(Boolean).join(", "), end.neighborhood, [end.city, end.state].filter(Boolean).join("/")].filter(Boolean).join(" · "),
+    "clinica.nome": clinica.name,
+    "clinica.cnpj": clinica.cnpj,
+    "clinica.endereco": [clinica.address, [clinica.city, clinica.state].filter(Boolean).join("/")].filter(Boolean).join(" · "),
+    "clinica.cidade": clinica.city,
+    "clinica.razao_social": clinica.razao_social || clinica.name,
+    "clinica.responsavel": clinica.responsavel_nome,
+    "clinica.responsavel_registro": clinica.responsavel_registro,
+    "profissional.nome": prof?.name,
+    "profissional.registro": prof?.registry,
+    "data.hoje": getSaoPauloTodayDateStr().split("-").reverse().join("/"),
+  };
 }
 
 const reais = (cents) => (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }).replace(/\u00a0/g, " ");
@@ -365,26 +391,7 @@ export function createModelosRouter(db) {
     const venda = req.body?.venda ? dadosDaVenda(db, vendaDoPaciente(db, req, p.id, req.body.venda)) : null;
     const profId = String(req.body?.professionalId || req.professionalId || venda?.professionalId || "");
     const prof = profId ? db.prepare("SELECT name, registry FROM professionals WHERE id = ? AND clinic_id = ?").get(profId, req.clinic.id) : null;
-    const end = safeJsonParse(p.address_json, {});
-    const cpf = String(p.cpf || "").replace(/\D/g, "");
-    const dados = {
-      "paciente.nome": p.name,
-      "paciente.cpf": cpf.length === 11 ? cpf.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4") : p.cpf,
-      "paciente.nascimento": ehData(String(p.birth_date || "").slice(0, 10)) ? p.birth_date.slice(0, 10).split("-").reverse().join("/") : "",
-      "paciente.telefone": p.phone,
-      "paciente.endereco": [[end.street, end.number].filter(Boolean).join(", "), end.neighborhood, [end.city, end.state].filter(Boolean).join("/")].filter(Boolean).join(" · "),
-      "clinica.nome": clinica.name,
-      "clinica.cnpj": clinica.cnpj,
-      "clinica.endereco": [clinica.address, [clinica.city, clinica.state].filter(Boolean).join("/")].filter(Boolean).join(" · "),
-      "clinica.cidade": clinica.city,
-      "clinica.razao_social": clinica.razao_social || clinica.name,
-      "clinica.responsavel": clinica.responsavel_nome,
-      "clinica.responsavel_registro": clinica.responsavel_registro,
-      "profissional.nome": prof?.name,
-      "profissional.registro": prof?.registry,
-      ...venda?.textos,
-      "data.hoje": getSaoPauloTodayDateStr().split("-").reverse().join("/"),
-    };
+    const dados = { ...dadosDoTexto(clinica, p, prof), ...venda?.textos };
     for (const f of fields) if (f.type !== "titulo") dados[`campo.${f.id}`] = mostrar(f, valores[f.id]);
     res.json({ title: m.name, text: preencherTexto(m.body, dados).slice(0, MAX_TEXTO) });
   }));

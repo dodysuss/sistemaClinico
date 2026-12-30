@@ -19,14 +19,16 @@ export function openHtmlPrintWindow(html: string): boolean {
   win.document.write(html);
   win.document.close();
   if (!(window as unknown as { __pulsoNoPrint?: boolean }).__pulsoNoPrint) {
-    window.setTimeout(() => {
+    // A logo e as fotos precisam chegar antes de imprimir, mas não seguram a impressão para sempre.
+    const imagens = [...win.document.images].filter((i) => !i.complete).map((i) => new Promise((ok) => { i.onload = i.onerror = ok; }));
+    void Promise.race([Promise.all(imagens), new Promise((ok) => window.setTimeout(ok, 4000))]).then(() => window.setTimeout(() => {
       try {
         win.focus();
         win.print();
       } catch {
         /* janela fechada antes da impressão */
       }
-    }, 350);
+    }, 350));
   }
   return true;
 }

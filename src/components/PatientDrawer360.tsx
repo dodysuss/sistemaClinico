@@ -57,6 +57,7 @@ import { InjetaveisPanel } from "./ficha/InjetaveisPanel";
 import { Planejamento3dPanel } from "./ficha/Planejamento3dPanel";
 import { PlanosPanel } from "./ficha/PlanosPanel";
 import { PagamentoJanela, type PagamentoDaFicha } from "./PagamentoJanela";
+import { imprimirOrcamento, type OrcamentoDoc } from "../lib/orcamento-a4";
 import { nomeDaForma } from "../lib/pagamento";
 import { accessesOf, canSeeClinical } from "../lib/spaces";
 
@@ -152,7 +153,7 @@ interface PatientDetailPayload {
     content?: string;
     noteType?: string;
   }>;
-  proposals?: Array<{
+  proposals?: Array<Omit<OrcamentoDoc["proposal"], "items"> & {
     id: string;
     token: string;
     title: string;
@@ -161,7 +162,8 @@ interface PatientDetailPayload {
     totalCents: number;
     createdAt: string;
     publicUrl?: string;
-    items?: Array<{ title: string; qty?: number; unitCents?: number; totalCents?: number }>;
+    professionalName?: string;
+    items?: OrcamentoDoc["proposal"]["items"];
   }>;
   transactions?: Array<{
     id: string;
@@ -2105,6 +2107,7 @@ export const PatientDrawer360: React.FC<{
                                 {canMoney && !pr.saleId && pr.status !== "declined" && (
                                   <button type="button" className="btn btn-secondary btn-sm" onClick={() => navigate(`/admin/caixa/orcamento-${pr.id}`)}><ShoppingBag size={13} /> Transformar em venda</button>
                                 )}
+                                <button type="button" className="btn btn-secondary btn-sm" onClick={() => !imprimirOrcamento({ proposal: { ...pr, items: pr.items || [], sentAt: pr.sentAt || pr.createdAt }, clinic: { ...data?.clinic, name: data?.clinic?.name || "" }, patient: { name: patient?.name || "" }, professional: pr.professionalName ? { name: pr.professionalName } : null }) && setFeedback({ kind: "err", msg: "O navegador bloqueou a janela. Libere os pop-ups do sistema." })}><Printer size={13} /> PDF</button>
                                 <button
                                   type="button"
                                   className="btn btn-secondary btn-sm"
