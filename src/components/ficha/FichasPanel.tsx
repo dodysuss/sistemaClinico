@@ -1,14 +1,15 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { ApagarRegistro } from "../ApagarRegistro";
-import { AlertTriangle, ClipboardList, Loader2, Plus, Save, Smartphone } from "lucide-react";
+import { AlertTriangle, ClipboardList, Loader2, Plus, Printer, Save, Smartphone } from "lucide-react";
 import { api, type Anamnese, type FichaKind, type Modelo } from "../../lib/api";
 import { AREA_LABEL, FICHA_LABEL, dataHora, erroTexto, respostaTexto } from "../../lib/estetica";
+import { imprimirFicha } from "../../lib/ficha-a4";
 import { CamposForm } from "./CamposForm";
 
 const TIPOS = Object.keys(FICHA_LABEL) as FichaKind[];
 
 /** Fichas do paciente: anamnese, avaliação e evolução, com os campos que a clínica montou. */
-export const FichasPanel: React.FC<{ patientId: string; appointmentId?: string; onSaved?: () => void; onEnviar?: () => void }> = ({ patientId, appointmentId, onSaved, onEnviar }) => {
+export const FichasPanel: React.FC<{ patientId: string; patientName: string; appointmentId?: string; onSaved?: () => void; onEnviar?: () => void }> = ({ patientId, patientName, appointmentId, onSaved, onEnviar }) => {
   const [lista, setLista] = useState<Anamnese[] | null>(null);
   const [modelos, setModelos] = useState<Modelo[]>([]);
   const [modelo, setModelo] = useState<Modelo | null>(null);
@@ -157,6 +158,9 @@ export const FichasPanel: React.FC<{ patientId: string; appointmentId?: string; 
                   ),
                 )}
               </dl>
+              <div className="asp-linha">
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => !imprimirFicha(a, patientName) && setErr("O navegador bloqueou a janela. Libere os pop-ups do sistema.")}><Printer size={14} /> Ver em PDF</button>
+              </div>
             </details>
           ))}
         </div>

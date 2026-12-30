@@ -2,7 +2,7 @@
 import type { PublicProposalResponse } from "./api";
 import { formatCurrency, formatDateBr } from "./api";
 import { escapeHtml as e, openHtmlPrintWindow } from "./a4-print";
-import { montarFolha, paragrafos, type AparenciaDocs } from "./aparencia";
+import { caixinha, montarFolha, paragrafos, quadro, type AparenciaDocs } from "./aparencia";
 
 type P = PublicProposalResponse["proposal"];
 export interface OrcamentoDoc {
@@ -21,7 +21,6 @@ export function buildOrcamentoHtml(d: OrcamentoDoc, aparencia?: AparenciaDocs): 
     return `<tr><td>${e(i.name)}${i.description ? `<br><small>${e(i.description)}</small>` : ""}</td><td class="r">${qtd}</td><td class="r">${total ? m(total) : "Incluso"}</td></tr>`;
   }).join("");
   const quem = d.professional ? [d.professional.name, d.professional.registry].filter(Boolean).join(" · ") : "";
-  const caixa = (t: string, v: string) => (v ? `<div class="caixa"><span>${t}</span><strong>${e(v)}</strong></div>` : "");
   return montarFolha({
     arquivo: `Orçamento ${d.patient.name}`,
     titulo: o.title,
@@ -29,12 +28,12 @@ export function buildOrcamentoHtml(d: OrcamentoDoc, aparencia?: AparenciaDocs): 
     ref: o.sentAt ? [`Emitido em ${formatDateBr(o.sentAt)}`] : [],
     clinica: { ...d.clinic, address: [d.clinic.address, d.clinic.city && `${d.clinic.city}${d.clinic.state ? `/${d.clinic.state}` : ""}`].filter(Boolean).join(", ") },
     aparencia,
-    corpo: `<div class="caixas lado">${caixa("Paciente", d.patient.name)}${caixa("Profissional", quem)}${caixa("Válido até", o.validUntil ? formatDateBr(o.validUntil) : "")}</div>
-      ${o.summary ? paragrafos(o.summary) : ""}
-      <table><thead><tr><th>Serviço</th><th class="r">Qtd.</th><th class="r">Valor</th></tr></thead><tbody>${linhas}</tbody></table>
-      <table class="soma"><tbody>${o.discountCents > 0 ? `<tr><td>Soma dos itens</td><td class="r">${m(o.totalCents)}</td></tr><tr><td>Desconto</td><td class="r">- ${m(o.discountCents)}</td></tr>` : ""}<tr class="total"><td>Total</td><td class="r">${m(o.finalCents)}</td></tr>${o.depositCents > 0 ? `<tr><td>Entrada, abatida do total</td><td class="r">${m(o.depositCents)}</td></tr>` : ""}</tbody></table>
-      ${o.installmentsLabel ? `<h2>Condições</h2><p>${e(o.installmentsLabel)}</p>` : ""}${o.guaranteeText ? `<h2>Acompanhamento</h2><p>${e(o.guaranteeText)}</p>` : ""}`,
-    css: ".soma { width: 58%; margin-left: auto; break-inside: avoid; } .soma .total td { font-size: 1.25em; font-weight: 700; color: var(--doc-texto); }",
+    corpo: `<div class="caixas lado">${caixinha("Paciente", d.patient.name)}${caixinha("Profissional", quem)}${caixinha("Válido até", o.validUntil ? formatDateBr(o.validUntil) : "")}</div>
+      ${quadro("Sobre o tratamento", o.summary ? paragrafos(o.summary) : "", "inteiro")}
+      ${quadro("Procedimentos", `<table><thead><tr><th>Serviço</th><th class="r">Qtd.</th><th class="r">Valor</th></tr></thead><tbody>${linhas}</tbody></table>`)}
+      ${quadro("Pagamento", `<table class="soma"><tbody>${o.discountCents > 0 ? `<tr><td>Soma dos itens</td><td class="r">${m(o.totalCents)}</td></tr><tr><td>Desconto</td><td class="r">- ${m(o.discountCents)}</td></tr>` : ""}${o.depositCents > 0 ? `<tr><td>Entrada, abatida do total</td><td class="r">${m(o.depositCents)}</td></tr>` : ""}${o.installmentsLabel ? `<tr><td>Condições</td><td class="r condicoes">${e(o.installmentsLabel)}</td></tr>` : ""}<tr class="total"><td>Total</td><td class="r">${m(o.finalCents)}</td></tr></tbody></table>`, "inteiro")}
+      ${quadro("Acompanhamento", o.guaranteeText ? `<p>${e(o.guaranteeText)}</p>` : "", "inteiro")}`,
+    css: ".soma .total td { font-size: 1.25em; font-weight: 700; color: var(--doc-texto); } .soma .condicoes { white-space: normal; }",
   });
 }
 export const imprimirOrcamento = (d: OrcamentoDoc) => openHtmlPrintWindow(buildOrcamentoHtml(d));

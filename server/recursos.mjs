@@ -68,6 +68,7 @@ export const extrasDoServico = (s) => ({
   equipmentId: s.equipment_id || null,
   hidePrice: Boolean(s.hide_price),
   planTipo: s.plan_tipo || "",
+  validDays: s.valid_days || 0,
 });
 /** Só para a gestão. */
 export const financeiroDoServico = (s) => ({ costCents: s.cost_cents || 0, commissionPct: s.commission_pct ?? null });
@@ -96,8 +97,10 @@ export function salvarExtras(db, clinicId, servico, body) {
   }
   const planTipo = body.planTipo === undefined ? servico.plan_tipo || "" : String(body.planTipo || "");
   if (!PLANO_TIPOS.has(planTipo)) throw falha(400, "Escolha o tipo no planejamento 3D.", "INVALID_PLAN_TYPE");
-  db.prepare("UPDATE services SET plan_tipo = ?, color = ?, cost_cents = ?, commission_pct = ?, room_id = ?, equipment_id = ?, hide_price = ?, online_professionals_json = ? WHERE id = ?")
-    .run(planTipo, cor, custo, comissao, novo.roomId, novo.equipmentId, body.hidePrice === undefined ? servico.hide_price : body.hidePrice ? 1 : 0, online, servico.id);
+  const validade = body.validDays === undefined ? servico.valid_days || 0 : Number(body.validDays || 0);
+  if (!Number.isInteger(validade) || validade < 0 || validade > 3650) throw falha(400, "A validade vai de 1 a 3650 dias.", "INVALID_VALIDITY");
+  db.prepare("UPDATE services SET valid_days = ?, plan_tipo = ?, color = ?, cost_cents = ?, commission_pct = ?, room_id = ?, equipment_id = ?, hide_price = ?, online_professionals_json = ? WHERE id = ?")
+    .run(validade, planTipo, cor, custo, comissao, novo.roomId, novo.equipmentId, body.hidePrice === undefined ? servico.hide_price : body.hidePrice ? 1 : 0, online, servico.id);
 
   if (body.materiais !== undefined) salvarMateriais(db, clinicId, servico.id, body.materiais);
 

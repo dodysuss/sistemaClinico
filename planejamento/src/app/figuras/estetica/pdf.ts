@@ -133,6 +133,18 @@ export class Pdf {
     return A4.alto - y;
   }
 
+  /** dónde va lo próximo que se dibuje: con `debajo` se pone algo detrás de lo ya dibujado desde ahí */
+  marca(): number {
+    return this.paginas[this.actual].length;
+  }
+
+  debajo(desde: number, dibujar: () => void): void {
+    const ops = this.paginas[this.actual];
+    const antes = ops.length;
+    dibujar();
+    ops.splice(desde, 0, ...ops.splice(antes));
+  }
+
   /** escribe en (x, y), con y en la línea base */
   texto(x: number, y: number, s: string, e: EstiloTexto = {}): void {
     const tam = e.tam ?? 10;

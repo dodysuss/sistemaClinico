@@ -75,6 +75,40 @@ export function estiloPdf(c) {
   return { a, fonte: a.letra === "classica" ? "times" : "helvetica", escala: { pequena: 0.92, media: 1, grande: 1.1 }[a.tamanhoLetra], vao: { junto: 0.6, normal: 1, amplo: 1.4 }[a.espaco], cor: rgb(a.cor), texto };
 }
 
+/** Caixas do jsPDF: abre, escreve e, ao fechar, desenha o fundo por baixo do que foi escrito. */
+export function caixasPdf(d, c, { E, D }) {
+  const { a, cor } = estiloPdf(c);
+  const claro = (peso, base) => cor.map((v, i) => Math.round(v * (1 - peso) + base[i] * peso));
+  const com = a.caixas !== "sem";
+  const pad = com ? { pequena: 3.5, media: 5, grande: 6.5 }[a.tamanhoCaixa] : 0;
+  const vao = { junto: 3, normal: 5, amplo: 8 }[a.espaco];
+  let topo = 0;
+  let desde = 0;
+  const ops = () => d.internal.pages[d.getCurrentPageInfo().pageNumber];
+  return {
+    pad,
+    /** Recebe a altura livre e devolve a linha do primeiro texto. */
+    abrir(y) {
+      topo = y;
+      desde = ops().length;
+      return y + pad + 4;
+    },
+    /** Recebe a linha seguinte à última escrita e devolve a altura livre depois da caixa. */
+    fechar(y) {
+      const fim = y - 3 + pad;
+      if (com) {
+        const l = ops();
+        const antes = l.length;
+        if (a.caixas !== "contorno") d.setFillColor(...claro(0.88, [255, 255, 255]));
+        d.setDrawColor(...claro(0.8, [217, 214, 223])).setLineWidth(0.25);
+        d.roundedRect(E, topo, D - E, fim - topo, 3.5, 3.5, { antigo: "FD", contorno: "S", fundo: "F" }[a.caixas]);
+        l.splice(desde, 0, ...l.splice(antes));
+      }
+      return fim + vao;
+    },
+  };
+}
+
 /** Topo com logo, nome e dados da clínica. Devolve a altura em que o documento continua. */
 export function topoPdf(d, c, linhas, { E, D, y, letras }) {
   const { a, fonte, escala, cor } = estiloPdf(c);

@@ -6,7 +6,7 @@
  */
 import { clausulasPadrao } from "./contrato-texto.mjs";
 import { makeId, safeJsonParse } from "./db.mjs";
-import { nextNumber } from "./routes-gestao.mjs";
+import { fimDoContrato, nextNumber } from "./routes-gestao.mjs";
 import { agoraIso, falha } from "./rotas-util.mjs";
 import { toSaoPauloIso } from "./routes-public.mjs";
 import { audit } from "./security.mjs";
@@ -34,7 +34,9 @@ function daVenda(db, clinicId, id) {
   const items = itens.map((i) => {
     const plano = planos.find((p) => p.sale_item_id === i.id);
     const inclui = plano ? ` (${safeJsonParse(plano.items_json, []).map((x) => `${x.sessions}x ${x.name}`).join(", ")})` : "";
-    return itemDe(i.kind === "servico" ? i.ref_id : i.apt_service, `${i.name}${inclui}`, i.qty, i.net_cents);
+    const item = itemDe(i.kind === "servico" ? i.ref_id : i.apt_service, `${i.name}${inclui}`, i.qty, i.net_cents);
+    if (plano?.expires_on) item.validDays = Math.round((Date.parse(plano.expires_on) - Date.parse(plano.starts_on)) / 86_400_000);
+    return item;
   });
   const nomes = itens.map((i) => i.name);
   return { coluna: "sale_id", patientId: v.patient_id, em: v.created_at, total: v.total_cents, items, ate: null, title: nomes.length > 2 ? `${nomes.slice(0, 2).join(", ")} e mais ${nomes.length - 2}` : nomes.join(" e ") };
@@ -70,13 +72,19 @@ export function contratoDaVenda(db, req, { saleId, patientPlanId, proposalId = n
     db.prepare("UPDATE contracts SET sale_id = ?, status = 'ativo', activated_at = COALESCE(activated_at, ?), updated_at = ? WHERE id = ?").run(id, agora, agora, doOrcamento.id);
     return doOrcamento.id;
   }
+  const doServico = db.prepare("SELECT valid_days FROM services WHERE id = ? AND clinic_id = ?");
+  for (const i of d.items) {
+    const dias = i.validDays || (i.serviceId && doServico.get(i.serviceId, clinicId)?.valid_days);
+    if (dias) i.validDays = dias;
+    else delete i.validDays;
+  }
   const txs = db.prepare(`SELECT due_date, paid_at, method, status, installments FROM transactions WHERE clinic_id = ? AND ${d.coluna} = ? AND type = 'income' AND status != 'cancelled' ORDER BY due_date`).all(clinicId, id);
   const contrato = makeId("ct");
   const dia = diaDe(d.em);
   db.prepare(`
     INSERT INTO contracts (id, clinic_id, number, kind, title, patient_id, items_json, total_cents, installments, first_due_date, method, starts_on, ends_on, status, activated_at, created_at, updated_at, clausulas_json, ${d.coluna})
     VALUES (?, ?, ?, 'paciente', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ativo', ?, ?, ?, ?, ?)
-  `).run(contrato, clinicId, nextNumber(db, clinicId), (d.title || "Prestação de serviços").slice(0, 180), d.patientId, JSON.stringify(d.items), d.total, Math.max(1, txs.length), txs[0]?.due_date || dia, txs[0]?.method || "pix", dia, d.ate, agora, agora, agora, JSON.stringify(clausulasPadrao(req.clinic, "paciente")), id);
+  `).run(contrato, clinicId, nextNumber(db, clinicId), (d.title || "Prestação de serviços").slice(0, 180), d.patientId, JSON.stringify(d.items), d.total, Math.max(1, txs.length), txs[0]?.due_date || dia, txs[0]?.method || "pix", dia, d.ate || fimDoContrato(dia, d.items), agora, agora, agora, JSON.stringify(clausulasPadrao(req.clinic, "paciente")), id);
   audit(db, req, "contract.created", { meta: { contractId: contrato, kind: "paciente", origem: d.coluna } });
   return contrato;
 }

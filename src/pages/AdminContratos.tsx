@@ -16,6 +16,7 @@ import {
   Palette,
   PenLine,
   Printer,
+  Send,
   Receipt,
   Save,
   RotateCcw,
@@ -32,6 +33,7 @@ import {
   type AdminContextResponse,
   type Contract,
   type ContractClinic,
+  type AssinaturaEnvio,
   type ContractDetail,
   type ContratoPadrao,
   type ContractItem,
@@ -39,8 +41,11 @@ import {
   type ContractStatus,
 } from "../lib/api";
 import { navigate } from "../lib/router";
+import { dataHora, maisDias } from "../lib/estetica";
 import { reaisToCents } from "../lib/money";
-import { clausulasProntas, openContract } from "../lib/contrato-a4";
+import { clausulasProntas, comoPaga, dadosDoContratante, diasDoContrato, openContract } from "../lib/contrato-a4";
+import { enviarContrato } from "../lib/enviar-contrato";
+import { AvisoDeEnvio } from "../components/AvisoDeEnvio";
 import { comoItens, EditorClausulas, ListaClausulas, semId, type ItemClausula } from "../components/EditorClausulas";
 import { Janela } from "../components/Janela";
 import "../styles/equipes.css";
@@ -52,6 +57,7 @@ interface Servico {
   name: string;
   priceCents: number;
   active: boolean;
+  validDays?: number;
 }
 
 interface Proposta {
@@ -123,6 +129,8 @@ interface Form {
   billingDay: string;
   startsOn: string;
   endsOn: string;
+  /** Dias de validade escritos à mão; vazio usa a dos serviços. */
+  validade: string;
   /** null: o texto padrão ainda não chegou (o servidor usa o padrão). */
   clausulas: ItemClausula[] | null;
   notes: string;
@@ -161,6 +169,7 @@ function emptyForm(kind: ContractKind): Form {
     billingDay: "10",
     startsOn: hoje(),
     endsOn: "",
+    validade: "",
     clausulas: null,
     notes: "",
   };
@@ -191,6 +200,7 @@ function formFrom(c: ContractDetail): Form {
     billingDay: String(c.billingDay),
     startsOn: c.startsOn,
     endsOn: c.endsOn || "",
+    validade: c.kind === "paciente" && c.endsOn ? String(diasDoContrato(c)) : "",
     // O antigo campo "Cláusulas adicionais" vira a última cláusula.
     clausulas: comoItens(c.terms.trim() ? [...c.clausulas, { titulo: "Disposições Adicionais", texto: c.terms.trim() }] : c.clausulas),
     notes: c.notes,
@@ -302,6 +312,9 @@ const ContractForm: React.FC<{
   const total = f.totalTouched ? reaisToCents(f.total) : sum;
   const n = Math.max(1, Number(f.installments) || 1);
 
+  const doServico = Math.max(0, ...f.items.map((r) => services.find((s) => s.id === r.serviceId)?.validDays || 0)) || 180;
+  const fim = maisDias(f.startsOn || hoje(), Number(f.validade) || doServico);
+
   function setRow(key: string, patch: Partial<ItemRow>) {
     setF((x) => ({ ...x, items: x.items.map((r) => (r.key === key ? { ...r, ...patch } : r)) }));
   }
@@ -341,7 +354,7 @@ const ContractForm: React.FC<{
       title: f.title.trim(),
       items,
       startsOn: f.startsOn,
-      endsOn: f.endsOn || null,
+      endsOn: isPatient ? fim : f.endsOn || null,
       ...(f.clausulas ? { clausulas: semId(f.clausulas), terms: "" } : {}),
       notes: f.notes,
     };
@@ -573,8 +586,18 @@ const ContractForm: React.FC<{
           <input id="ct-start" className="input" type="date" value={f.startsOn} onChange={(e) => set("startsOn", e.target.value)} />
         </div>
         <div>
-          <label className="field-label" htmlFor="ct-end">Fim (opcional)</label>
-          <input id="ct-end" className="input" type="date" value={f.endsOn} onChange={(e) => set("endsOn", e.target.value)} />
+          {isPatient ? (
+            <>
+              <label className="field-label" htmlFor="ct-end">Válido por (dias)</label>
+              <input id="ct-end" className="input mono" inputMode="numeric" placeholder={String(doServico)} value={f.validade} onChange={(e) => set("validade", e.target.value.replace(/\D/g, "").slice(0, 4))} />
+              <span className="field-hint">Até {formatDateBr(fim)}. {f.validade ? "" : "Vem do cadastro dos serviços; escreva para mudar só aqui."}</span>
+            </>
+          ) : (
+            <>
+              <label className="field-label" htmlFor="ct-end">Fim (opcional)</label>
+              <input id="ct-end" className="input" type="date" value={f.endsOn} onChange={(e) => set("endsOn", e.target.value)} />
+            </>
+          )}
         </div>
       </div>
 
@@ -653,6 +676,19 @@ export const ContractView: React.FC<{
   const [pix, setPix] = useState<{ payload: string; qrDataUrl: string; amountCents: number; whatsappUrl: string } | null>(null);
   const [copiado, setCopiado] = useState(false);
   const [texto, setTexto] = useState(false);
+  const [envio, setEnvio] = useState<AssinaturaEnvio | null>(null);
+  const enviar = async () => {
+    setBusy(true);
+    setErr("");
+    try {
+      const r = await enviarContrato(c, clinic);
+      if (r) setEnvio(r);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Não deu para enviar.");
+    } finally {
+      setBusy(false);
+    }
+  };
   if (texto) {
     const nome = clinic?.name || "Clínica";
     const prontas = clausulasProntas(c, nome);
@@ -708,19 +744,19 @@ export const ContractView: React.FC<{
       <div className="ct-facts">
         <div>
           <span>Contratante</span>
-          <strong>{isPatient ? c.patientName : c.clientName}</strong>
+          <strong>{isPatient ? c.patientName : c.clientName}{isPatient && dadosDoContratante(c).map((x) => <small key={x}>{x}</small>)}{isPatient && dadosDoContratante(c).length < 2 && <small>Complete CPF e nascimento na ficha</small>}</strong>
         </div>
         <div>
           <span>Vigência</span>
           <strong>
-            {formatDateBr(c.startsOn)} {c.endsOn ? `a ${formatDateBr(c.endsOn)}` : "· sem data de fim"}
+            {isPatient ? <>Feito em {dataHora(c.createdAt).slice(0, 10)} <small>{c.endsOn ? `Válido por ${diasDoContrato(c)} dias, até ${formatDateBr(c.endsOn)}` : "Falta a validade"}</small></> : <>{formatDateBr(c.startsOn)} {c.endsOn ? `a ${formatDateBr(c.endsOn)}` : "· prazo indeterminado"}</>}
           </strong>
         </div>
         {isPatient ? (
           <div>
             <span>Valor</span>
             <strong className="mono">
-              {formatCurrency(c.totalCents)} <small>{c.origem ? "" : c.installments > 1 ? `em ${c.installments}x` : "à vista"}</small>
+              {formatCurrency(c.totalCents)} <small>{comoPaga(c)}</small>
             </strong>
           </div>
         ) : (
@@ -730,6 +766,10 @@ export const ContractView: React.FC<{
           </div>
         )}
       </div>
+
+      {isPatient && !c.endsOn && (c.status === "ativo" || c.status === "rascunho") && (
+        <p className="sm-warn"><AlertCircle size={14} /> <span>Este contrato foi feito sem data de fim. <button type="button" className="sm-link" disabled={busy} onClick={() => void run(() => api.gestao.updateContract(c.id, { endsOn: null }), "Validade colocada no contrato.")}>Colocar a validade dos procedimentos</button></span></p>
+      )}
 
       {c.expired && <p className="sm-warn"><AlertCircle size={14} /> <span>A vigência acabou. Encerre o contrato ou faça um novo.</span></p>}
 
@@ -937,10 +977,17 @@ export const ContractView: React.FC<{
         </p>
       )}
 
+      {envio && <AvisoDeEnvio envio={envio} />}
+
       <footer className="at-modal-foot ct-actions">
         <button type="button" className="btn btn-ghost" onClick={() => openContract(c, clinic)}>
-          <Printer size={15} /> Imprimir contrato
+          <Printer size={15} /> {isPatient ? "Ver em PDF" : "Imprimir contrato"}
         </button>
+        {isPatient && c.status !== "cancelado" && (
+          <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void enviar()}>
+            <Send size={15} /> Enviar para assinar
+          </button>
+        )}
         {isPatient && (c.status === "ativo" || c.status === "rascunho") && (
           <button type="button" className="btn btn-secondary" onClick={() => setTexto(true)}>
             <PenLine size={15} /> Editar texto

@@ -22,38 +22,77 @@ const METHOD_LABEL: Record<string, string> = {
   transferencia: "transferência bancária",
 };
 
+const cpfBr = (v?: string) => (v || "").replace(/\D/g, "").replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, "$1.$2.$3-$4") || v || "";
+
+/** Quantos dias o contrato vale, contando do início. */
+export const diasDoContrato = (c: Pick<ContractDetail, "startsOn" | "endsOn">) => (c.endsOn ? Math.round((Date.parse(c.endsOn) - Date.parse(c.startsOn)) / 86_400_000) : 0);
+/** CPF e nascimento do contratante, para aparecer junto do nome. */
+export const dadosDoContratante = (c: ContractDetail) =>
+  [c.patient?.cpf && `CPF ${cpfBr(c.patient.cpf)}`, /^\d{4}-\d{2}-\d{2}/.test(c.patient?.birthDate || "") && `Nascimento: ${dateBr(c.patient?.birthDate)}`].filter(Boolean) as string[];
+
+const maisMeses = (dia: string, n: number) => {
+  const [a, m, d] = dia.split("-").map(Number);
+  const ultimo = new Date(Date.UTC(a, m + n, 0)).getUTCDate();
+  return new Date(Date.UTC(a, m - 1 + n, Math.min(d, ultimo))).toISOString().slice(0, 10);
+};
+type Parcela = Pick<ContractDetail["schedule"][number], "amountCents" | "dueDate">;
+/** As parcelas do contrato. No rascunho elas ainda não existem no Financeiro: saem do que foi combinado. */
+function parcelasDe(c: ContractDetail): Parcela[] {
+  if (c.origem || c.schedule?.length) return c.schedule || [];
+  const base = Math.floor(c.totalCents / c.installments);
+  return Array.from({ length: c.installments }, (_, i) => ({ amountCents: i ? base : c.totalCents - base * (c.installments - 1), dueDate: maisMeses(c.firstDueDate || c.startsOn, i) }));
+}
+/** "12x de R$ 100,00": quando a divisão deixa centavos, eles ficam na primeira. */
+const vezes = (n: number, l: Parcela[]) => {
+  const [um, resto] = [l[0].amountCents, l[l.length - 1].amountCents];
+  return Math.abs(um - resto) >= n ? `${n} parcelas` : um === resto ? `${n}x de ${money(resto)}` : `${n}x de ${money(resto)} (a primeira de ${money(um)})`;
+};
+/** Como o contratante paga, em uma linha: "12x de R$ 100,00, cartão de crédito". */
+export function comoPaga(c: ContractDetail): string {
+  const l = parcelasDe(c);
+  if (!l.length) return "";
+  if (!c.origem) return c.installments > 1 ? `${vezes(c.installments, l)}, ${METHOD_LABEL[c.method] || c.method}` : `À vista, ${METHOD_LABEL[c.method] || c.method}`;
+  if (l.length > 1) return vezes(l.length, l);
+  const [t] = c.schedule;
+  const forma = METHOD_LABEL[t.method] || "outra forma";
+  return t.parcelas > 1 ? `${t.parcelas}x de ${money(Math.round(t.amountCents / t.parcelas))}, ${forma}` : t.status === "paid" ? `À vista, ${forma}` : `A receber em ${dateBr(t.dueDate)}`;
+}
+
 const CLIENT_LABEL: Record<string, string> = { convenio: "Convênio", empresa: "Empresa" };
 
 function itemsTable(c: ContractDetail): string {
   const isPatient = c.kind === "paciente";
+  const prazo = isPatient && c.items.some((i) => i.validDays);
   const rows = c.items
     .map(
       (i) => `<tr>
         <td>${e(i.name)}</td>
         ${isPatient ? `<td class="r">${i.qty}</td>` : ""}
+        ${prazo ? `<td class="r">${i.validDays || diasDoContrato(c) || "—"}${i.validDays || diasDoContrato(c) ? " dias" : ""}</td>` : ""}
         <td class="r">${money(i.unitCents)}</td>
         ${isPatient ? `<td class="r">${money(i.totalCents ?? i.unitCents * i.qty)}</td>` : ""}
       </tr>`,
     )
     .join("");
   return `<table class="items">
-    <thead><tr><th>Serviço</th>${isPatient ? `<th class="r">${c.origem === "venda" ? "Qtd." : "Sessões"}</th>` : ""}<th class="r">${isPatient ? "Valor unitário" : "Valor por atendimento"}</th>${isPatient ? '<th class="r">Subtotal</th>' : ""}</tr></thead>
-    <tbody>${rows || `<tr><td colspan="4" class="mini">Sem itens.</td></tr>`}</tbody>
+    <thead><tr><th>Serviço</th>${isPatient ? `<th class="r">${c.origem === "venda" ? "Qtd." : "Sessões"}</th>` : ""}${prazo ? '<th class="r">Validade</th>' : ""}<th class="r">${isPatient ? "Valor unitário" : "Valor por atendimento"}</th>${isPatient ? '<th class="r">Subtotal</th>' : ""}</tr></thead>
+    <tbody>${rows || `<tr><td colspan="5" class="mini">Sem itens.</td></tr>`}</tbody>
   </table>`;
 }
 
 function scheduleTable(c: ContractDetail): string {
-  if (!c.schedule?.length) return "";
+  const parcelas = parcelasDe(c);
+  if (!parcelas.length || c.kind === "convenio") return "";
   // Contrato de uma venda: cada linha diz como foi pago ou quando vence.
   if (c.origem)
     return `<table class="items">
     <thead><tr><th>Pagamento</th><th class="r">Data</th><th class="r">Valor</th></tr></thead>
-    <tbody>${c.schedule.map((t) => `<tr><td>${e(t.status === "paid" ? `Pago: ${t.description}` : t.description)}</td><td class="r">${dateBr(t.dueDate)}</td><td class="r">${money(t.amountCents)}</td></tr>`).join("")}</tbody>
+    <tbody>${c.schedule.map((t) => `<tr><td>${e(t.status === "paid" ? `Pago: ${t.description}` : t.description)}${t.parcelas > 1 ? ` de ${money(Math.round(t.amountCents / t.parcelas))}` : ""}</td><td class="r">${dateBr(t.dueDate)}</td><td class="r">${money(t.amountCents)}</td></tr>`).join("")}</tbody>
   </table>`;
   return `<table class="items">
     <thead><tr><th>Parcela</th><th class="r">Vencimento</th><th class="r">Valor</th></tr></thead>
-    <tbody>${c.schedule
-      .map((t, i) => `<tr><td>${i + 1}ª</td><td class="r">${dateBr(t.dueDate)}</td><td class="r">${money(t.amountCents)}</td></tr>`)
+    <tbody>${parcelas
+      .map((t, i) => `<tr><td>${i + 1}ª de ${parcelas.length}</td><td class="r">${dateBr(t.dueDate)}</td><td class="r">${money(t.amountCents)}</td></tr>`)
       .join("")}</tbody>
   </table>`;
 }
@@ -61,7 +100,10 @@ function scheduleTable(c: ContractDetail): string {
 /** Troca o que está entre {{ }} pelos dados do contrato. Os quadros continuam marcados: viram tabela só no papel. */
 export function preencher(texto: string, c: ContractDetail, clinic: string): string {
   const n = c.installments;
-  const parcela = n > 1 ? `em ${n} parcelas mensais, a primeira com vencimento em ${dateBr(c.firstDueDate)}` : `em parcela única com vencimento em ${dateBr(c.firstDueDate)}`;
+const lista = c.kind === "paciente" ? parcelasDe(c) : [];
+  const parcela = n > 1 && lista.length > 1 ? `em ${vezes(n, lista).replace("x de", " parcelas mensais de")}, a primeira com vencimento em ${dateBr(c.firstDueDate)}` : `em parcela única com vencimento em ${dateBr(c.firstDueDate)}`;
+  const dias = diasDoContrato(c);
+  const prazos = c.items.filter((i) => i.validDays && i.validDays !== dias).map((i) => `${i.name}, ${i.validDays} dias`);
   const sessoes = c.kind === "convenio" || c.origem === "venda" ? 0 : c.items.reduce((s, i) => s + i.qty, 0);
   const valores: Record<string, string> = {
     contrato: c.title,
@@ -69,8 +111,12 @@ export function preencher(texto: string, c: ContractDetail, clinic: string): str
     clinica: clinic,
     total: money(c.totalCents),
     sessoes: sessoes ? `, totalizando ${sessoes} sessão(ões)` : "",
-    pagamento: c.origem ? (c.schedule?.length ? ", conforme o quadro abaixo" : "") : `, por ${METHOD_LABEL[c.method] || c.method}, ${parcela}`,
-    vigencia: `de ${dateBr(c.startsOn)} ${c.endsOn ? `até ${dateBr(c.endsOn)}` : c.kind === "convenio" ? "por prazo indeterminado" : "até a realização de todas as sessões contratadas"}`,
+    pagamento: c.origem ? (lista.length ? `, ${comoPaga(c).replace(/^[AÀ]/, (x) => x.toLowerCase())}, conforme o quadro abaixo` : "") : `, por ${METHOD_LABEL[c.method] || c.method}, ${parcela}`,
+    vigencia: c.kind === "convenio"
+      ? `de ${dateBr(c.startsOn)} ${c.endsOn ? `até ${dateBr(c.endsOn)}` : "por prazo indeterminado"}`
+      : c.endsOn
+        ? `a partir de ${dateBr(c.startsOn)} e é válido por ${dias} dias, até ${dateBr(c.endsOn)}${prazos.length ? `. Estes procedimentos têm prazo próprio, contado da mesma data: ${prazos.join("; ")}` : ""}`
+        : `de ${dateBr(c.startsOn)} até a realização de todas as sessões contratadas`,
     teto: c.monthlyCapCents ? `, limitado ao teto mensal de ${money(c.monthlyCapCents)}` : "",
     tipo: (CLIENT_LABEL[c.clientType] || "Contratante").toLowerCase(),
     dia: String(c.billingDay),
@@ -117,13 +163,19 @@ export function buildContractHtml(c: ContractDetail, clinic: ClinicInfo, aparenc
     ? `<strong>CONTRATANTE:</strong> ${e(contratante)}${c.patient?.cpf ? `, inscrito(a) no CPF sob o nº ${e(c.patient.cpf)}` : ""}${/^\d{4}-\d{2}-\d{2}/.test(c.patient?.birthDate || "") ? `, nascido(a) em ${dateBr(c.patient?.birthDate)}` : ""}${c.patient?.address ? `, com endereço em ${e(c.patient.address)}` : ""}${c.patient?.phone ? `, telefone ${e(c.patient.phone)}` : ""}${c.patient?.email ? `, e-mail ${e(c.patient.email)}` : ""}.`
     : `<strong>CONTRATANTE:</strong> ${e(contratante)} (${e(CLIENT_LABEL[c.clientType] || "")})${c.clientDoc ? `, inscrito(a) no CNPJ/CPF sob o nº ${e(c.clientDoc)}` : ""}${c.clientContact ? `, neste ato representado(a) por ${e(c.clientContact)}` : ""}${c.clientEmail ? `, e-mail ${e(c.clientEmail)}` : ""}${c.clientPhone ? `, telefone ${e(c.clientPhone)}` : ""}.`;
 
-  const caixa = (t: string, v: string) => `<div class="caixa"><span>${t}</span><strong>${e(v)}</strong></div>`;
+  const caixa = (t: string, v: string, ...mais: string[]) => `<div class="caixa"><span>${t}</span><strong>${e(v)}</strong>${mais.filter(Boolean).map((x) => `<span class="mais">${e(x)}</span>`).join("")}</div>`;
+  const feito = c.createdAt ? new Date(c.createdAt).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }) : dateBr(c.startsOn);
+  const dias = diasDoContrato(c);
   const assina = (nome: string, papel: string) => `<div><strong>${e(nome)}</strong><span>${papel}</span></div>`;
   const quemAssina = clinic?.responsavel && clinic.responsavel !== clinicName ? ` · ${e(clinic.responsavel)}` : "";
   const daClinica = clinic?.assinatura
     ? `<div class="assinada"><img src="${e(clinic.assinatura)}" alt="Assinatura da clínica"><strong>${e(clinicName)}</strong><span>CONTRATADA${quemAssina}</span></div>`
     : assina(clinicName, "CONTRATADA");
-  const nomeCpf = "Nome e CPF: ____________________________";
+  // Paciente assina só pelo celular: nada de linha para caneta. Convênio e empresa não têm esse link.
+  const online = `<section class="online"><h3>Assinaturas eletrônicas</h3><div class="caixas duas">
+      <div class="caixa"><span>CONTRATADA</span><strong>${e(clinicName)}</strong>${clinic?.assinatura ? `<img src="${e(clinic.assinatura)}" alt="Assinatura da clínica"><span>Assinado eletronicamente${quemAssina}</span>` : ""}</div>
+      <div class="caixa"><span>CONTRATANTE</span><strong>${e(contratante)}</strong><p>Assina pelo link enviado no WhatsApp, com o dedo e uma selfie. A assinatura, a foto, a data e a hora ficam no comprovante de assinatura.</p></div>
+    </div></section>`;
   return montarFolha({
     arquivo: `Contrato ${c.number} · ${contratante}`,
     titulo: c.title,
@@ -131,8 +183,8 @@ export function buildContractHtml(c: ContractDetail, clinic: ClinicInfo, aparenc
     ref: [`Contrato ${c.number}`, `Emitido em ${emitido}`],
     clinica: { name: clinicName, address: clinicAddr, phone: clinic?.phone, email: clinic?.email, logoUrl: clinic?.logoUrl },
     aparencia,
-    css: `.place { margin: calc(var(--doc-vao) + 14px) 0 0; text-align: right; } table { break-inside: avoid; } .assinada { position: relative; } .assinada img { position: absolute; left: 50%; bottom: calc(100% - 10px); max-width: 90%; max-height: 66px; transform: translateX(-50%); } .anexo { font-size: 1.35em; break-before: page; }`,
-    corpo: `${aparencia.resumo ? `<div class="caixas lado resumo">${caixa("Contratante", contratante)}${caixa("Contratada", clinicName)}${caixa(isPatient ? "Valor acordado" : "Valor", valor)}</div>` : ""}
+    css: `.caixa .mais { margin-top: 2px; font-size: 0.92em; color: inherit; } .place { margin: calc(var(--doc-vao) + 14px) 0 0; text-align: right; } table { break-inside: avoid; } .assinada { position: relative; } .assinada img { position: absolute; left: 50%; bottom: calc(100% - 10px); max-width: 90%; max-height: 66px; transform: translateX(-50%); } .online { break-inside: avoid; } .online img { display: block; height: 64px; max-width: 100%; margin: 10px 0 4px; object-fit: contain; object-position: left; } .online .caixa p { margin-top: 8px; } .anexo { font-size: 1.35em; break-before: page; }`,
+    corpo: `${aparencia.resumo ? `<div class="caixas duas resumo">${caixa("Contratante", contratante, ...(isPatient ? dadosDoContratante(c) : []))}${caixa("Contratada", clinicName, clinic?.cnpj ? `CNPJ ${clinic.cnpj}` : "", clinic?.responsavel || "")}${caixa(isPatient ? "Valor e pagamento" : "Valor", valor, isPatient ? comoPaga(c) : "")}${caixa("Vigência", `Feito em ${feito}`, feito === dateBr(c.startsOn) ? "" : `Começa em ${dateBr(c.startsOn)}`, dias ? `Válido por ${dias} dias, até ${dateBr(c.endsOn)}` : isPatient ? "" : "Prazo indeterminado")}</div>` : ""}
     <div class="caixas">
       <div class="caixa"><p><strong>CONTRATADA:</strong> ${e(clinic?.razaoSocial || clinicName)}${clinic?.razaoSocial && clinic.razaoSocial !== clinicName ? ` (${e(clinicName)})` : ""}${clinic?.cnpj ? `, CNPJ nº ${e(clinic.cnpj)}` : ""}${clinicAddr ? `, com sede em ${e(clinicAddr)}` : ""}${clinic?.phone ? `, telefone ${e(clinic.phone)}` : ""}${clinic?.email ? `, e-mail ${e(clinic.email)}` : ""}${clinic?.responsavel ? `, responsável técnico(a) ${e(clinic.responsavel)}${clinic.responsavelRegistro ? `, ${e(clinic.responsavelRegistro)}` : ""}` : ""}.</p></div>
       <div class="caixa"><p>${contratanteTxt}</p></div>
@@ -140,11 +192,8 @@ export function buildContractHtml(c: ContractDetail, clinic: ClinicInfo, aparenc
     <p>As partes acima qualificadas têm, entre si, justo e contratado o presente instrumento, que se regerá pelas cláusulas a seguir.</p>
     ${clausulasHtml(c, clinicName)}
     ${termosHtml(c)}
-    <p class="place">${e(clinic?.city || "")}${clinic?.city ? ", " : ""}____ de ________________ de ______.</p>
-    <div class="assinaturas">
-      ${daClinica}${assina(contratante, "CONTRATANTE · Data: ____/____/______")}
-      ${isPatient ? assina("Responsável legal, se houver", nomeCpf) + assina("Profissional que explicou o procedimento", "Nome e registro: _______________________") : ""}
-    </div>`,
+    ${isPatient ? online : `<p class="place">${e(clinic?.city || "")}${clinic?.city ? ", " : ""}____ de ________________ de ______.</p>
+    <div class="assinaturas">${daClinica}${assina(contratante, "CONTRATANTE · Data: ____/____/______")}</div>`}`,
   });
 }
 
@@ -156,7 +205,7 @@ export function openContract(c: ContractDetail, clinic: ClinicInfo): boolean {
 export function textoDoContrato(c: ContractDetail, clinic: ClinicInfo): string {
   const doc = new DOMParser().parseFromString(buildContractHtml(c, clinic), "text/html");
   // A assinatura e a data do papel dão lugar à assinatura pelo celular.
-  doc.querySelectorAll(".topo, .rodape, .assinaturas, .place, .resumo").forEach((el) => el.remove());
+  doc.querySelectorAll(".topo, .rodape, .assinaturas, .online, .place, .resumo").forEach((el) => el.remove());
   // O destaque vai marcado com ** e a página de assinatura mostra em negrito.
   doc.querySelectorAll("p strong").forEach((el) => { el.textContent = `**${el.textContent}**`; });
   doc.querySelectorAll("p br").forEach((el) => el.replaceWith("\n"));

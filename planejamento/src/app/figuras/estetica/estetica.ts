@@ -519,8 +519,8 @@ export class Estetica {
     if (!this.escena || this.generando()) return;
     this.generando.set(true);
     try {
-      const fotos = await this.escena.fotos(this.plan.numeros(), '#f4f2ee');
-      const bytes = informe(this.plan.plan(), fotos, (id) => ZONAS[id].nombre, this.conPaciente());
+      const fotos = await this.escena.fotos(this.plan.numeros(), '#ffffff');
+      const bytes = informe(this.plan.plan(), fotos, (id) => ZONAS[id].nombre, this.conPaciente(), this.entorno.documento);
       const blob = new Blob([bytes as BlobPart], { type: 'application/pdf' });
       const d = this.plan.plan().datos;
       const nombre = d.paciente

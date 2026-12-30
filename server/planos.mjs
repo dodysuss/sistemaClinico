@@ -393,7 +393,7 @@ export function createPlanosRouter(db) {
     if (req.query.patientId) {
       const p = pacienteDe(db, req, req.query.patientId);
       const rows = db.prepare("SELECT * FROM patient_plans WHERE clinic_id = ? AND patient_id = ? ORDER BY created_at DESC").all(req.clinic.id, p.id);
-      return res.json({ vendas: rows.map((v) => formatarVenda(v, req)) });
+      return res.json({ vendas: rows.map((v) => formatarVenda({ ...v, patient_name: p.name }, req)) });
     }
     if (!hasAccess(req, "recepcao")) throw falha(403, "Só a recepção e a gestão veem todas as vendas.", "ROLE_FORBIDDEN");
     const rows = db.prepare("SELECT v.*, p.name AS patient_name FROM patient_plans v JOIN patients p ON p.id = v.patient_id WHERE v.clinic_id = ? ORDER BY v.created_at DESC LIMIT 300").all(req.clinic.id);

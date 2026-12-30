@@ -4,7 +4,7 @@
  */
 import express from "express";
 import { jsPDF } from "jspdf";
-import { estiloPdf, topoPdf } from "./aparencia-docs.mjs";
+import { caixasPdf, estiloPdf, topoPdf } from "./aparencia-docs.mjs";
 import { createActiveClinicMiddleware, createRequireAuth, hasAccess } from "./auth.mjs";
 import { safeJsonParse } from "./db.mjs";
 import { autorDe, comErro, conversaDoPaciente, digitos, falha, mandarArquivo, sha } from "./rotas-util.mjs";
@@ -85,22 +85,25 @@ export function montarRecibo(c, p, t) {
 
   y = topoPdf(d, c, cabecalhoDaClinica(c), { E, D, y, letras }) + 10 + 6 * vao;
 
+  const cx = caixasPdf(d, c, { E, D });
+  const dentro = { x: E + cx.pad, largura: D - E - cx.pad * 2 };
+  y = cx.abrir(y - 6) + 2;
   const topo = y;
-  linha("RECIBO", { tam: 22, forte: true, cor: corDoTitulo });
+  linha("RECIBO", { tam: 22, forte: true, cor: corDoTitulo, ...dentro });
   y = topo;
-  linha(brl(t.amount_cents), { tam: 18, forte: true, cor: 20, x: D, alinhar: "right" });
+  linha(brl(t.amount_cents), { tam: 18, forte: true, cor: 20, x: D - cx.pad, alinhar: "right" });
   y = topo + 7 * escala;
-  linha(`Nº ${numero}`, { tam: 10, cor: 90 });
-  y += 8 * vao;
+  linha(`Nº ${numero}`, { tam: 10, cor: 90, ...dentro });
+  y = cx.abrir(cx.fechar(y));
 
   const cpf = cpfBr(p.cpf);
-  linha(`Recebemos de ${p.name}${cpf ? `, CPF ${cpf},` : ""} a quantia de ${brl(t.amount_cents)} (${porExtenso(t.amount_cents)}), referente a:`, { tam: 12 });
+  linha(`Recebemos de ${p.name}${cpf ? `, CPF ${cpf},` : ""} a quantia de ${brl(t.amount_cents)} (${porExtenso(t.amount_cents)}), referente a:`, { tam: 12, ...dentro });
   y += 2 * vao;
-  linha(servicoDe(t, p), { tam: 12, forte: true, cor: 20 });
-  y += 4 * vao;
-  linha(`Data do pagamento: ${diaDe(t.paid_at || t.due_date)}`);
-  linha(`Forma de pagamento: ${FORMAS[t.method] || "Pix"}${t.installments > 1 ? ` em ${t.installments} vezes` : ""}`);
-  y += 6 * vao;
+  linha(servicoDe(t, p), { tam: 12, forte: true, cor: 20, ...dentro });
+  y = cx.abrir(cx.fechar(y));
+  linha(`Data do pagamento: ${diaDe(t.paid_at || t.due_date)}`, dentro);
+  linha(`Forma de pagamento: ${FORMAS[t.method] || "Pix"}${t.installments > 1 ? ` em ${t.installments} vezes` : ""}`, dentro);
+  y = cx.fechar(y) + 5;
   linha("Por ser verdade, damos quitação do valor acima.");
 
   y += 32;

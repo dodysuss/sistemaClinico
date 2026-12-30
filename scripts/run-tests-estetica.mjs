@@ -2215,6 +2215,23 @@ try {
     await dono("PUT", "/configuracoes/documentos", padrao);
   });
 
+  await test("Contrato: validade de cada procedimento, nunca sem fim, e o parcelamento do cartão aparece", async () => {
+    const pid = await paciente("Vitor Validade", { cpf: "168.995.350-09", birthDate: "1988-03-02" });
+    const svc = async (name, validDays) => (await dono("POST", "/studio/services", { name, durationMin: 30, priceCents: 60000, validDays })).json.service;
+    const [a, b, c] = [await svc("Procedimento noventa", 90), await svc("Procedimento cento e vinte", 120), await svc("Procedimento sem prazo", 0)];
+    assert.deepEqual([a.validDays, c.validDays], [90, 0]);
+    assert.equal((await dono("PUT", `/studio/services/${a.id}`, { ...a, validDays: 4000 })).code, "INVALID_VALIDITY");
+    const fazer = async (l, extra = {}) => (await rec("POST", "/contracts", { kind: "paciente", patientId: pid, title: "Validade", startsOn: "2027-01-10", items: l.map((x) => ({ serviceId: x.id, name: x.name, qty: 1, unitCents: 60000 })), ...extra })).json.contract;
+    const ct = await fazer([a, b]);
+    assert.deepEqual([ct.endsOn, ct.items.map((i) => i.validDays)], [addDaysToDateStr("2027-01-10", 120), [90, 120]]);
+    assert.deepEqual([ct.patient.cpf, ct.patient.birthDate], ["16899535009", "1988-03-02"]);
+    assert.equal((await fazer([c])).endsOn, addDaysToDateStr("2027-01-10", 180), "sem prazo no cadastro: 180 dias");
+    assert.equal((await fazer([a], { endsOn: "2027-02-01" })).endsOn, "2027-02-01");
+    db.prepare("UPDATE contracts SET ends_on = NULL WHERE id = ?").run(ct.id);
+    assert.equal((await rec("PUT", `/contracts/${ct.id}`, { title: "Validade" })).json.contract.endsOn, null, "mexer em outra coisa não muda o prazo");
+    assert.equal((await rec("PUT", `/contracts/${ct.id}`, { endsOn: null })).json.contract.endsOn, addDaysToDateStr("2027-01-10", 120));
+  });
+
   await test("Texto do contrato: cláusula por cláusula, padrão da clínica só nos próximos e contrato fechado não muda", async () => {
     const pid = await paciente("Clausula Teste");
     const novo = async () => (await rec("POST", "/contracts", { kind: "paciente", patientId: pid, title: "Contrato de texto", items: [{ name: "Item", qty: 1, unitCents: 10000 }] })).json.contract;

@@ -31,6 +31,7 @@ interface Servico {
   hidePrice: boolean;
   /** Tipo no planejamento 3D: vazio = pelo nome. */
   planTipo: string;
+  validDays: number;
   onlineProfessionalIds: string[];
   /** O que cada atendimento gasta do estoque. */
   materiais: MaterialDoServico[];
@@ -44,7 +45,7 @@ const soDigitos = (v: string) => v.replace(/\D/g, "").slice(0, 5);
 
 const NOVO: Servico = {
   id: "", name: "", category: "", description: "", durationMin: 60, priceCents: 0, depositCents: 0, returnCycleDays: 180, featured: true, active: true,
-  color: "", costCents: 0, commissionPct: null, roomId: null, equipmentId: null, hidePrice: false, planTipo: "", onlineProfessionalIds: [], materiais: [],
+  color: "", costCents: 0, commissionPct: null, roomId: null, equipmentId: null, hidePrice: false, planTipo: "", validDays: 0, onlineProfessionalIds: [], materiais: [],
 };
 
 const Campo: React.FC<{ id: string; label: string; dica?: string; largo?: boolean; children: React.ReactNode }> = ({ id, label, dica, largo, children }) => (
@@ -107,6 +108,7 @@ const ServicoModal: React.FC<{
       equipmentId: f.equipmentId,
       hidePrice: f.hidePrice,
       planTipo: f.planTipo,
+      validDays: f.validDays,
       onlineProfessionalIds: todos ? [] : f.onlineProfessionalIds,
       featured: f.featured,
       active: f.active,
@@ -176,6 +178,12 @@ const ServicoModal: React.FC<{
           </Campo>
           <Campo id="sv-com" label="Comissão deste serviço (%)" dica="Vazio usa a comissão de cada profissional.">
             <input id="sv-com" className="input mono" inputMode="decimal" placeholder="Padrão" value={comissao} onChange={(e) => setComissao(e.target.value.replace(/[^\d.,]/g, "").slice(0, 5))} />
+          </Campo>
+          <Campo id="sv-validade" label="Validade no contrato (dias)" dica="Prazo para fazer as sessões. Vazio, o contrato usa 180 dias." largo>
+            <div className="sv-duracao">
+              <input id="sv-validade" className="input mono" inputMode="numeric" placeholder="180" value={f.validDays || ""} onChange={(e) => set("validDays", Number(e.target.value.replace(/\D/g, "").slice(0, 4)))} />
+              {[30, 90, 180, 365].map((d) => <button key={d} type="button" className={`ex-chip${f.validDays === d ? " is-on" : ""}`} aria-pressed={f.validDays === d} onClick={() => set("validDays", d)}>{d} dias</button>)}
+            </div>
           </Campo>
         </div>
 

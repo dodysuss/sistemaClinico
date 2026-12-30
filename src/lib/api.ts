@@ -242,6 +242,8 @@ export interface ServiceItem {
   equipmentId?: string | null;
   hidePrice?: boolean;
   planTipo?: string;
+  /** Dias que o procedimento vale no contrato; 0 = não definido. */
+  validDays?: number;
 }
 
 /** Sala ou equipamento. `exclusive` = um atendimento por vez. */
@@ -973,6 +975,8 @@ export interface ContractItem {
   unitCents: number;
   /** Valor do item na venda, já com o desconto. */
   totalCents?: number;
+  /** Prazo do procedimento, do cadastro do serviço. */
+  validDays?: number;
 }
 
 export interface Contract {
@@ -1060,7 +1064,7 @@ export interface ContractDetail extends Contract {
   /** Serviços para os quais a clínica não tem termo. */
   semTermo: string[];
   patient: { id: string; name: string; cpf: string; phone: string; email: string; birthDate?: string; address?: string } | null;
-  schedule: { id: string; description: string; amountCents: number; dueDate: string; status: string; paidAt: string | null }[];
+  schedule: { id: string; description: string; amountCents: number; dueDate: string; status: string; paidAt: string | null; method: string; parcelas: number }[];
   production: ContractProduction | null;
 }
 

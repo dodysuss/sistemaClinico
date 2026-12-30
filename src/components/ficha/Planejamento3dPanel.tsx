@@ -2,7 +2,15 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Loader2, Pencil, Plus, Syringe, Trash2, X } from "lucide-react";
 import { api, type Planejamento3d } from "../../lib/api";
+import { aparenciaAtual, clinicaAtual, corDeTexto } from "../../lib/aparencia";
+import { misturar } from "../../lib/paleta";
 import { dataHora, erroTexto } from "../../lib/estetica";
+
+/** Nome da clínica e cores do PDF que a ferramenta monta: os mesmos dos outros documentos. */
+const documentoDaClinica = (): Ponte["documento"] => {
+  const [a, c] = [aparenciaAtual(), clinicaAtual()];
+  return { clinica: c?.name || "", contato: [c?.phone, c?.email].filter(Boolean).join(" · "), cor: a.cor, texto: corDeTexto(a.cor), fundo: a.caixas === "contorno" ? "#ffffff" : misturar(a.cor, "#ffffff", 0.88), linha: misturar(a.cor, "#d9d6df", 0.8), caixas: a.caixas !== "sem" };
+};
 
 /** O que a ferramenta (pasta planejamento/, src/app/ponte.ts) lê e chama. Só existe enquanto ela está aberta. */
 interface Ponte {
@@ -12,6 +20,7 @@ interface Ponte {
   plano: unknown;
   temRosto: boolean;
   servicos: unknown[];
+  documento: { clinica: string; contato: string; cor: string; texto: string; fundo: string; linha: string; caixas: boolean };
   salvarPlano: (p: unknown) => void;
   lerRosto: () => Promise<ArrayBuffer>;
   salvarRosto: (b: Uint8Array) => Promise<void>;
@@ -72,6 +81,7 @@ const Editor: React.FC<{ aberto: Aberto; patientId: string; patientName: string;
       plano: aberto.plano,
       temRosto: aberto.temRosto,
       servicos: aberto.servicos,
+      documento: documentoDaClinica(),
       salvarPlano: (plano) => mudou({ plano }),
       lerRosto: async () => (await api.planejamento3d.lerRosto(patientId)).arrayBuffer(),
       salvarRosto: (b) => api.planejamento3d.salvarRosto(patientId, b),

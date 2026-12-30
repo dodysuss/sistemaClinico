@@ -8,6 +8,7 @@ import { generatePixQr, makePixTxid } from "./pix.mjs";
 import { hasAccess } from "./auth.mjs";
 import { contratoDaVenda, vendasSemContrato } from "./contrato-venda.mjs";
 import { assinaturaDaClinica } from "./aparencia-docs.mjs";
+import { addDaysToDateStr } from "./routes-public.mjs";
 import { termosDoContrato } from "./termos-contrato.mjs";
 import { clausulasDe, clausulasPadrao, lerClausulas, textoDoSistema } from "./contrato-texto.mjs";
 import { resumoPlano } from "./planos.mjs";
@@ -290,7 +291,7 @@ export function nextNumber(db, clinicId) {
 
 function cleanItems(db, clinicId, raw, kind) {
   const list = Array.isArray(raw) ? raw : [];
-  const services = new Map(db.prepare("SELECT id, name, price_cents FROM services WHERE clinic_id = ?").all(clinicId).map((s) => [s.id, s]));
+  const services = new Map(db.prepare("SELECT id, name, price_cents, valid_days FROM services WHERE clinic_id = ?").all(clinicId).map((s) => [s.id, s]));
   const out = [];
   for (const it of list.slice(0, 60)) {
     const sid = clip(it?.serviceId, 80);
@@ -303,10 +304,16 @@ function cleanItems(db, clinicId, raw, kind) {
       name,
       qty: kind === "paciente" ? Math.min(999, Math.max(1, Math.round(Number(it?.qty) || 1))) : 1,
       unitCents: cents(it?.unitCents ?? svc?.price_cents ?? 0),
+      ...(kind === "paciente" && svc?.valid_days ? { validDays: svc.valid_days } : {}),
     });
   }
   return out;
 }
+
+/** Sem validade no cadastro do serviço, o contrato do paciente vale 180 dias: ele nunca fica sem data de fim. */
+const VALIDADE_PADRAO = 180;
+/** Fim do contrato do paciente: vale o prazo mais longo entre os procedimentos. */
+export const fimDoContrato = (inicio, items) => addDaysToDateStr(inicio, Math.max(0, ...items.map((i) => i.validDays || 0)) || VALIDADE_PADRAO);
 
 const daVenda = (c) => Boolean(c.sale_id || c.patient_plan_id);
 
@@ -400,7 +407,7 @@ function production(db, c, month) {
 }
 
 function formatContract(db, c, { month, detail = false } = {}) {
-  const patient = c.patient_id ? db.prepare("SELECT id, name, cpf, phone, email FROM patients WHERE id = ?").get(c.patient_id) : null;
+  const patient = c.patient_id ? db.prepare("SELECT id, name, cpf, phone, email, birth_date, address_json FROM patients WHERE id = ?").get(c.patient_id) : null;
   const installments = daVenda(c) ? pagamentosDaVenda(db, c) : db
     .prepare("SELECT id, description, amount_cents, due_date, status, paid_at FROM transactions WHERE contract_id = ? AND category != 'convenio' ORDER BY due_date")
     .all(c.id);
@@ -446,7 +453,7 @@ function formatContract(db, c, { month, detail = false } = {}) {
     out.clausulas = clausulasDe(c);
     Object.assign(out, termosDoContrato(db, c));
     out.patient = patient ? { id: patient.id, name: patient.name, cpf: patient.cpf, phone: patient.phone, email: patient.email, birthDate: patient.birth_date || "", address: enderecoDe(patient) } : null;
-    out.schedule = installments.map((t) => ({ id: t.id, description: t.description, amountCents: t.amount_cents, dueDate: t.due_date, status: t.status, paidAt: t.paid_at }));
+    out.schedule = installments.map((t) => ({ id: t.id, description: t.description, amountCents: t.amount_cents, dueDate: t.due_date, status: t.status, paidAt: t.paid_at, method: t.method || c.method, parcelas: t.installments || 1 }));
     out.production = production(db, c, month || today().slice(0, 7));
   } else if (c.kind === "convenio") {
     const p = production(db, c, today().slice(0, 7));
@@ -457,8 +464,8 @@ function formatContract(db, c, { month, detail = false } = {}) {
 }
 
 function readBody(db, clinic, body, current) {
-  // Valor, itens e paciente são os da venda; só o texto muda.
-  if (current && daVenda(current)) body = { title: body.title, terms: body.terms, notes: body.notes };
+  // Valor, itens e paciente são os da venda; só o texto e a validade mudam.
+  if (current && daVenda(current)) body = { title: body.title, terms: body.terms, notes: body.notes, endsOn: body.endsOn };
   const kind = current ? current.kind : clip(body.kind, 20);
   if (!KINDS.has(kind)) throw fail(400, "Escolha o tipo: paciente ou convênio.", "INVALID_KIND");
   const pick = (k, fallback) => (body[k] !== undefined ? body[k] : fallback);
@@ -497,9 +504,16 @@ function readBody(db, clinic, body, current) {
   const totalCents = kind === "paciente" ? cents(pick("totalCents", current ? current.total_cents : itemsSum)) : 0;
   if (kind === "paciente" && totalCents <= 0 && !(current && daVenda(current))) throw fail(400, "O valor do contrato precisa ser maior que zero.", "INVALID_AMOUNT");
 
+  // Contrato de antes desta opção: a validade vem agora do cadastro dos serviços.
+  if (current && kind === "paciente" && body.endsOn === null) {
+    for (const i of items) {
+      const dias = !i.validDays && i.serviceId && db.prepare("SELECT valid_days FROM services WHERE id = ? AND clinic_id = ?").get(i.serviceId, clinic.id)?.valid_days;
+      if (dias) i.validDays = dias;
+    }
+  }
   const startsOn = validDate(pick("startsOn", current?.starts_on || today()));
   if (!startsOn) throw fail(400, "Data de início inválida.", "INVALID_DATE");
-  const rawEnd = pick("endsOn", current?.ends_on || null);
+  const rawEnd = pick("endsOn", current?.ends_on || null) || (kind === "paciente" && (!current || body.endsOn !== undefined) ? fimDoContrato(startsOn, items) : null);
   const endsOn = rawEnd ? validDate(rawEnd) : null;
   if (rawEnd && !endsOn) throw fail(400, "Data de fim inválida.", "INVALID_DATE");
   if (endsOn && endsOn < startsOn) throw fail(400, "O fim do contrato vem antes do início.", "INVALID_DATE");

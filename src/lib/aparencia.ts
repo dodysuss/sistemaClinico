@@ -28,6 +28,7 @@ export function usarAparencia(c: (NonNullable<ClinicaDoc> & { aparenciaDocs?: Ap
   daClinica = c || null;
 }
 export const aparenciaAtual = () => atual;
+export const clinicaAtual = () => daClinica;
 /** Escurece a cor escolhida só o bastante para ler no papel branco. */
 export const corDeTexto = (cor: string) => ateLer(cor, "#ffffff", "#000000", 4.5);
 
@@ -81,8 +82,20 @@ const CSS = `
   .caixas-contorno .caixa, .caixas-fundo .caixa { padding: var(--doc-caixa) calc(var(--doc-caixa) + 4px); border-radius: 10px; }
   .caixas-contorno .caixa { border: 1px solid var(--doc-linha); }
   .caixas-fundo .caixa { background: var(--doc-suave); }
+  .caixas.duas { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* Parte do documento dentro de uma caixa: título, texto ou tabela. A longa continua na outra folha, com a borda fechada. */
+  .quadro { margin: 0 0 var(--doc-vao); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  .quadro > :is(h2, h3):first-child { margin: 0 0 8px; padding: 0; border: 0; }
+  .quadro > :last-child { margin-bottom: 0; }
+  .quadro table { margin: 0 0 8px; }
+  .quadro table tr:last-child > * { border-bottom: 0; }
+  .quadro thead th, .quadro thead tr:last-child > th { background: none !important; border-bottom: 1.5px solid var(--doc-cor); }
+  .respostas { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 28px; margin: 0; }
+  .respostas > div { break-inside: avoid; } .respostas .larga { grid-column: 1 / -1; }
+  .respostas dt { font-size: 0.82em; color: #5d5768; } .respostas dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; white-space: pre-wrap; }
   /* Modelo antigo: quadros separados, de canto redondo, com fundo leve na cor da clínica. */
   .caixas-antigo .caixa { padding: var(--doc-caixa) calc(var(--doc-caixa) + 2px); border: 1px solid var(--doc-linha); border-radius: 14px; background: var(--doc-suave); break-inside: avoid; }
+  .caixas-antigo .caixa.quadro { break-inside: auto; } .caixa.quadro.inteiro { break-inside: avoid !important; }
   .caixas-antigo .titulo { display: flex; flex-direction: column-reverse; padding: 18px 22px; border: 1px solid var(--doc-linha); border-radius: 14px; background: var(--doc-suave); }
   .caixas-antigo .titulo h1 { font-size: 1.5em; }
   .caixas-antigo .titulo div { margin: 0 0 4px; font-size: 0.82em; letter-spacing: 0.06em; text-transform: uppercase; }
@@ -147,6 +160,11 @@ export function montarFolha(o: Folha): string {
   ${o.rodape || a.rodape ? `<footer class="rodape">${a.rodape ? `<div>${e(a.rodape)}</div>` : ""}${o.rodape ? `<div>${e(o.rodape)}</div>` : ""}</footer>` : ""}
 </div></body></html>`;
 }
+
+/** Uma parte do documento em sua própria caixa. O corpo já vem com os textos escapados. */
+export const quadro = (titulo: string, corpo: string, classe = "") => (corpo ? `<section class="caixa quadro ${classe}">${titulo ? `<h2>${e(titulo)}</h2>` : ""}${corpo}</section>` : "");
+/** Caixinha com um dado: rótulo e valor. */
+export const caixinha = (rotulo: string, valor: string) => (valor ? `<div class="caixa"><span>${e(rotulo)}</span><strong>${e(valor)}</strong></div>` : "");
 
 /** Texto com **negrito** e linhas em branco vira parágrafos. */
 export const paragrafos = (t: string) =>

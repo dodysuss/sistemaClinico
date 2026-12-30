@@ -110,6 +110,8 @@
 .dc-caixas-antigo .dc-paciente, .dc-caixas-contorno .dc-paciente, .dc-caixas-fundo .dc-paciente { padding: var(--doc-caixa) calc(var(--doc-caixa) + 4px); }
 .dc-caixas-contorno .dc-paciente { border: 1px solid var(--doc-linha); }
 .dc-caixas-antigo .dc-paciente, .dc-caixas-fundo .dc-paciente { background: var(--doc-suave); }
+.dc-caixas-antigo .dc-paciente, .dc-caixas-antigo .dc-body section { border: 1px solid var(--doc-linha); border-radius: 14px; }
+.dc-caixas-antigo .dc-body section { padding: var(--doc-caixa) calc(var(--doc-caixa) + 4px); background: var(--doc-suave); break-inside: avoid; }
 .dc-sheet :is(.dc-paciente dt, .dc-body section h2, .dc-uso) { font-size: calc(12.5px * var(--doc-escala)); letter-spacing: 0; text-transform: none; }
 .dc-sheet .dc-body section h2 { color: var(--doc-texto); }
 .dc-sheet .dc-body { gap: var(--doc-vao); }

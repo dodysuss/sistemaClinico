@@ -3,7 +3,8 @@ import { PRODUCTO, cantidadTexto, numeros, totales, type MarcaPlan, type Plan } 
 import type { ZonaId } from './zonas-ids';
 
 // El PDF del plan de tratamiento: arriba los datos; luego la cara de frente y de los dos lados con las marcas numeradas; lo que suma
-// cada producto (con los viales o jeringas que hacen falta); el detalle marca a marca, las notas y sitio para firmar.
+// cada producto (con los viales o jeringas que hacen falta); el detalle marca a marca y las notas. Cada parte va en su caja,
+// con los colores de los demás documentos de la clínica. No lleva firma: la del paciente se pide por el móvil.
 
 export interface FotoPlan {
   titulo: string;
@@ -11,11 +12,25 @@ export interface FotoPlan {
   lado: number;
 }
 
+/** o nome da clínica e as cores dos documentos dela */
+export interface DocumentoClinica {
+  clinica: string;
+  contato: string;
+  cor: string;
+  /** a cor escurecida para ler no branco */
+  texto: string;
+  fundo: string;
+  linha: string;
+  caixas: boolean;
+}
+const PADRAO: DocumentoClinica = { clinica: '', contato: '', cor: '#6b4bb8', texto: '#6b4bb8', fundo: '#edebf6', linha: '#c3bbd7', caixas: true };
+
 const M = 40; // margen
 const DER = A4.ancho - M;
 const ABAJO = A4.alto - 56; // donde empieza el pie
 const SUAVE = '#6b6b73';
-const LINEA = '#d9d6d0';
+const PAD = 14; // aire dentro de las cajas
+const VAO = 12; // entre caja y caja
 const avisoPdf = (conPaciente: boolean): string =>
   (conPaciente
     ? 'Planejamento para orientar, desenhado sobre uma cabeça 3D calculada a partir de fotos do paciente: é aproximada e não vale como fotografia clínica.'
@@ -57,63 +72,117 @@ export function informe(
   fotos: FotoPlan[],
   nombreZona: (id: ZonaId) => string,
   conPaciente = false,
+  doc: DocumentoClinica = PADRAO,
 ): Uint8Array {
   const pdf = new Pdf();
   const aviso = avisoPdf(conPaciente);
   const d = plan.datos;
+  const IZQ = M + PAD;
+  const FIN = DER - PAD;
+  let y = 40;
 
-  // —— cabecera ——
-  pdf.texto(M, 52, 'Planejamento facial', { tam: 20, negrita: true });
-  pdf.texto(DER, 52, fechaTexto(d.fecha), { tam: 11, alinear: 'der', color: SUAVE });
-  const quien = [d.paciente && `Paciente: ${d.paciente}`, d.profesional && `Profissional: ${d.profesional}`]
-    .filter(Boolean)
-    .join('     ');
-  pdf.texto(M, 72, quien || 'Paciente: ____________________     Profissional: ____________________', { tam: 10, color: SUAVE });
-  pdf.linea(M, 84, DER, 84, LINEA);
+  const pintar = (x: number, arriba: number, w: number, h: number): void => {
+    if (doc.caixas) pdf.rect(x, arriba, w, h, { relleno: doc.fundo, borde: doc.linha, grosor: 0.7, radio: 10 });
+  };
+  // una caja se pinta por debajo al cerrarla; si no cabe, se cierra en esta hoja y sigue en la otra
+  let arriba = 0;
+  let desde = 0;
+  const abrir = (alto: number): void => {
+    if (y + alto > ABAJO) {
+      pdf.pagina();
+      y = 40;
+    }
+    arriba = y;
+    desde = pdf.marca();
+    y += PAD;
+  };
+  const cerrar = (): void => {
+    const h = y + PAD - arriba;
+    pdf.debajo(desde, () => pintar(M, arriba, DER - M, h));
+    y = arriba + h + VAO;
+  };
+  const sigue = (alto: number): boolean => {
+    if (y + alto + PAD <= ABAJO) return false;
+    cerrar();
+    pdf.pagina();
+    y = 40;
+    abrir(0);
+    return true;
+  };
+  const rotulo = (s: string): void => {
+    pdf.texto(IZQ, y + 9, s, { tam: 12, negrita: true, color: doc.texto });
+    y += 14;
+  };
+
+  // —— la clínica ——
+  if (doc.clinica) {
+    pdf.texto(M, y + 11, recortar(doc.clinica, 13, DER - M, true), { tam: 13, negrita: true });
+    if (doc.contato) pdf.texto(M, y + 25, recortar(doc.contato, 9, DER - M), { tam: 9, color: SUAVE });
+    y += doc.contato ? 34 : 20;
+    pdf.linea(M, y, DER, y, doc.cor, 1.4);
+    y += 14;
+  }
+
+  // —— título y datos ——
+  abrir(60);
+  pdf.texto(IZQ, y + 14, 'Planejamento facial', { tam: 18, negrita: true, color: doc.texto });
+  y += 18;
+  cerrar();
+  const ancho = (DER - M - VAO * 2) / 3;
+  [
+    ['Paciente', d.paciente || '—'],
+    ['Profissional', d.profesional || '—'],
+    ['Data', fechaTexto(d.fecha)],
+  ].forEach(([t, v], i) => {
+    const x = M + i * (ancho + VAO);
+    pintar(x, y, ancho, 44);
+    pdf.texto(x + PAD, y + 18, t, { tam: 8.5, color: SUAVE });
+    pdf.texto(x + PAD, y + 33, recortar(v, 10, ancho - PAD * 2, true), { tam: 10, negrita: true });
+  });
+  y += 44 + VAO;
 
   // —— las tres vistas: la de frente grande, los lados a su derecha ——
-  const y0 = 96;
-  // si todo cabe en una hoja achicando un poco las fotos, se achican: una sola página se firma y se archiva mejor
   const tot = totales(plan);
-  // (lo que ocupa lo de debajo de las fotos, con los mismos pasos que se usan al dibujarlo)
-  const resto =
-    28 +
-    8 +
-    Math.max(1, tot.length) * 18 +
-    26 +
-    (plan.marcas.length ? 24 + plan.marcas.reduce((n, m) => n + (m.nota ? 28 : 16), 0) : 0) +
-    (d.notas.trim() ? 40 + partir(d.notas.trim(), 10, DER - M).length * 13.5 : 0) +
-    24 +
-    partir(aviso, 8.5, DER - M).length * 11.5 +
-    34 +
-    13;
-  const cabe = ABAJO - y0 - resto;
-  const grande = cabe >= 240 ? Math.min(326, Math.floor(cabe)) : 326;
-  const peque = (grande - 10) / 2;
-  const huecos = [
-    { x: M, y: y0, l: grande },
-    { x: DER - peque, y: y0, l: peque },
-    { x: DER - peque, y: y0 + peque + 10, l: peque },
-  ];
-  fotos.slice(0, 3).forEach((f, i) => {
-    const h = huecos[i];
-    pdf.imagen(f.jpeg, f.lado, f.lado, h.x, h.y, h.l, h.l);
-    pdf.rect(h.x, h.y, h.l, h.l, { borde: LINEA, grosor: 0.6 });
-    pdf.texto(h.x + 8, h.y + 16, f.titulo, { tam: 8, color: SUAVE });
-  });
-  let y = y0 + grande + 28;
+  if (fotos.length) {
+    // si todo cabe en una hoja achicando un poco las fotos, se achican: una sola página se archiva mejor
+    const resto =
+      PAD * 2 + VAO +
+      PAD * 2 + 14 + Math.max(1, tot.length) * 18 + VAO +
+      (plan.marcas.length ? PAD * 2 + 32 + plan.marcas.reduce((n, m) => n + (m.nota ? 32 : 20), 0) + VAO : 0) +
+      (d.notas.trim() ? PAD * 2 + 18 + partir(d.notas.trim(), 10, FIN - IZQ).length * 13.5 + VAO : 0) +
+      partir(aviso, 8.5, DER - M).length * 11.5 + 10;
+    const cabe = ABAJO - y - resto;
+    const grande = Math.min(310, cabe >= 170 ? Math.floor(cabe) : 310);
+    const peque = (grande - 10) / 2;
+    const x0 = (A4.ancho - grande - 10 - peque) / 2;
+    abrir(grande + PAD * 2);
+    const huecos = [
+      { x: x0, y, l: grande },
+      { x: x0 + grande + 10, y, l: peque },
+      { x: x0 + grande + 10, y: y + peque + 10, l: peque },
+    ];
+    fotos.slice(0, 3).forEach((f, i) => {
+      const h = huecos[i];
+      pdf.imagen(f.jpeg, f.lado, f.lado, h.x, h.y, h.l, h.l);
+      pdf.rect(h.x, h.y, h.l, h.l, { borde: doc.linha, grosor: 0.6 });
+      pdf.texto(h.x + 8, h.y + 16, f.titulo, { tam: 8, color: SUAVE });
+    });
+    y += grande;
+    cerrar();
+  }
 
   // —— lo que suma cada producto ——
-  pdf.texto(M, y, 'Procedimentos e produtos', { tam: 12, negrita: true });
-  y += 8;
+  abrir(60);
+  rotulo('Procedimentos e produtos');
   if (!tot.length) {
     y += 14;
-    pdf.texto(M, y, 'Nenhuma marcação ainda.', { tam: 10, color: SUAVE });
+    pdf.texto(IZQ, y, 'Nenhuma marcação ainda.', { tam: 10, color: SUAVE });
   }
   for (const t of tot) {
+    sigue(18);
     y += 18;
-    pdf.circulo(M + 4, y - 3.5, 4, { relleno: t.producto.color });
-    pdf.texto(M + 14, y, recortar(t.producto.nombre, 10, 180, true), { tam: 10, negrita: true });
+    pdf.circulo(IZQ + 4, y - 3.5, 4, { relleno: t.producto.color });
+    pdf.texto(IZQ + 14, y, recortar(t.producto.nombre, 10, 170, true), { tam: 10, negrita: true });
     const partes: string[] = [];
     const suyas = plan.marcas.filter((m) => m.producto === t.producto.id);
     const cuenta = (tipo: MarcaPlan['tipo']): number =>
@@ -122,7 +191,7 @@ export function informe(
     if (np) partes.push(`${np} ${np === 1 ? 'ponto' : 'pontos'}`);
     if (nl) partes.push(`${nl} ${nl === 1 ? 'linha' : 'linhas'}`);
     if (nz) partes.push(`${nz} ${nz === 1 ? 'região' : 'regiões'}`);
-    pdf.texto(M + 200, y, partes.join(' · '), { tam: 9.5, color: SUAVE });
+    pdf.texto(IZQ + 190, y, partes.join(' · '), { tam: 9.5, color: SUAVE });
     const derecha = [
       t.total != null ? cantidadTexto(t.total, t.producto.unidad) : '',
       t.envases && t.envase
@@ -131,82 +200,71 @@ export function informe(
     ]
       .filter(Boolean)
       .join('  ·  ');
-    pdf.texto(DER, y, derecha, { tam: 10, negrita: true, alinear: 'der' });
+    pdf.texto(FIN, y, derecha, { tam: 10, negrita: true, alinear: 'der' });
   }
-  y += 26;
+  cerrar();
 
   // —— marca a marca ——
-  const cols = { n: M, prod: M + 30, zona: M + 190, tipo: M + 320, cant: DER };
+  const cols = { n: IZQ, prod: IZQ + 30, zona: IZQ + 180, tipo: IZQ + 300, cant: FIN };
   const cabeceraTabla = (): void => {
-    pdf.texto(M, y, 'Detalhes', { tam: 12, negrita: true });
-    y += 18;
-    pdf.rect(M, y - 11, DER - M, 16, { relleno: '#f1efeb' });
-    const e = { tam: 8.5, negrita: true, color: SUAVE };
+    rotulo('Detalhes');
+    y += 13;
+    const e = { tam: 8.5, negrita: true, color: doc.texto };
     pdf.texto(cols.n + 4, y, 'Nº', e);
     pdf.texto(cols.prod, y, 'Procedimento', e);
     pdf.texto(cols.zona, y, 'Região', e);
     pdf.texto(cols.tipo, y, 'Marcação', e);
-    pdf.texto(cols.cant - 4, y, 'Quantidade', { ...e, alinear: 'der' });
-    y += 6;
+    pdf.texto(cols.cant, y, 'Quantidade', { ...e, alinear: 'der' });
+    y += 5;
+    pdf.linea(IZQ, y, FIN, y, doc.cor, 0.9);
   };
   const nums = numeros(plan.marcas);
-  if (plan.marcas.length) cabeceraTabla();
-  for (const m of plan.marcas) {
-    if (y + 16 > ABAJO) {
-      pdf.pagina();
-      y = 56;
-      cabeceraTabla();
-    }
-    y += 16;
-    const pr = PRODUCTO[m.producto];
-    pdf.circulo(cols.n + 9, y - 3.5, 7.5, { relleno: '#ffffff', borde: pr.color, grosor: 1.4 });
-    pdf.texto(cols.n + 9, y, String(nums.get(m.id)), { tam: 7.5, negrita: true, alinear: 'centro' });
-    pdf.texto(cols.prod, y, recortar(pr.nombre, 9.5, 154), { tam: 9.5 });
-    pdf.texto(cols.zona, y, m.zona ? nombreZona(m.zona) : '—', { tam: 9.5 });
-    pdf.texto(cols.tipo, y, tipoTexto(m), { tam: 9.5, color: SUAVE });
-    pdf.texto(cols.cant - 4, y, cantidadMarca(m), { tam: 9.5, alinear: 'der' });
-    if (m.nota) {
-      y += 12;
-      pdf.texto(cols.prod, y, m.nota, { tam: 8.5, color: SUAVE });
-    }
-    pdf.linea(M, y + 5, DER, y + 5, '#ece9e4', 0.4);
+  if (plan.marcas.length) {
+    abrir(80);
+    cabeceraTabla();
+    plan.marcas.forEach((m, i) => {
+      if (sigue(m.nota ? 32 : 20)) cabeceraTabla();
+      else if (i) pdf.linea(IZQ, y + 6.5, FIN, y + 6.5, doc.linha, 0.4);
+      y += 20;
+      const pr = PRODUCTO[m.producto];
+      pdf.circulo(cols.n + 9, y - 3.5, 7, { relleno: '#ffffff', borde: pr.color, grosor: 1.4 });
+      pdf.texto(cols.n + 9, y - 0.8, String(nums.get(m.id)), { tam: 7.5, negrita: true, alinear: 'centro' });
+      pdf.texto(cols.prod, y, recortar(pr.nombre, 9.5, 144), { tam: 9.5 });
+      pdf.texto(cols.zona, y, m.zona ? nombreZona(m.zona) : '—', { tam: 9.5 });
+      pdf.texto(cols.tipo, y, tipoTexto(m), { tam: 9.5, color: SUAVE });
+      pdf.texto(cols.cant, y, cantidadMarca(m), { tam: 9.5, alinear: 'der' });
+      if (m.nota) {
+        y += 12;
+        pdf.texto(cols.prod, y, recortar(m.nota, 8.5, FIN - cols.prod), { tam: 8.5, color: SUAVE });
+      }
+    });
+    cerrar();
   }
 
   // —— notas ——
   if (d.notas.trim()) {
-    y += 28;
-    if (y + 40 > ABAJO) {
-      pdf.pagina();
-      y = 60;
+    abrir(60);
+    rotulo('Observações');
+    for (const l of partir(d.notas.trim(), 10, FIN - IZQ)) {
+      sigue(14);
+      y += 13.5;
+      pdf.texto(IZQ, y, l, { tam: 10 });
     }
-    pdf.texto(M, y, 'Observações', { tam: 12, negrita: true });
-    y = pdf.parrafo(M, y + 18, d.notas.trim(), DER - M, { tam: 10 }) - 6;
+    cerrar();
   }
 
-  // —— aviso y firmas ——
-  y += 24;
-  if (y + 70 > ABAJO) {
+  // —— aviso ——
+  if (y + 40 > ABAJO) {
     pdf.pagina();
-    y = 60;
+    y = 40;
   }
-  y = pdf.parrafo(
-    M,
-    y,
-    aviso,
-    DER - M,
-    { tam: 8.5, color: SUAVE },
-  );
-  y += 34;
-  pdf.linea(M, y, M + 200, y, '#9a978f');
-  pdf.linea(DER - 200, y, DER, y, '#9a978f');
-  pdf.texto(M, y + 13, 'Assinatura do profissional', { tam: 8.5, color: SUAVE });
-  pdf.texto(DER - 200, y + 13, 'Assinatura do paciente', { tam: 8.5, color: SUAVE });
+  pdf.parrafo(M, y + 8, aviso, DER - M, { tam: 8.5, color: SUAVE });
 
   // —— pie de todas las páginas ——
   const n = pdf.total;
   for (let i = 0; i < n; i++) {
     pdf.irA(i);
-    pdf.linea(M, A4.alto - 40, DER, A4.alto - 40, LINEA, 0.4);
+    pdf.linea(M, A4.alto - 40, DER, A4.alto - 40, doc.linha, 0.4);
     pdf.texto(M, A4.alto - 26, `Planejamento facial${d.paciente ? ` · ${d.paciente}` : ''} · ${fechaTexto(d.fecha)}`, {
       tam: 8,
       color: SUAVE,

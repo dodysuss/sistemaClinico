@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { ApagarRegistro } from "../ApagarRegistro";
-import { Check, Copy, Loader2, Plus, QrCode, ShoppingBag, Undo2, X } from "lucide-react";
+import { Check, Copy, Loader2, Plus, Printer, QrCode, ShoppingBag, Undo2, X } from "lucide-react";
 import { api, formatCurrency, type Plano, type PlanoVendido } from "../../lib/api";
 import { diaBr, erroTexto, paraCentavos } from "../../lib/estetica";
 import { nomeDaForma } from "../../lib/pagamento";
+import { imprimirPlano } from "../../lib/ficha-a4";
 import { FormaPagamento, ReceberComo } from "../FormaPagamento";
 
 const STATUS: Record<PlanoVendido["status"], { l: string; c: string }> = {
@@ -266,7 +267,7 @@ export const PlanosPanel: React.FC<{ patientId: string; appointmentId?: string; 
                 </details>
               )}
 
-              <div className="asp-linha"><ApagarRegistro tipo="plano" id={v.id} nome={v.name} texto onApagado={() => { void load(); onChanged?.(); }} /></div>
+              <div className="asp-linha"><button type="button" className="btn btn-secondary btn-sm" onClick={() => !imprimirPlano(v, canMoney) && setErr("O navegador bloqueou a janela. Libere os pop-ups do sistema.")}><Printer size={14} /> Ver em PDF</button><ApagarRegistro tipo="plano" id={v.id} nome={v.name} texto onApagado={() => { void load(); onChanged?.(); }} /></div>
               {isGestao && v.status !== "cancelado" && (
                 <div className="asp-linha">
                   <button

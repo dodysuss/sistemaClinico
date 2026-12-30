@@ -1,3 +1,4 @@
+import type { DocumentoClinica } from './figuras/estetica/informe';
 import type { EntornoEstetica } from './figuras/estetica/entorno';
 import { desembalar, embalar } from './figuras/estetica/busto/embalar';
 import { leerPlan, registrarServicios, type Plan, type Servicio } from './figuras/estetica/plan';
@@ -14,6 +15,8 @@ export interface Ponte {
   temRosto: boolean;
   /** os serviços da clínica, que também são opções de marcação */
   servicos: Servicio[];
+  /** nome da clínica e cores do PDF */
+  documento?: DocumentoClinica;
   salvarPlano(p: Plan): void;
   lerRosto(): Promise<ArrayBuffer>;
   salvarRosto(b: Uint8Array): Promise<void>;
@@ -32,6 +35,7 @@ export const entornoDaFicha = (p: Ponte): EntornoEstetica => {
   // antes de ler o planejamento: as marcações deles só valem com os serviços já conhecidos
   registrarServicios(p.servicos ?? []);
   return {
+  documento: p.documento,
   relieve: '',
   fotos: '',
   privacidad:

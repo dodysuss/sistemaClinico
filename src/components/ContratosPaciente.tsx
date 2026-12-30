@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { FilePlus2, Loader2, Printer, Send } from "lucide-react";
 import { api, formatCurrency, formatDateBr, type AssinaturaEnvio, type Contract, type ContractClinic, type ContractDetail, type VendaSemContrato } from "../lib/api";
-import { openContract, textoDoContrato } from "../lib/contrato-a4";
+import { openContract } from "../lib/contrato-a4";
+import { enviarContrato } from "../lib/enviar-contrato";
 import { erroTexto } from "../lib/estetica";
 import { ContractView } from "../pages/AdminContratos";
 import { AvisoDeEnvio } from "./AvisoDeEnvio";
@@ -55,7 +56,9 @@ export const ContratosPaciente: React.FC<{ patientId: string; onEnviado: () => v
     });
   const enviar = (id: string) =>
     com(id, async (c, clinic) => {
-      setEnvio(await api.assinaturas.criar({ patientId, title: `Contrato ${c.number}: ${c.title}`.slice(0, 140), days: 7, text: textoDoContrato(c, clinic), assinadoPelaClinica: Boolean(clinic?.assinatura) }));
+      const r = await enviarContrato(c, clinic);
+      if (!r) return;
+      setEnvio(r);
       onEnviado();
     });
 
@@ -88,7 +91,7 @@ export const ContratosPaciente: React.FC<{ patientId: string; onEnviado: () => v
                 <button type="button" className="btn btn-secondary btn-sm" disabled={Boolean(busy)} onClick={() => com(c.id, (x, clinic) => setAberto({ c: x, clinic }))}>Ver contrato</button>
                 <button type="button" className="btn btn-ghost btn-sm" disabled={Boolean(busy)} onClick={() => com(c.id, (x, clinic) => { if (!openContract(x, clinic)) throw new Error("O navegador bloqueou a janela. Libere os pop-ups do sistema."); })}><Printer size={14} /> Imprimir</button>
                 {c.status !== "cancelado" && (
-                  <button type="button" className="btn btn-ghost btn-sm" disabled={Boolean(busy)} onClick={() => { if (window.confirm("Mandar este contrato para o paciente assinar pelo WhatsApp?")) enviar(c.id); }}>
+                  <button type="button" className="btn btn-primary btn-sm" disabled={Boolean(busy)} onClick={() => enviar(c.id)}>
                     {busy === c.id ? <Loader2 size={14} className="wa-spin" /> : <Send size={14} />} Enviar para assinar
                   </button>
                 )}

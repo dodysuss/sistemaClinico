@@ -1,5 +1,6 @@
 import { InjectionToken } from '@angular/core';
 import type { Busto } from './busto/tipos';
+import type { DocumentoClinica } from './informe';
 import type { Plan } from './plan';
 
 // O que liga a ferramenta à ficha: onde ficam o planejamento e o rosto do paciente.
@@ -10,6 +11,8 @@ export interface EntornoEstetica {
   readonly privacidad: string;
   /** o planejamento aberto e para onde vai cada mudança */
   readonly plan: Plan;
+  /** nome da clínica e cores do PDF */
+  readonly documento?: DocumentoClinica;
   guardarPlan(p: Plan): void;
   /** si se ofrece guardar también las fotos con la cara, lo que se dice de ellas; vacío, no se ofrece (las sube cara/fotos-cara.ts a un servidor propio) */
   readonly fotos: string;
