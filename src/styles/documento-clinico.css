@@ -107,9 +107,9 @@
 .dc-logo-centro .dc-head, .dc-logo-centro .dc-brand { flex-direction: column; align-items: center; gap: 8px; text-align: center; }
 .dc-logo-centro .dc-contato { text-align: center; }
 .dc-sheet .dc-paciente { gap: calc(var(--doc-vao) * 0.7) 24px; padding: 0; border-radius: 10px; background: none; }
-.dc-caixas-contorno .dc-paciente, .dc-caixas-fundo .dc-paciente { padding: var(--doc-caixa) calc(var(--doc-caixa) + 4px); }
+.dc-caixas-antigo .dc-paciente, .dc-caixas-contorno .dc-paciente, .dc-caixas-fundo .dc-paciente { padding: var(--doc-caixa) calc(var(--doc-caixa) + 4px); }
 .dc-caixas-contorno .dc-paciente { border: 1px solid var(--doc-linha); }
-.dc-caixas-fundo .dc-paciente { background: var(--doc-suave); }
+.dc-caixas-antigo .dc-paciente, .dc-caixas-fundo .dc-paciente { background: var(--doc-suave); }
 .dc-sheet :is(.dc-paciente dt, .dc-body section h2, .dc-uso) { font-size: calc(12.5px * var(--doc-escala)); letter-spacing: 0; text-transform: none; }
 .dc-sheet .dc-body section h2 { color: var(--doc-texto); }
 .dc-sheet .dc-body { gap: var(--doc-vao); }

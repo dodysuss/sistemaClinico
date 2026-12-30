@@ -6,7 +6,7 @@ import { contraste, misturar, ateLer } from "./paleta";
 export type AparenciaDocs = {
   topo: "linha" | "faixa" | "simples";
   cor: string;
-  caixas: "sem" | "contorno" | "fundo";
+  caixas: "antigo" | "sem" | "contorno" | "fundo";
   tamanhoCaixa: "pequena" | "media" | "grande";
   espaco: "junto" | "normal" | "amplo";
   resumo: boolean;
@@ -17,7 +17,7 @@ export type AparenciaDocs = {
   rodape: string;
 };
 /** Igual ao padrão do servidor (server/aparencia-docs.mjs). */
-export const APARENCIA_PADRAO: AparenciaDocs = { topo: "linha", cor: "#6b4bb8", caixas: "sem", tamanhoCaixa: "media", espaco: "amplo", resumo: false, letra: "moderna", tamanhoLetra: "media", logo: "esquerda", tamanhoLogo: "media", rodape: "" };
+export const APARENCIA_PADRAO: AparenciaDocs = { topo: "linha", cor: "#6b4bb8", caixas: "antigo", tamanhoCaixa: "media", espaco: "normal", resumo: true, letra: "moderna", tamanhoLetra: "media", logo: "esquerda", tamanhoLogo: "media", rodape: "" };
 
 export type ClinicaDoc = { name: string; logoUrl?: string; phone?: string; email?: string; address?: string } | null;
 let atual: AparenciaDocs = APARENCIA_PADRAO;
@@ -39,7 +39,7 @@ export function varsDosDocs(a: AparenciaDocs = atual): Record<string, string> {
     "--doc-cor": a.cor,
     "--doc-texto": texto,
     "--doc-sobre": contraste("#ffffff", a.cor) >= 4.5 ? "#ffffff" : "#17121f",
-    "--doc-suave": misturar(a.cor, "#ffffff", 0.94),
+    "--doc-suave": misturar(a.cor, "#ffffff", 0.88),
     "--doc-linha": misturar(a.cor, "#d9d6df", 0.8),
     "--doc-letra": a.letra === "classica" ? "Georgia, 'Times New Roman', serif" : "'Plus Jakarta Sans', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
     "--doc-escala": String([0.92, 1, 1.1][PASSO[a.tamanhoLetra]]),
@@ -81,6 +81,15 @@ const CSS = `
   .caixas-contorno .caixa, .caixas-fundo .caixa { padding: var(--doc-caixa) calc(var(--doc-caixa) + 4px); border-radius: 10px; }
   .caixas-contorno .caixa { border: 1px solid var(--doc-linha); }
   .caixas-fundo .caixa { background: var(--doc-suave); }
+  /* Modelo antigo: quadros separados, de canto redondo, com fundo leve na cor da clínica. */
+  .caixas-antigo .caixa { padding: var(--doc-caixa) calc(var(--doc-caixa) + 2px); border: 1px solid var(--doc-linha); border-radius: 14px; background: var(--doc-suave); break-inside: avoid; }
+  .caixas-antigo .titulo { display: flex; flex-direction: column-reverse; padding: 18px 22px; border: 1px solid var(--doc-linha); border-radius: 14px; background: var(--doc-suave); }
+  .caixas-antigo .titulo h1 { font-size: 1.5em; }
+  .caixas-antigo .titulo div { margin: 0 0 4px; font-size: 0.82em; letter-spacing: 0.06em; text-transform: uppercase; }
+  .caixas-antigo h3 { padding-left: 10px; border-left: 3px solid var(--doc-cor); }
+  .caixas-antigo thead th { background: var(--doc-suave); }
+  .caixas-antigo thead th:first-child { border-top-left-radius: 10px; }
+  .caixas-antigo thead th:last-child { border-top-right-radius: 10px; }
   .caixa p:last-child { margin: 0; }
   h2, h3 { margin: calc(var(--doc-vao) + 4px) 0 8px; font-size: 1.08em; line-height: 1.35; color: var(--doc-texto); break-after: avoid; }
   p { margin: 0 0 10px; orphans: 3; widows: 3; }

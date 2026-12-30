@@ -2201,7 +2201,7 @@ try {
 
   await test("Aparência dos documentos: só a gestão muda, confere as opções e o recibo aceita todas", async () => {
     const { documentos: padrao } = (await dono("GET", "/configuracoes")).json;
-    assert.equal(padrao.caixas, "sem");
+    assert.equal(padrao.caixas, "antigo");
     assert.equal((await rec("PUT", "/configuracoes/documentos", { cor: "#112233" })).status, 403);
     assert.equal((await dono("PUT", "/configuracoes/documentos", { cor: "red;}" })).code, "INVALID_COLOR");
     assert.equal((await dono("PUT", "/configuracoes/documentos", { topo: "outro" })).code, "INVALID_OPTION");

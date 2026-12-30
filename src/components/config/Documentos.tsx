@@ -74,7 +74,7 @@ export const Documentos: React.FC<PainelProps> = ({ dados, onDados, avisar }) =>
         <section className="panel cf-cartao">
           <h3>Caixas e espaço</h3>
           <div className="es-campos">
-            {escolha("caixas", "Estilo das caixas", [["sem", "Sem caixas, só o texto"], ["contorno", "Com contorno fino"], ["fundo", "Com fundo claro"]])}
+            {escolha("caixas", "Estilo das caixas", [["antigo", "Modelo antigo"], ["sem", "Sem caixas, só o texto"], ["contorno", "Com contorno fino"], ["fundo", "Com fundo claro"]])}
             {escolha("tamanhoCaixa", "Tamanho das caixas", TAMANHOS, "Vale também para a altura das linhas das tabelas.")}
             {escolha("espaco", "Espaço entre as partes", [["junto", "Pouco"], ["normal", "Médio"], ["amplo", "Bastante"]])}
           </div>

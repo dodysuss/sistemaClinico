@@ -7,7 +7,7 @@ import { decryptSecret, encryptSecret } from "./secrets.mjs";
 
 const OPCOES = {
   topo: ["linha", "faixa", "simples"],
-  caixas: ["sem", "contorno", "fundo"],
+  caixas: ["antigo", "sem", "contorno", "fundo"],
   tamanhoCaixa: ["pequena", "media", "grande"],
   espaco: ["junto", "normal", "amplo"],
   letra: ["moderna", "classica"],
@@ -16,7 +16,7 @@ const OPCOES = {
   tamanhoLogo: ["pequena", "media", "grande"],
 };
 /** Igual ao padrão da tela (src/lib/aparencia.ts). */
-const PADRAO = { topo: "linha", cor: "#6b4bb8", caixas: "sem", tamanhoCaixa: "media", espaco: "amplo", resumo: false, letra: "moderna", tamanhoLetra: "media", logo: "esquerda", tamanhoLogo: "media", rodape: "" };
+const PADRAO = { topo: "linha", cor: "#6b4bb8", caixas: "antigo", tamanhoCaixa: "media", espaco: "normal", resumo: true, letra: "moderna", tamanhoLetra: "media", logo: "esquerda", tamanhoLogo: "media", rodape: "" };
 const COR = /^#[0-9a-f]{6}$/i;
 
 export const aparenciaDocs = (clinic) => ({ ...PADRAO, ...safeJsonParse(clinic?.docs_aparencia_json, {}) });
