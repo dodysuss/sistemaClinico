@@ -21,7 +21,7 @@ import { assinaturaDaClinica } from "./aparencia-docs.mjs";
 import { createActiveClinicMiddleware, createRequireAuth, hasAccess, hasClinicalAccess } from "./auth.mjs";
 import { clausulasPadrao, marcarEscolhas } from "./contrato-texto.mjs";
 import { ensureColumn, makeId, safeJsonParse } from "./db.mjs";
-import { clinicaDoContrato, formatContract } from "./routes-gestao.mjs";
+import { clinicaDoContrato, formatContract, pagamentosDaVenda } from "./routes-gestao.mjs";
 import { lerCombinado, venderAssinado } from "./vendas.mjs";
 import { decryptSecret, encryptSecret } from "./secrets.mjs";
 import { validCpf } from "./documentos-br.mjs";
@@ -246,18 +246,22 @@ export function createAssinaturas(db, { dir, wa, team }) {
     if (resta <= 0) throw falha(409, "O primeiro vencimento combinado já passou. Envie o orçamento de novo pela ficha, com outra data.", "INVALID_DATE");
     return Math.min(dias, resta);
   };
-  /** A venda e o contrato como vão ficar. Nada fica gravado: a transação é sempre desfeita. */
-  const previaDoOrcamento = (req, o, combinado, clausulas) => {
+  /** Faz a venda, lê o que interessa e desfaz: nada fica gravado. */
+  const comVendaDesfeita = (ler) => {
     db.exec("BEGIN IMMEDIATE");
     try {
-      // Recusado antes pode ser mandado de novo.
-      db.prepare("UPDATE proposals SET status = 'sent' WHERE id = ? AND status = 'declined'").run(o.id);
-      const { contractId } = venderAssinado(db, req, o.id, combinado, clausulas);
-      return formatContract(db, db.prepare("SELECT * FROM contracts WHERE id = ?").get(contractId), { detail: true });
+      return ler();
     } finally {
       db.exec("ROLLBACK");
     }
   };
+  /** A venda e o contrato como vão ficar. */
+  const previaDoOrcamento = (req, o, combinado, clausulas) => comVendaDesfeita(() => {
+    // Recusado antes pode ser mandado de novo.
+    db.prepare("UPDATE proposals SET status = 'sent' WHERE id = ? AND status = 'declined'").run(o.id);
+    const { contractId } = venderAssinado(db, req, o.id, combinado, clausulas);
+    return formatContract(db, db.prepare("SELECT * FROM contracts WHERE id = ?").get(contractId), { detail: true });
+  });
   admin.post("/orcamento/:id/previa", comErro((req, res) => {
     const o = orcamentoDe(req, req.params.id);
     const combinado = lerCombinado(req.body, o.final_cents);
@@ -303,6 +307,9 @@ export function createAssinaturas(db, { dir, wa, team }) {
     const o = b.proposalId ? orcamentoDe(req, b.proposalId) : null;
     if (o && (o.patient_id !== p.id || kind !== "texto")) throw falha(400, "O orçamento não é deste paciente.", "INVALID_PROPOSAL");
     const aceite = o && { combinado: lerCombinado(b.pagamento, o.final_cents), clausulas: clausulasPadrao(req.clinic, "paciente") };
+    if (o && db.prepare("SELECT 1 FROM contracts WHERE proposal_id = ? AND previa_json != '' AND status = 'rascunho'").get(o.id)) {
+      throw falha(409, "O paciente já assinou este orçamento. Falta a gestão aprovar o documento.", "ALREADY_SIGNED");
+    }
     if (o) {
       // Confere já, com o acesso e o limite de desconto de quem manda, o que a assinatura vai criar.
       previaDoOrcamento(req, o, aceite.combinado, aceite.clausulas);
@@ -425,7 +432,10 @@ export function createAssinaturas(db, { dir, wa, team }) {
     const o = db.prepare("SELECT sale_id, status FROM proposals WHERE id = ?").get(r.proposal_id);
     if (!o || o.sale_id || o.status === "declined") throw falha(409, "Este orçamento não está mais aberto. Fale com a clínica.", "PROPOSAL_CLOSED");
   };
-  /** Assinou o orçamento: cria a venda e o contrato em nome de quem enviou. A assinatura já está salva: se isto falhar, a equipe vende pela ficha. */
+  /**
+   * Assinou o orçamento: o contrato nasce em rascunho, em nome de quem enviou, e espera a gestão aprovar. Só então entram a venda
+   * e as parcelas. A assinatura já está salva: se isto falhar, a equipe vende pela ficha.
+   */
   const aceitarOrcamento = (req, r) => {
     const clinic = db.prepare("SELECT * FROM clinics WHERE id = ?").get(r.clinic_id);
     const quem = Object.create(req, {
@@ -433,23 +443,26 @@ export function createAssinaturas(db, { dir, wa, team }) {
       user: { value: { id: r.created_by_user, name: r.created_by } },
     });
     const agora = new Date().toISOString();
+    const o = db.prepare("SELECT * FROM proposals WHERE id = ?").get(r.proposal_id);
+    db.prepare("UPDATE proposals SET status = 'accepted', accepted_at = COALESCE(accepted_at, ?), updated_at = ? WHERE id = ?").run(agora, agora, o.id);
     try {
-      const o = db.prepare("SELECT * FROM proposals WHERE id = ?").get(r.proposal_id);
       const { combinado, clausulas } = safeJsonParse(o.aceite_json, {});
-      transacao(db, () => {
+      const { linha, pagamentos } = comVendaDesfeita(() => {
         const { contractId } = venderAssinado(db, quem, o.id, combinado, clausulas);
-        db.prepare("UPDATE signature_requests SET contract_id = ? WHERE id = ?").run(contractId, r.id);
-        const p = db.prepare("SELECT stage, stage_history_json FROM patients WHERE id = ?").get(r.patient_id);
-        if (p.stage !== "active_patient") {
-          const historia = [...safeJsonParse(p.stage_history_json, []), { stage: "active_patient", at: agora, note: `Assinou o orçamento "${o.title}"` }];
-          db.prepare("UPDATE patients SET stage = 'active_patient', stage_history_json = ?, updated_at = ? WHERE id = ?").run(JSON.stringify(historia), agora, r.patient_id);
-        }
+        const linha = db.prepare("SELECT * FROM contracts WHERE id = ?").get(contractId);
+        return { linha, pagamentos: pagamentosDaVenda(db, linha) };
       });
-      dispatchWebhookEvent(db, r.clinic_id, "proposal.accepted", { proposalId: o.id, patientId: r.patient_id, finalCents: o.final_cents })?.catch?.(() => {});
+      Object.assign(linha, { status: "rascunho", activated_at: null, sale_id: null, proposal_id: o.id, previa_json: JSON.stringify(pagamentos) });
+      transacao(db, () => {
+        // Contrato feito à mão para este orçamento continua sendo ele.
+        const colunas = Object.keys(linha);
+        db.prepare(`INSERT INTO contracts (${colunas.join(", ")}) VALUES (${colunas.map(() => "?").join(", ")}) ON CONFLICT(id) DO UPDATE SET previa_json = excluded.previa_json, updated_at = excluded.updated_at`).run(...Object.values(linha));
+        db.prepare("UPDATE signature_requests SET contract_id = ? WHERE id = ?").run(linha.id, r.id);
+      });
     } catch (e) {
-      console.error("[pulso] orçamento assinado não virou venda:", e?.message);
-      db.prepare("UPDATE proposals SET status = 'accepted', accepted_at = COALESCE(accepted_at, ?), updated_at = ? WHERE id = ?").run(agora, agora, r.proposal_id);
+      console.error("[pulso] orçamento assinado ficou sem o contrato em rascunho:", e?.message);
     }
+    dispatchWebhookEvent(db, r.clinic_id, "proposal.accepted", { proposalId: o.id, patientId: r.patient_id, finalCents: o.final_cents })?.catch?.(() => {});
   };
   const exigeChave = (req, r) => {
     const chave = String(req.headers["x-assinatura-chave"] || "");

@@ -9,7 +9,7 @@ import { Janela } from "./Janela";
 
 const FORMAS = [["pix", "Pix"], ["cartao_credito", "Cartão de crédito"], ["cartao_debito", "Cartão de débito"], ["dinheiro", "Dinheiro"], ["transferencia", "Transferência"]] as const;
 
-/** Combina o pagamento e manda o orçamento: quando o paciente assina, nascem a venda e o contrato. */
+/** Combina o pagamento e manda o orçamento: quando o paciente assina, nasce o contrato em rascunho; a venda entra quando a gestão aprova. */
 export const EnviarOrcamento: React.FC<{ patientId: string; orcamento: OrcamentoParaAssinar; onClose: () => void; onEnviado: () => void }> = ({ patientId, orcamento: o, onClose, onEnviado }) => {
   const [method, setMethod] = useState("pix");
   const [parcelas, setParcelas] = useState("1");
@@ -48,7 +48,7 @@ export const EnviarOrcamento: React.FC<{ patientId: string; orcamento: Orcamento
         {envio ? (
           <>
             <AvisoDeEnvio envio={envio} />
-            <p className="field-hint">Quando o paciente assinar, a venda e o contrato aparecem sozinhos no sistema.</p>
+            <p className="field-hint">Quando o paciente assinar, o contrato aparece em rascunho na tela Hoje. A venda e as parcelas entram depois que você aprovar.</p>
           </>
         ) : (
           <>

@@ -2124,7 +2124,17 @@ try {
     const pv = (await rec("POST", "/planos/vendas", { patientId: pid, planId: plano.id, installments: 2, firstPaid: true, method: "pix" })).json.venda;
     let [ct] = (await ler()).contracts;
     assert.match(ct.title, /^Contrato – .+ – \d{2}\/\d{2}\/\d{4}$/);
-    assert.deepEqual([ct.descricao, ct.status, ct.totalCents, ct.paidCents, ct.origem, ct.sessions.total], ["Plano Contrato", "ativo", 50000, 25000, "plano", 5]);
+    assert.deepEqual([ct.descricao, ct.status, ct.totalCents, ct.paidCents, ct.origem, ct.sessions.total], ["Plano Contrato", "rascunho", 50000, 25000, "plano", 5]);
+    // Nasce em rascunho: só a gestão aprova.
+    const aprovar = async (id) => { const r = await dono("POST", `/contracts/${id}/status`, { status: "ativo" }); assert.equal(r.status, 200, JSON.stringify(r.json)); return r.json; };
+    assert.equal((await rec("GET", "/contracts/pendentes")).status, 403);
+    assert.equal((await rec("POST", `/contracts/${ct.id}/status`, { status: "ativo" })).status, 403);
+    assert.ok((await dono("GET", "/contracts/pendentes")).json.contracts.some((c) => c.id === ct.id));
+    const lancados = () => db.prepare("SELECT COUNT(*) AS n FROM transactions WHERE patient_id = ?").get(pid).n;
+    const antes = lancados();
+    assert.equal((await aprovar(ct.id)).contract.status, "ativo");
+    assert.equal(lancados(), antes, "a venda já tinha as parcelas: aprovar não repete");
+    assert.ok(!(await dono("GET", "/contracts/pendentes")).json.contracts.some((c) => c.id === ct.id));
     const det = (await rec("GET", `/contracts/${ct.id}`)).json.contract;
     assert.deepEqual(det.schedule.map((t) => [t.status, t.amountCents]), [["paid", 25000], ["pending", 25000]]);
     assert.equal((await rec("POST", `/contracts/${ct.id}/status`, { status: "cancelado" })).code, "CONTRACT_FROM_SALE");
@@ -2136,16 +2146,16 @@ try {
 
     const s = await rec("POST", "/caixa/vendas", { patientId: pid, itens: [{ kind: "servico", id: servico.id, qty: 1 }], pagamentos: [], emAberto: true });
     assert.equal(s.status, 201, JSON.stringify(s.json));
-    assert.equal((await ler()).contracts.find((c) => c.status === "ativo").origem, "venda");
+    assert.equal((await ler()).contracts.find((c) => c.status === "rascunho").origem, "venda");
     await rec("POST", `/caixa/vendas/${s.json.venda.id}/desfazer`, {});
-    assert.equal((await ler()).contracts.filter((c) => c.status === "ativo").length, 0);
+    assert.equal((await ler()).contracts.filter((c) => c.status !== "cancelado").length, 0);
 
     const o = (await dono("POST", `/patients/${pid}/proposals`, { title: "Orçamento com pacote", items: [{ name: pacote.name, qty: 2, unitCents: 50000, planId: pacote.id }, { name: servico.name, qty: 1, unitCents: 10000, serviceId: servico.id }, { name: "Alheio", qty: 1, unitCents: 0, planId: "nao-existe" }], depositCents: 0 })).json.proposal;
     const v = await rec("POST", `/caixa/orcamentos/${o.id}/vender`, { pagamentos: [{ method: "pix", amountCents: 55000 }], emAberto: true });
     assert.equal(v.status, 201, JSON.stringify(v.json));
     const doPacote = (await rec("GET", `/planos/vendas?patientId=${pid}`)).json.vendas.find((x) => x.status === "ativo");
     assert.deepEqual([doPacote.kind, doPacote.naVenda, doPacote.items[0].sessions, doPacote.finalCents, doPacote.paidCents], ["pacote", true, 10, 100000, 50000]);
-    const ativo = (await ler()).contracts.filter((c) => c.status === "ativo");
+    const ativo = (await ler()).contracts.filter((c) => c.status === "rascunho");
     assert.equal(ativo.length, 1, "um contrato só para o orçamento todo");
     assert.equal(ativo[0].items.reduce((n, i) => n + i.totalCents, 0), 110000);
     await rec("POST", `/planos/vendas/${doPacote.id}/usar`, { itemId: doPacote.items[0].id });
@@ -2165,7 +2175,7 @@ try {
     assert.equal((await ler()).semContrato.length, 0);
   });
 
-  await test("Orçamento assinado pelo paciente vira venda parcelada e contrato, sem segunda assinatura", async () => {
+  await test("Orçamento assinado fica em rascunho; a gestão aprova e nascem a venda parcelada e o contrato", async () => {
     const pid = await paciente("Olga Orçamento", { cpf: "", birthDate: "1988-04-12" });
     const criar = async () => (await dono("POST", `/patients/${pid}/proposals`, { title: "Protocolo fictício", items: [{ name: servico.name, qty: 2, unitCents: 50000, serviceId: servico.id }] })).json.proposal;
     const quantos = () => ["sales", "contracts", "transactions"].map((t) => db.prepare(`SELECT COUNT(*) AS n FROM ${t} WHERE patient_id = ?`).get(pid).n);
@@ -2209,11 +2219,33 @@ try {
     assert.deepEqual(quantos(), [0, 0, 0], "só ler não cria venda");
     const ok = await pub(novo.token, "/assinar", dados, chave);
     assert.equal(ok.status, 201, JSON.stringify(ok.json));
+    assert.deepEqual(quantos(), [0, 1, 0], "assinado: só o contrato em rascunho, sem venda nem cobrança");
+    assert.deepEqual({ ...situacao(o.id) }, { status: "accepted", sale_id: null });
+    const doDia = async () => (await dono("GET", "/contracts/pendentes")).json.contracts.filter((c) => c.patientId === pid && c.esperaVenda);
+    const [rasc] = await doDia();
+    assert.deepEqual([rasc.status, rasc.esperaVenda, rasc.totalCents, rasc.assinaturaId], ["rascunho", true, 100000, novo.id]);
+    const previsto = (await dono("GET", `/contracts/${rasc.id}`)).json.contract;
+    assert.deepEqual([previsto.schedule.map((x) => x.amountCents), previsto.combinado], [[10000, 30000, 30000, 30000], pagamento]);
+    if (!(await rec("GET", "/caixa")).json.caixa) await rec("POST", "/caixa/abrir", { openingCents: 0 });
+    assert.equal((await rec("POST", `/caixa/orcamentos/${o.id}/vender`, { pagamentos: [], emAberto: true })).code, "AWAITING_APPROVAL");
+    assert.equal((await rec("POST", "/assinaturas", { patientId: pid, title: "Orçamento e contrato", days: 7, text: "Orçamento, contrato e termos.", proposalId: o.id, pagamento })).code, "ALREADY_SIGNED");
+    assert.equal((await dono("DELETE", `/contracts/${rasc.id}`)).code, "CONTRACT_SIGNED");
+    assert.equal((await rec("POST", `/contracts/${rasc.id}/status`, { status: "ativo" })).status, 403);
+    // Aprovado 5 dias depois: as datas são as do documento, contadas da assinatura.
+    const assinou = new Date(Date.now() - 5 * 86400000).toISOString();
+    const hora = db.prepare("SELECT signed_at AS v FROM signature_requests WHERE id = ?").get(novo.id).v;
+    db.prepare("UPDATE signature_requests SET signed_at = ? WHERE id = ?").run(assinou, novo.id);
+    const aprovado = await dono("POST", `/contracts/${rasc.id}/status`, { status: "ativo" });
+    db.prepare("UPDATE signature_requests SET signed_at = ? WHERE id = ?").run(hora, novo.id);
+    assert.equal(aprovado.status, 200, JSON.stringify(aprovado.json));
     assert.deepEqual(quantos(), [1, 1, 4]);
+    assert.equal((await doDia()).length, 0);
+    assert.equal(aprovado.json.contract.schedule[0].dueDate, new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date(assinou)));
     assert.equal(situacao(o.id).status, "accepted");
     const saleId = situacao(o.id).sale_id;
     const [ct] = (await rec("GET", `/contracts?patientId=${pid}`)).json.contracts;
     assert.deepEqual([ct.status, ct.totalCents, ct.paidCents, ct.installments, Boolean(ct.assinadoEm)], ["ativo", 100000, 0, 4, true]);
+    assert.equal((await dono("GET", `/patients/${pid}`)).json.patient.stage, "active_patient");
     assert.equal(ct.assinaturaId, novo.id);
     const prova = (await dono("GET", `/assinaturas/${novo.id}/comprovante`)).json;
     assert.deepEqual([prova.rubrica, prova.integro], [true, true]);
@@ -2257,8 +2289,21 @@ try {
     const o3 = await criar();
     const l4 = await mandar(o3, { method: "cartao_credito", parcelas: 10, entradaCents: 0, primeira: "" });
     assert.equal((await pub(l4.token, "/assinar", dados, await entrar(l4.token))).status, 201);
+    const [r3] = await doDia();
+    assert.equal((await dono("POST", `/contracts/${r3.id}/status`, { status: "ativo" })).status, 200);
     const cartao = db.prepare("SELECT amount_cents AS v, installments AS n, method AS m FROM transactions WHERE sale_id = ?").all(situacao(o3.id).sale_id);
     assert.deepEqual(cartao.map((x) => ({ ...x })), [{ v: 100000, n: 10, m: "cartao_credito" }]);
+
+    // Desfazer a venda cancela o contrato junto. Recusar o rascunho não cria venda.
+    assert.equal((await rec("POST", `/caixa/vendas/${situacao(o3.id).sale_id}/desfazer`, {})).status, 200);
+    assert.equal(db.prepare("SELECT status FROM contracts WHERE id = ?").get(r3.id).status, "cancelado");
+    const o5 = await criar();
+    const l6 = await mandar(o5);
+    assert.equal((await pub(l6.token, "/assinar", dados, await entrar(l6.token))).status, 201);
+    const [r5] = await doDia();
+    assert.equal((await dono("POST", `/contracts/${r5.id}/status`, { status: "cancelado" })).status, 200);
+    assert.deepEqual({ ...situacao(o5.id) }, { status: "declined", sale_id: null });
+    assert.equal((await doDia()).length, 0);
 
     // Se a venda não puder nascer, a assinatura fica guardada e a equipe vende pela ficha.
     const o4 = await criar();

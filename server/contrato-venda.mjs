@@ -54,7 +54,7 @@ function doPlano(db, clinicId, id) {
   return { coluna: "patient_plan_id", patientId: v.patient_id, em: v.created_at, total: v.final_cents, items: its.map((i, n) => itemDe(i.serviceId, i.name, i.sessions, nets[n])), ate: v.expires_on, title: v.name };
 }
 
-/** Cria o contrato da venda ou devolve o que já existe. `saleId` ou `patientPlanId`. */
+/** Cria o contrato da venda, em rascunho até a gestão aprovar, ou devolve o que já existe. `saleId` ou `patientPlanId`. */
 export function contratoDaVenda(db, req, { saleId, patientPlanId, proposalId = null, clausulas = null }) {
   const clinicId = req.clinic.id;
   let id = saleId || patientPlanId;
@@ -69,7 +69,7 @@ export function contratoDaVenda(db, req, { saleId, patientPlanId, proposalId = n
   // Contrato feito à mão para o mesmo orçamento: continua sendo ele, agora ligado à venda.
   const doOrcamento = proposalId && db.prepare("SELECT id FROM contracts WHERE clinic_id = ? AND proposal_id = ? AND status IN ('rascunho', 'ativo') ORDER BY created_at DESC").get(clinicId, proposalId);
   if (doOrcamento) {
-    db.prepare("UPDATE contracts SET sale_id = ?, status = 'ativo', activated_at = COALESCE(activated_at, ?), updated_at = ? WHERE id = ?").run(id, agora, agora, doOrcamento.id);
+    db.prepare("UPDATE contracts SET sale_id = ?, updated_at = ? WHERE id = ?").run(id, agora, doOrcamento.id);
     return doOrcamento.id;
   }
   const doServico = db.prepare("SELECT valid_days FROM services WHERE id = ? AND clinic_id = ?");
@@ -82,9 +82,9 @@ export function contratoDaVenda(db, req, { saleId, patientPlanId, proposalId = n
   const contrato = makeId("ct");
   const dia = diaDe(d.em);
   db.prepare(`
-    INSERT INTO contracts (id, clinic_id, number, kind, title, patient_id, items_json, total_cents, installments, first_due_date, method, starts_on, ends_on, status, activated_at, created_at, updated_at, clausulas_json, ${d.coluna})
-    VALUES (?, ?, ?, 'paciente', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ativo', ?, ?, ?, ?, ?)
-  `).run(contrato, clinicId, nextNumber(db, clinicId), (d.title || "Prestação de serviços").slice(0, 180), d.patientId, JSON.stringify(d.items), d.total, Math.max(1, new Set(txs.map((t) => t.due_date)).size), txs[0]?.due_date || dia, txs[0]?.method || "pix", dia, d.ate || fimDoContrato(dia, d.items), agora, agora, agora, JSON.stringify(clausulas || clausulasPadrao(req.clinic, "paciente")), id);
+    INSERT INTO contracts (id, clinic_id, number, kind, title, patient_id, items_json, total_cents, installments, first_due_date, method, starts_on, ends_on, status, created_at, updated_at, clausulas_json, ${d.coluna})
+    VALUES (?, ?, ?, 'paciente', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'rascunho', ?, ?, ?, ?)
+  `).run(contrato, clinicId, nextNumber(db, clinicId), (d.title || "Prestação de serviços").slice(0, 180), d.patientId, JSON.stringify(d.items), d.total, Math.max(1, new Set(txs.map((t) => t.due_date)).size), txs[0]?.due_date || dia, txs[0]?.method || "pix", dia, d.ate || fimDoContrato(dia, d.items), agora, agora, JSON.stringify(clausulas || clausulasPadrao(req.clinic, "paciente")), id);
   audit(db, req, "contract.created", { meta: { contractId: contrato, kind: "paciente", origem: d.coluna } });
   return contrato;
 }
@@ -94,7 +94,7 @@ export function cancelarContratoDaVenda(db, clinicId, { saleId, patientPlanId })
   const agora = agoraIso();
   const [coluna, id] = saleId ? ["sale_id", saleId] : ["patient_plan_id", patientPlanId];
   // O que existia antes da venda volta a ser o contrato do orçamento.
-  db.prepare(`UPDATE contracts SET ${coluna} = NULL, updated_at = ? WHERE clinic_id = ? AND ${coluna} = ? AND proposal_id IS NOT NULL`).run(agora, clinicId, id);
+  db.prepare(`UPDATE contracts SET ${coluna} = NULL, updated_at = ? WHERE clinic_id = ? AND ${coluna} = ? AND proposal_id IS NOT NULL AND previa_json = ''`).run(agora, clinicId, id);
   db.prepare(`UPDATE contracts SET status = 'cancelado', updated_at = ? WHERE clinic_id = ? AND ${coluna} = ? AND status != 'cancelado'`).run(agora, clinicId, id);
 }
 

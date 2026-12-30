@@ -10,7 +10,7 @@ import { AvisoDeEnvio } from "./AvisoDeEnvio";
 import { Janela } from "./Janela";
 
 const STATUS: Record<Contract["status"], { l: string; c: string }> = {
-  rascunho: { l: "Rascunho", c: "badge-neutral" },
+  rascunho: { l: "Falta aprovar", c: "badge-neutral" },
   ativo: { l: "Ativo", c: "badge-ok" },
   encerrado: { l: "Encerrado", c: "badge-info" },
   cancelado: { l: "Cancelado", c: "badge-neutral" },
@@ -68,7 +68,7 @@ export const ContratosPaciente: React.FC<{ patientId: string; onEnviado: () => v
       <div className="asp-topo">
         <div>
           <h3>Contratos do paciente</h3>
-          <p>Vender um plano, pacote, serviço ou orçamento cria o contrato aqui.</p>
+          <p>A venda e o orçamento assinado criam o contrato aqui, em rascunho. Ele só vale depois que a gestão aprova.</p>
         </div>
       </div>
       {err && <p className="anx-err" role="alert">{err}</p>}

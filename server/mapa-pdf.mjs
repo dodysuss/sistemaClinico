@@ -87,6 +87,7 @@ export function montarMapaPdf(c, p, mapa, { imagens = [], observacoes = false } 
       d.setFont(fonte, "normal").setFontSize(9).setTextColor(90).text(letras(im.titulo), x + lado / 2, y + lado + 4.5, { align: "center" });
     });
     y += lado + 9;
+    if (mapa.area === "facial" && mapa.modelo !== "rosto") linha("Mapa feito em um modelo antigo: as posições nas imagens são aproximadas.", { tam: 9, cor: 90 });
     fechar();
   }
 

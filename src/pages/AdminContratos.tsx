@@ -45,6 +45,7 @@ import { dataHora, maisDias } from "../lib/estetica";
 import { reaisToCents } from "../lib/money";
 import { clausulasProntas, comoPaga, dadosDoContratante, diasDoContrato, openContract } from "../lib/contrato-a4";
 import { abrirAssinado } from "../lib/comprovante-a4";
+import { perguntaDeAprovar } from "../components/DocumentosPendentes";
 import { enviarContrato } from "../lib/enviar-contrato";
 import { AvisoDeEnvio } from "../components/AvisoDeEnvio";
 import { comoItens, EditorClausulas, ListaClausulas, semId, type ItemClausula } from "../components/EditorClausulas";
@@ -384,7 +385,7 @@ const ContractForm: React.FC<{
     setBusy(true);
     try {
       const res = f.id ? await api.gestao.updateContract(f.id, body) : await api.gestao.createContract(body);
-      onSaved(res.contract, f.id ? "Contrato salvo." : "Contrato criado como rascunho. Confira e ative quando assinar.");
+      onSaved(res.contract, f.id ? "Contrato salvo." : "Contrato criado como rascunho. Confira e aprove quando estiver certo.");
     } catch (e2) {
       setErr(e2 instanceof ApiError ? e2.message : "Não foi possível salvar.");
     } finally {
@@ -1006,14 +1007,24 @@ export const ContractView: React.FC<{
         <span className="ct-spacer" />
         {c.status === "rascunho" && (
           <>
-            <button
+            {c.esperaVenda && (
+              <button
+                type="button"
+                className="btn btn-ghost"
+                disabled={busy}
+                onClick={() => ask("Recusar este documento? O paciente já assinou: avise que o combinado não vai seguir. A venda não é criada.") && void run(() => api.gestao.setContractStatus(c.id, "cancelado"), "Documento recusado.")}
+              >
+                Recusar
+              </button>
+            )}
+            {!c.assinadoEm && <button
               type="button"
               className="btn btn-ghost"
               disabled={busy}
               onClick={() => ask(`Apagar o rascunho ${c.number}?`) && void run(() => api.gestao.deleteContract(c.id), "Rascunho apagado.")}
             >
               <Trash2 size={15} /> Apagar
-            </button>
+            </button>}
             {!semEditar && !c.assinadoEm && <button type="button" className="btn btn-secondary" disabled={busy} onClick={onEdit}>
               Editar
             </button>}
@@ -1024,12 +1035,12 @@ export const ContractView: React.FC<{
               onClick={() =>
                 ask(
                   isPatient
-                    ? `Ativar o contrato? As ${c.installments} parcela(s) de ${formatCurrency(c.totalCents)} entram no Financeiro como a receber.`
+                    ? perguntaDeAprovar(c)
                     : "Ativar o contrato? Ele passa a aparecer na agenda como opção de pagamento.",
-                ) && void run(() => api.gestao.setContractStatus(c.id, "ativo"), isPatient ? "Contrato ativo. Parcelas lançadas no Financeiro." : "Contrato ativo.")
+                ) && void run(() => api.gestao.setContractStatus(c.id, "ativo"), isPatient ? "Contrato aprovado. Já está valendo." : "Contrato ativo.")
               }
             >
-              <CheckCircle2 size={15} /> Ativar
+              <CheckCircle2 size={15} /> {isPatient ? "Aprovar" : "Ativar"}
             </button>
           </>
         )}

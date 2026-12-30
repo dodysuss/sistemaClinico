@@ -1,34 +1,45 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import * as THREE from "three";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
-import { Layers, Minus, Plus, RotateCcw } from "lucide-react";
+import { Minus, Plus, RotateCcw } from "lucide-react";
 import { rotuloAnatomico } from "../lib/anatomia-pt";
 import { pontoTipo, regiaoDaPeca, REGIOES } from "../lib/estetica";
 import type { PontoInjetavel } from "../lib/api";
 import "../styles/body3d.css";
 
 /*
- * Planejador 3D de injetáveis. Modelo: Écorché (github.com/Charleeh/ecorche),
- * CC BY-SA 4.0, a partir de BodyParts3D (DBCLS, CC BY 4.0) e Z-Anatomy
- * (Gauthier Kervyn, CC BY-SA 4.0). Arquivo em /anatomia/corpo.glb.
+ * Mapa corporal de injetáveis, com pele lisa no estilo da cabeça do planejamento 3D. Arquivo /anatomia/corpo-pele-v1.bin,
+ * feito por scripts/fazer-corpo-pele.mjs a partir do Écorché (CC BY-SA 4.0) e da "Female Head Sculpt" (Aconear, CC BY 4.0).
  *
  * O profissional gira, aproxima e clica no lugar exato da aplicação: o ponto
  * fica preso ali, com o nome da região e do músculo.
  */
 
-type LayerKey = "superficial" | "deep" | "skeleton";
-const LAYER_GROUP: Record<LayerKey, string> = { superficial: "Superficial muscles", deep: "Deep muscles", skeleton: "Skeleton" };
-const LAYER_LABEL: Record<LayerKey, string> = { superficial: "Músculos de fora", deep: "Músculos profundos", skeleton: "Ossos" };
+interface Pele {
+  geometria: THREE.BufferGeometry;
+  /** Para cada vértice, qual peça da anatomia está embaixo dele. */
+  peca: Uint16Array;
+  nomes: [string, string][];
+}
 
-interface Peca {
-  mesh: THREE.Mesh;
-  name: string;
-  side: string;
-  center: THREE.Vector3;
-  radius: number;
+async function lerPele(): Promise<Pele> {
+  const r = await fetch("/anatomia/corpo-pele-v1.bin");
+  if (!r.ok) throw new Error("Corpo 3D não encontrado.");
+  const b = await r.arrayBuffer();
+  const v = new DataView(b);
+  if (v.getUint32(0) !== 0x43504c31) throw new Error("Corpo 3D inválido.");
+  const [nv, nt, nn] = [4, 8, 12].map((o) => v.getUint32(o, true));
+  const par = (n: number) => (n + 3) & ~3;
+  const oPeca = 16 + par(nv * 6);
+  const oIndice = oPeca + par(nv * 2);
+  const oNomes = oIndice + nt * 12;
+  const geometria = new THREE.BufferGeometry();
+  geometria.setAttribute("position", new THREE.BufferAttribute(Float32Array.from(new Int16Array(b, 16, nv * 3), (n) => n / 30000), 3));
+  geometria.setIndex(new THREE.BufferAttribute(new Uint32Array(b, oIndice, nt * 3), 1));
+  geometria.computeVertexNormals();
+  geometria.computeBoundingSphere();
+  return { geometria, peca: new Uint16Array(b, oPeca, nv), nomes: JSON.parse(new TextDecoder().decode(new Uint8Array(b, oNomes, nn))) };
 }
 
 export type ImagemMapa = { titulo: string; jpeg: Blob };
@@ -44,7 +55,6 @@ function rotulo(name: string, side: string): string {
 }
 
 export default function Mapa3D({
-  area,
   pontos,
   selecionado = null,
   foco = null,
@@ -54,7 +64,6 @@ export default function Mapa3D({
   onSelect,
   onFail,
 }: {
-  area: "facial" | "corporal";
   pontos: PontoInjetavel[];
   selecionado?: number | null;
   /** Região para onde a câmera vai (o número muda a cada pedido, para poder repetir). */
@@ -69,22 +78,18 @@ export default function Mapa3D({
   const hostRef = useRef<HTMLDivElement | null>(null);
   const pinsRef = useRef<HTMLDivElement | null>(null);
   const cena = useRef<{
-    pecas: Map<string, Peca>;
+    pele: Pele;
     camera: THREE.PerspectiveCamera;
     controls: OrbitControls;
-    groups: Partial<Record<LayerKey, THREE.Object3D>>;
     casa: { pos: THREE.Vector3; target: THREE.Vector3 };
-    frente: number;
     tween: (pos: THREE.Vector3, target: THREE.Vector3) => void;
     kick: () => void;
   } | null>(null);
   const vivo = useRef({ readOnly, onAdd, pontos });
   vivo.current = { readOnly, onAdd, pontos };
 
-  const [progress, setProgress] = useState(0);
   const [ready, setReady] = useState(false);
   const [hover, setHover] = useState<{ texto: string; x: number; y: number } | null>(null);
-  const [layers, setLayers] = useState<Record<LayerKey, boolean>>({ superficial: true, deep: true, skeleton: true });
 
   useEffect(() => {
     const host = hostRef.current;
@@ -99,7 +104,8 @@ export default function Mapa3D({
       return;
     }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.toneMapping = THREE.AgXToneMapping;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 0.92;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     host.appendChild(renderer.domElement);
     renderer.domElement.className = "b3-canvas";
@@ -108,15 +114,20 @@ export default function Mapa3D({
     const pmrem = new THREE.PMREMGenerator(renderer);
     const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     scene.environment = envTex;
-    const key = new THREE.DirectionalLight(0xffffff, 0.9);
-    key.position.set(1.5, 3, 2.5);
-    scene.add(key);
+    // Mesmas luzes e acabamento da cabeça do planejamento 3D (montagem "estudio" de escena.ts).
+    scene.environmentIntensity = 0.55;
+    scene.add(new THREE.HemisphereLight(0xf4f6ff, 0x30302c, 0.55));
+    for (const [cor, forca, x, y, z] of [[0xfff4ea, 2.3, -3, 3.2, 4], [0xdfe8ff, 0.55, 3.5, 0.4, 3], [0xffffff, 1.4, -1.5, 2.5, -4]]) {
+      const luz = new THREE.DirectionalLight(cor, forca);
+      luz.position.set(x, y, z);
+      scene.add(luz);
+    }
 
     const camera = new THREE.PerspectiveCamera(30, 1, 0.01, 100);
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
-    controls.minDistance = 0.18;
+    controls.minDistance = 0.3;
     controls.maxDistance = 7;
     controls.rotateSpeed = 0.7;
     controls.screenSpacePanning = true;
@@ -152,68 +163,24 @@ export default function Mapa3D({
       anim = { from: camera.position.clone(), to: pos.clone(), tFrom: controls.target.clone(), tTo: target.clone(), t0: performance.now() };
     };
 
-    const pecas = new Map<string, Peca>();
-    const meshes: THREE.Mesh[] = [];
-    const groups: Partial<Record<LayerKey, THREE.Object3D>> = {};
-    const loader = new GLTFLoader();
-    loader.setMeshoptDecoder(MeshoptDecoder);
-    loader.load(
-      "/anatomia/corpo.glb",
-      (gltf) => {
-        if (disposed) return;
-        const root = gltf.scene;
-        // Centraliza e põe o corpo com 1,8 de altura: as coordenadas dos pontos salvos dependem disto.
-        const box = new THREE.Box3().setFromObject(root);
-        root.scale.multiplyScalar(1.8 / Math.max(1e-6, box.max.y - box.min.y));
-        root.updateMatrixWorld(true);
-        box.setFromObject(root);
-        root.position.sub(box.getCenter(new THREE.Vector3()));
-        root.updateMatrixWorld(true);
-        scene.add(root);
-        root.traverse((o) => {
-          for (const k of Object.keys(LAYER_GROUP) as LayerKey[]) if (o.name.replace(/_/g, " ") === LAYER_GROUP[k]) groups[k] = o;
-          const mesh = o as THREE.Mesh;
-          if (!mesh.isMesh) return;
-          mesh.material = (mesh.material as THREE.Material).clone();
-          const node = mesh.userData?.name ? mesh : mesh.parent && mesh.parent.userData?.name ? mesh.parent : mesh;
-          const ud = (node.userData || {}) as { name?: string; side?: string };
-          const name = ud.name || node.name || mesh.name;
-          mesh.geometry.computeBoundingSphere();
-          const sphere = mesh.geometry.boundingSphere!.clone().applyMatrix4(mesh.matrixWorld);
-          pecas.set(name, { mesh, name, side: ud.side || "midline", center: sphere.center, radius: sphere.radius });
-          mesh.userData.peca = name;
-          meshes.push(mesh);
-        });
-
-        // Onde é a frente: o esterno fica à frente da coluna.
-        const esterno = pecas.get("Body of sternum")?.center;
-        const vertebra = pecas.get("Fifth thoracic vertebra")?.center;
-        const frente = esterno && vertebra ? Math.sign(esterno.z - vertebra.z) || 1 : 1;
-        const meia = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-        const estreito = Math.max(1, 0.8 / camera.aspect);
-        let casa = { pos: new THREE.Vector3(0, 0.05, frente * (0.9 / meia) * 1.3), target: new THREE.Vector3(0, -0.04, 0) };
-        if (area === "facial") {
-          const rosto = new THREE.Box3();
-          for (const p of pecas.values()) if (/mandible|frontal bone|zygomatic bone/i.test(p.name)) rosto.expandByObject(p.mesh);
-          const c = rosto.getCenter(new THREE.Vector3());
-          const alt = rosto.max.y - rosto.min.y;
-          casa = { pos: c.clone().add(new THREE.Vector3(0, 0, frente * ((alt * 0.62) / meia + 0.08) * estreito)), target: c };
-        }
-        camera.position.copy(casa.pos);
-        controls.target.copy(casa.target);
-        controls.update();
-        if (captura) captura.current = () => fotografar(casa);
-        cena.current = { pecas, camera, controls, groups, casa, frente, tween, kick };
-        kick();
-        setReady(true);
-      },
-      (ev) => {
-        if (ev.total) setProgress(Math.round((ev.loaded / ev.total) * 100));
-      },
-      () => {
-        if (!disposed) onFail?.();
-      },
-    );
+    let malha: THREE.Mesh | null = null;
+    let pele: Pele | null = null;
+    lerPele().then((p) => {
+      if (disposed) return p.geometria.dispose();
+      pele = p;
+      // A mesma porcelana da cabeça do planejamento 3D.
+      malha = new THREE.Mesh(p.geometria, new THREE.MeshPhysicalMaterial({ color: 0xe8e4de, roughness: 0.52, metalness: 0, sheen: 0.35, sheenRoughness: 0.6, sheenColor: new THREE.Color(0xffffff), clearcoat: 0.12, clearcoatRoughness: 0.5 }));
+      scene.add(malha);
+      const meia = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+      const casa = { pos: new THREE.Vector3(0, 0.05, (0.9 / meia) * 1.3), target: new THREE.Vector3(0, 0.05, 0) };
+      camera.position.copy(casa.pos);
+      controls.target.copy(casa.target);
+      controls.update();
+      if (captura) captura.current = () => fotografar(casa);
+      cena.current = { pele: p, camera, controls, casa, tween, kick };
+      kick();
+      setReady(true);
+    }).catch(() => !disposed && onFail?.());
 
     /** Fotos quadradas, com os números desenhados por cima; depois a tela volta como estava. */
     const fotografar = async (casa: { pos: THREE.Vector3; target: THREE.Vector3 }): Promise<ImagemMapa[]> => {
@@ -223,7 +190,7 @@ export default function Mapa3D({
       renderer.setSize(L, L, false);
       camera.aspect = 1;
       camera.updateProjectionMatrix();
-      const vistas: Array<[string, number]> = area === "facial" ? [["Frente", 0], ["Lado direito", -65], ["Lado esquerdo", 65]] : [["Frente", 0], ["Costas", 180]];
+      const vistas: Array<[string, number]> = [["Frente", 0], ["Costas", 180]];
       const telas = vistas.map(([titulo, graus]) => {
         const olho = casa.pos.clone().sub(casa.target).applyAxisAngle(new THREE.Vector3(0, 1, 0), THREE.MathUtils.degToRad(graus));
         camera.position.copy(casa.target).add(olho);
@@ -271,24 +238,14 @@ export default function Mapa3D({
     // ---------- Clique (sem arrastar) marca o ponto exato ----------
     const ray = new THREE.Raycaster();
     const ndc = new THREE.Vector2();
-    const visivel = (o: THREE.Object3D | null): boolean => !o || (o.visible && visivel(o.parent));
     const acertar = (ev: PointerEvent) => {
       const r = renderer.domElement.getBoundingClientRect();
       ndc.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
       ray.setFromCamera(ndc, camera);
-      return ray.intersectObjects(meshes.filter((m) => visivel(m)), false)[0] || null;
-    };
-    let aceso: THREE.Mesh | null = null;
-    const acender = (m: THREE.Mesh | null) => {
-      if (m === aceso) return;
-      if (aceso) (aceso.material as THREE.MeshStandardMaterial).emissiveIntensity = 0;
-      aceso = m;
-      if (m) {
-        const mat = m.material as THREE.MeshStandardMaterial;
-        mat.emissive.setHex(0x8fb0ff);
-        mat.emissiveIntensity = 0.35;
-      }
-      kick();
+      const hit = malha && ray.intersectObject(malha, false)[0];
+      if (!hit?.face || !pele) return null;
+      const [name, side] = pele.nomes[pele.peca[hit.face.a]];
+      return { point: hit.point, name, side };
     };
     const dedos = new Set<number>();
     let down: { x: number; y: number } | null = null;
@@ -298,12 +255,9 @@ export default function Mapa3D({
       if (ev.pointerType !== "mouse" || now - ultimo < 40 || down) return;
       ultimo = now;
       const hit = acertar(ev);
-      const mesh = (hit?.object as THREE.Mesh) || null;
-      acender(mesh);
       const r = host.getBoundingClientRect();
-      const p = mesh ? pecas.get(mesh.userData.peca as string) : null;
-      setHover(p ? { texto: rotulo(p.name, p.side), x: ev.clientX - r.left, y: ev.clientY - r.top } : null);
-      renderer.domElement.style.cursor = p && !vivo.current.readOnly ? "crosshair" : "grab";
+      setHover(hit ? { texto: rotulo(hit.name, hit.side), x: ev.clientX - r.left, y: ev.clientY - r.top } : null);
+      renderer.domElement.style.cursor = hit && !vivo.current.readOnly ? "crosshair" : "grab";
     };
     const onDown = (ev: PointerEvent) => {
       dedos.add(ev.pointerId);
@@ -316,19 +270,15 @@ export default function Mapa3D({
       down = null;
       if (!d || Math.hypot(ev.clientX - d.x, ev.clientY - d.y) > 6 || vivo.current.readOnly || !vivo.current.onAdd) return;
       const hit = acertar(ev);
-      const p = hit ? pecas.get(hit.object.userData.peca as string) : null;
-      if (!hit || !p) return;
+      if (!hit) return;
       const r4 = (n: number) => Math.round(n * 10000) / 10000;
-      vivo.current.onAdd({ x: r4(hit.point.x), y: r4(hit.point.y), z: r4(hit.point.z), region: slug(p.name), label: rotulo(p.name, p.side) });
+      vivo.current.onAdd({ x: r4(hit.point.x), y: r4(hit.point.y), z: r4(hit.point.z), region: slug(hit.name), label: rotulo(hit.name, hit.side) });
     };
     const onCancel = (ev: PointerEvent) => {
       dedos.delete(ev.pointerId);
       down = null;
     };
-    const onLeave = () => {
-      acender(null);
-      setHover(null);
-    };
+    const onLeave = () => setHover(null);
     const el = renderer.domElement;
     el.addEventListener("pointermove", onMove);
     el.addEventListener("pointerdown", onDown);
@@ -383,13 +333,10 @@ export default function Mapa3D({
       el.removeEventListener("pointercancel", onCancel);
       el.removeEventListener("pointerleave", onLeave);
       controls.dispose();
-      scene.traverse((o) => {
-        const m = o as THREE.Mesh;
-        if (m.isMesh) {
-          m.geometry.dispose();
-          (m.material as THREE.Material).dispose();
-        }
-      });
+      if (malha) {
+        malha.geometry.dispose();
+        (malha.material as THREE.Material).dispose();
+      }
       envTex.dispose();
       pmrem.dispose();
       renderer.dispose();
@@ -398,25 +345,15 @@ export default function Mapa3D({
       if (captura) captura.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [area]);
+  }, []);
 
   useEffect(() => cena.current?.kick(), [pontos, selecionado, ready]);
-
-  useEffect(() => {
-    const a = cena.current;
-    if (!a) return;
-    for (const k of Object.keys(layers) as LayerKey[]) {
-      const g = a.groups[k];
-      if (g) g.visible = layers[k];
-    }
-    a.kick();
-  }, [layers, ready]);
 
   const irPara = useCallback((centro: THREE.Vector3, raio: number, costas: boolean) => {
     const a = cena.current;
     if (!a) return;
     const dist = Math.min(2.4, Math.max(0.34, raio * 4.6));
-    const dir = new THREE.Vector3(centro.x * 1.6, 0, a.frente * (costas ? -1 : 1) * 0.5).normalize();
+    const dir = new THREE.Vector3(centro.x * 1.6, 0, (costas ? -1 : 1) * 0.5).normalize();
     a.tween(centro.clone().add(dir.multiplyScalar(dist)), centro);
   }, []);
 
@@ -426,7 +363,11 @@ export default function Mapa3D({
     const r = foco && REGIOES.find((x) => x.id === foco.regiao);
     if (!a || !r) return;
     const box = new THREE.Box3();
-    for (const p of a.pecas.values()) if (r.peca.test(p.name.toLowerCase()) && regiaoDaPeca(p.name)?.id === r.id) box.expandByObject(p.mesh);
+    const { pele } = a;
+    const daRegiao = pele.nomes.map(([name]) => regiaoDaPeca(name)?.id === r.id);
+    const pos = pele.geometria.getAttribute("position");
+    const v = new THREE.Vector3();
+    pele.peca.forEach((n, i) => daRegiao[n] && box.expandByPoint(v.fromBufferAttribute(pos, i)));
     if (box.isEmpty()) return;
     const s = box.getBoundingSphere(new THREE.Sphere());
     irPara(s.center, s.radius, Boolean(r.costas));
@@ -451,7 +392,7 @@ export default function Mapa3D({
       {!ready && (
         <div className="b3-loading" role="status">
           <span className="b3-spinner" aria-hidden="true" />
-          Abrindo o modelo 3D… {progress > 0 ? `${progress}%` : ""}
+          Abrindo o modelo 3D…
         </div>
       )}
       <div ref={pinsRef} className="b3-pins" aria-hidden={!ready}>
@@ -493,21 +434,13 @@ export default function Mapa3D({
               <button type="button" onClick={() => virar(0)}>Frente</button>
               <button type="button" onClick={() => virar(-65)}>Lado direito</button>
               <button type="button" onClick={() => virar(65)}>Lado esquerdo</button>
-              {area === "corporal" && <button type="button" onClick={() => virar(180)}>Costas</button>}
+              <button type="button" onClick={() => virar(180)}>Costas</button>
             </div>
-          </div>
-          <div className="b3-layers b3-layers-dock" role="group" aria-label="Camadas">
-            <Layers size={14} aria-hidden="true" />
-            {(Object.keys(LAYER_LABEL) as LayerKey[]).map((k) => (
-              <button key={k} type="button" aria-pressed={layers[k]} className={layers[k] ? "is-on" : ""} onClick={() => setLayers((l) => ({ ...l, [k]: !l[k] }))}>
-                {LAYER_LABEL[k]}
-              </button>
-            ))}
           </div>
           {!pontos.length && <p className="b3-hint">{readOnly ? "Arraste para girar · role para dar zoom" : "Clique no lugar da aplicação para marcar · arraste para girar · role para dar zoom"}</p>}
         </>
       )}
-      <p className="b3-credit">Corpo 3D: Écorché (CC BY-SA 4.0), a partir de BodyParts3D © DBCLS e Z-Anatomy</p>
+      <p className="b3-credit">Corpo 3D: Écorché (CC BY-SA 4.0), a partir de BodyParts3D © DBCLS e Z-Anatomy · Cabeça: Aconear (CC BY 4.0)</p>
     </div>
   );
 }

@@ -163,6 +163,7 @@ interface PatientDetailPayload {
     saleId?: string | null;
     enviadoEm?: string | null;
     assinadoEm?: string | null;
+    contratoPendente?: string | null;
     totalCents: number;
     createdAt: string;
     publicUrl?: string;
@@ -2101,11 +2102,12 @@ export const PatientDrawer360: React.FC<{
                               </div>
                               <div className="p360-inline-actions">
                                 <ApagarRegistro tipo="orcamento" id={pr.id} nome={pr.title} onApagado={() => void loadPatient()} />
-                                <span className={`badge ${pr.saleId ? "badge-ok" : "badge-neutral"}`}>{pr.saleId ? (pr.assinadoEm ? "Assinado: virou venda e contrato" : "Virou venda") : pr.assinadoEm ? "Assinado, falta virar venda" : pr.status === "sent" && !pr.enviadoEm ? "Ainda não enviado" : STATUS_ORCAMENTO[pr.status] || pr.status}</span>
-                                {canMoney && !pr.saleId && (
+                                <span className={`badge ${pr.saleId ? "badge-ok" : "badge-neutral"}`}>{pr.saleId ? (pr.assinadoEm ? "Assinado: virou venda e contrato" : "Virou venda") : pr.contratoPendente ? "Assinado, falta aprovar" : pr.assinadoEm ? "Assinado, falta virar venda" : pr.status === "sent" && !pr.enviadoEm ? "Ainda não enviado" : STATUS_ORCAMENTO[pr.status] || pr.status}</span>
+                                {pr.contratoPendente && <span className="field-hint">Aprove em Hoje ou em Contratos.</span>}
+                                {canMoney && !pr.saleId && !pr.contratoPendente && (
                                   <button type="button" className="btn btn-primary btn-sm" onClick={() => setEnviarOrc(pr.id)}><Send size={13} /> {pr.enviadoEm ? "Enviar de novo" : "Enviar para assinar"}</button>
                                 )}
-                                {canMoney && !pr.saleId && pr.status !== "declined" && (
+                                {canMoney && !pr.saleId && !pr.contratoPendente && pr.status !== "declined" && (
                                   <button type="button" className="btn btn-secondary btn-sm" onClick={() => navigate(`/admin/caixa/orcamento-${pr.id}`)}><ShoppingBag size={13} /> {pr.assinadoEm ? "Transformar em venda" : "Vender sem assinar"}</button>
                                 )}
                                 <button type="button" className="btn btn-secondary btn-sm" onClick={() => !imprimirOrcamento({ proposal: { ...pr, items: pr.items || [], sentAt: pr.sentAt || pr.createdAt }, clinic: { ...data?.clinic, name: data?.clinic?.name || "" }, patient: { name: patient?.name || "" }, professional: pr.professionalName ? { name: pr.professionalName } : null }) && setFeedback({ kind: "err", msg: "O navegador bloqueou a janela. Libere os pop-ups do sistema." })}><Printer size={13} /> PDF</button>

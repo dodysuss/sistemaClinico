@@ -70,7 +70,7 @@ export const NOVIDADES: Novidade[] = [
     para: ["gestao", "recepcao"],
     kicker: "Planos e vouchers",
     titulo: "Venda planos e pacotes e controle as sessões",
-    texto: "Cada atendimento desconta uma sessão, e a venda já cria o contrato na ficha. Crie cupons de desconto, de procedimento e vales-presente com validade.",
+    texto: "Cada atendimento desconta uma sessão, e a venda já cria o contrato na ficha, para você aprovar. Crie cupons de desconto, de procedimento e vales-presente com validade.",
     acao: { label: "Ver planos", href: "/admin/planos" },
   },
   {

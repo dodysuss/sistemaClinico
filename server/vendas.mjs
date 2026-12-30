@@ -302,8 +302,7 @@ export function lerCombinado(b = {}, totalCents) {
 }
 
 /** Deixa a receber o que foi combinado: a entrada, e as parcelas mês a mês. No cartão de crédito é uma cobrança só, em N vezes. */
-function lancarCombinado(db, req, { id, patientId, partes, combinado: k, jaPago, texto, ts }) {
-  const hoje = getSaoPauloTodayDateStr();
+function lancarCombinado(db, req, { id, patientId, partes, combinado: k, jaPago, texto, ts, hoje = getSaoPauloTodayDateStr() }) {
   const por = (cents, vence, method, vezes) => repartir(cents, partes.map((x) => x.resta)).forEach((v, n) => {
     if (!v) return;
     partes[n].resta -= v;
@@ -418,15 +417,34 @@ export function orcamentoParaVender(db, req, id) {
  * Transforma o orçamento em venda. O sinal já pago passa a fazer parte dela; a cobrança que estava em aberto dá lugar ao
  * que faltar. O item com o mesmo nome de um serviço é ligado a ele, para custo e comissão.
  */
-export const venderOrcamento = (db, req, sessao, proposalId, b = {}) => transacao(db, () => gravarVendaDoOrcamento(db, req, sessao, proposalId, b));
+export const venderOrcamento = (db, req, sessao, proposalId, b = {}) => transacao(db, () => {
+  // Assinado: vale o pagamento que o paciente aceitou, e a venda nasce na aprovação.
+  if (db.prepare("SELECT 1 FROM contracts WHERE clinic_id = ? AND proposal_id = ? AND previa_json != '' AND status = 'rascunho' AND sale_id IS NULL").get(req.clinic.id, String(proposalId || ""))) {
+    throw falha(409, "O paciente já assinou este orçamento. A venda entra quando a gestão aprovar o documento, na tela Hoje.", "AWAITING_APPROVAL");
+  }
+  return gravarVendaDoOrcamento(db, req, sessao, proposalId, b);
+});
 
 /**
- * O paciente assinou o orçamento: nasce a venda, com o pagamento combinado, e o contrato. Chamar dentro de uma transação.
- * Também serve de prévia, quando quem chama desfaz a transação.
+ * Venda, com o pagamento combinado, e contrato do orçamento assinado. Chamar dentro de uma transação.
+ * Também serve de prévia, quando quem chama desfaz a transação. As datas contam de `dia`.
  */
-export function venderAssinado(db, req, proposalId, combinado, clausulas) {
-  const v = gravarVendaDoOrcamento(db, req, null, proposalId, { combinado, clausulas });
+export function venderAssinado(db, req, proposalId, combinado, clausulas, dia = "") {
+  const v = gravarVendaDoOrcamento(db, req, null, proposalId, { combinado, clausulas, dia });
   return { saleId: v.id, contractId: v.contractId };
+}
+
+/** A gestão aprovou o orçamento que o paciente assinou: a venda e as parcelas entram, e ele passa a paciente ativo. */
+export function aprovarAssinado(db, req, proposalId, assinadoEm) {
+  const o = db.prepare("SELECT * FROM proposals WHERE id = ? AND clinic_id = ?").get(proposalId, req.clinic.id);
+  const { combinado, clausulas } = safeJsonParse(o?.aceite_json, {}) || {};
+  if (!o || !combinado || !assinadoEm) throw falha(409, "O orçamento deste contrato não está mais disponível. Recuse este documento e envie outro.", "PROPOSAL_CLOSED");
+  venderAssinado(db, req, o.id, combinado, clausulas, toSaoPauloIso(assinadoEm).slice(0, 10));
+  const p = db.prepare("SELECT stage, stage_history_json FROM patients WHERE id = ?").get(o.patient_id);
+  if (p.stage === "active_patient") return;
+  const agora = agoraIso();
+  const historia = [...safeJsonParse(p.stage_history_json, []), { stage: "active_patient", at: agora, note: `Assinou o orçamento "${o.title}"` }];
+  db.prepare("UPDATE patients SET stage = 'active_patient', stage_history_json = ?, updated_at = ? WHERE id = ?").run(JSON.stringify(historia), agora, o.patient_id);
 }
 
 function gravarVendaDoOrcamento(db, req, sessao, proposalId, b) {
@@ -460,7 +478,7 @@ function gravarVendaDoOrcamento(db, req, sessao, proposalId, b) {
     // Guarda a ligação para poder voltar tudo se a venda for desfeita.
     db.prepare("UPDATE transactions SET sale_id = ?, status = CASE status WHEN 'pending' THEN 'cancelled' ELSE status END WHERE proposal_id = ? AND type = 'income' AND status IN ('paid', 'pending')").run(id, o.id);
     const texto = limpo(`Venda: ${o.title}`, 200);
-    if (b.combinado) lancarCombinado(db, req, { id, patientId: o.patientId, partes, combinado: b.combinado, jaPago: o.jaPagoCents, texto, ts });
+    if (b.combinado) lancarCombinado(db, req, { id, patientId: o.patientId, partes, combinado: b.combinado, jaPago: o.jaPagoCents, texto, ts, hoje: b.dia || undefined });
     else lancar(db, req, sessao, { id, patientId: o.patientId, partes, pagos, vence, texto, categoria: "venda", ts });
     db.prepare("UPDATE proposals SET sale_id = ?, status = 'accepted', accepted_at = COALESCE(accepted_at, ?), updated_at = ? WHERE id = ?").run(id, ts, ts, o.id);
     const contractId = contratoDaVenda(db, req, { saleId: id, proposalId: o.id, clausulas: b.clausulas });

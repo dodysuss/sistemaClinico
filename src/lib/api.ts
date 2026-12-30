@@ -1031,6 +1031,8 @@ export interface Contract {
   assinadoEm?: string | null;
   /** Documento assinado, para abrir com a rubrica nas páginas. */
   assinaturaId?: string | null;
+  /** Orçamento assinado: a venda só entra quando a gestão aprovar. */
+  esperaVenda?: boolean;
   createdAt: string;
   paidCents: number;
   sessions: { total: number; used: number; done: number } | null;
@@ -2812,6 +2814,7 @@ export const api = {
     monthReport: (month?: string) => request<MonthReport>("/api/admin/reports/month", { query: { month } }),
     listContracts: (kind?: ContractKind) => request<{ contracts: Contract[] }>("/api/admin/contracts", { query: { kind } }),
     contratosDoPaciente: (patientId: string) => request<{ contracts: Contract[]; semContrato: VendaSemContrato[] }>("/api/admin/contracts", { query: { patientId } }),
+    contratosPendentes: () => request<{ contracts: Contract[] }>("/api/admin/contracts/pendentes"),
     contratoPadrao: () => request<ContratoPadrao>("/api/admin/contracts/padrao"),
     salvarContratoPadrao: (clausulas: Clausula[] | null) => request<ContratoPadrao>("/api/admin/contracts/padrao", { method: "PUT", body: { clausulas } }),
     contratoDaVenda: (body: { saleId?: string; patientPlanId?: string }) => request<{ contract: ContractDetail }>("/api/admin/contracts/da-venda", { method: "POST", body }),

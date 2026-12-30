@@ -21,6 +21,8 @@ import {
 } from "../lib/api";
 import { adminPathFor, navigate } from "../lib/router";
 
+import { DocumentosPendentes } from "../components/DocumentosPendentes";
+
 interface AdminDashboardProps {
   ctx: AdminContextResponse;
   overview: OverviewResponse | null;
@@ -447,6 +449,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </button>
         </div>
       </header>
+
+      <DocumentosPendentes clinicId={ctx.clinic.id} onAprovado={onRefresh} />
 
       {/* Grid Principal 2 Colunas (Estilo Medix + Flux) */}
       <div className="bento-grid-main">

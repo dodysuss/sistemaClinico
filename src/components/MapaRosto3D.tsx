@@ -22,7 +22,7 @@ registrarServicios(PONTO_TIPOS.map((t) => ({ id: produtoDoTipo(t.id), nome: t.la
 const zerado = (p: PontoInjetavel) => !p.x && !p.y && !p.z;
 const r4 = (n: number) => Math.round(n * 10000) / 10000;
 
-export default function MapaRosto3D({ pontos, selecionado = null, foco = null, readOnly = false, encaixar = false, lerRosto, captura, onAdd, onSelect, onEncaixar, onFail }: {
+export default function MapaRosto3D({ pontos: recebidos, selecionado = null, foco = null, readOnly = false, encaixar = false, lerRosto, captura, onAdd, onSelect, onEncaixar, onFail }: {
   pontos: PontoInjetavel[];
   selecionado?: number | null;
   /** Região para onde a câmera vai (o número muda a cada pedido, para poder repetir). */
@@ -39,6 +39,9 @@ export default function MapaRosto3D({ pontos, selecionado = null, foco = null, r
   onEncaixar?: (pontos: PontoInjetavel[]) => void;
   onFail?: () => void;
 }) {
+  // Só para ver: os pontos encostados na pele ficam aqui, sem mudar o mapa gravado.
+  const [presos, setPresos] = useState<PontoInjetavel[] | null>(null);
+  const pontos = (readOnly && presos) || recebidos;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const etiquetaRef = useRef<HTMLSpanElement | null>(null);
   const globoRef = useRef<HTMLDivElement | null>(null);
@@ -130,7 +133,7 @@ export default function MapaRosto3D({ pontos, selecionado = null, foco = null, r
 
   useEffect(() => {
     if (!ready || !cena.current) return;
-    if (encaixar) onEncaixar?.(pontos.map((p) => {
+    if (encaixar) (readOnly ? setPresos : onEncaixar)?.(pontos.map((p) => {
       if (zerado(p)) return p;
       const [x, y, z] = cena.current!.pegar([p.x, p.y, p.z]).pos.map(r4);
       return { ...p, x, y, z };

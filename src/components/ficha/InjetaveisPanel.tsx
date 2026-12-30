@@ -168,6 +168,8 @@ const rascunhoDe = (m: MapaInjetaveis): Rascunho => {
   return { id: m.id, area: m.area, modelo: m.area === "facial" ? "rosto" : "", convertido: antigo, encaixar: antigo, title: m.title, notes: m.notes, pontos: antigo ? m.pontos.map(doModeloAntigo) : m.pontos };
 };
 
+const AVISO_ANTIGO = "Este mapa foi feito em um modelo antigo. No rosto novo, as posições são aproximadas.";
+
 /** O mapa em PDF, com as fotos do 3D: baixar ou mandar pelo WhatsApp do paciente. */
 const EnviarMapa: React.FC<{ mapa: MapaInjetaveis; phone?: string | null; sem3d: boolean; ver: (captura: React.MutableRefObject<(() => Promise<ImagemMapa[]>) | null>) => React.ReactNode; onClose: () => void }> = ({ mapa, phone, sem3d, ver, onClose }) => {
   const captura = useRef<(() => Promise<ImagemMapa[]>) | null>(null);
@@ -357,7 +359,7 @@ export const InjetaveisPanel: React.FC<{ patientId: string; phone?: string | nul
   const mudaGrupo = (item: string, x: Partial<Padrao>) => r && muda({ pontos: r.pontos.map((p) => (p.previsto && itemDe(p) === item ? { ...p, ...x } : p)) });
   const ponto = r && sel !== null ? r.pontos[sel] : null;
   const regioes = !r ? [] : r.modelo === "rosto" ? (Object.keys(ZONAS_ROSTO) as ZonaRosto[]).map((id) => ({ id, label: ZONAS_ROSTO[id], region: regiaoNoRosto(id) })) : REGIOES.filter((x) => x.area === r.area).map((x) => ({ id: x.id, label: x.label, region: x.id }));
-  const mapa3d = (x: { area: "facial" | "corporal"; modelo: "rosto" | ""; pontos: PontoInjetavel[]; encaixar?: boolean }, editavel: boolean, captura?: React.MutableRefObject<(() => Promise<ImagemMapa[]>) | null>) =>
+  const mapa3d = (x: { area: "facial" | "corporal"; modelo: string; pontos: PontoInjetavel[]; encaixar?: boolean }, editavel: boolean, captura?: React.MutableRefObject<(() => Promise<ImagemMapa[]>) | null>) =>
     sem3d ? (
       <p className="es-caixa">O 3D não abre neste computador. {editavel ? "Clique nas regiões abaixo para marcar os pontos." : "A lista de pontos está abaixo."}</p>
     ) : (
@@ -380,8 +382,7 @@ export const InjetaveisPanel: React.FC<{ patientId: string; phone?: string | nul
         ) : <Mapa3D
           captura={captura}
           key={`${x.area}-${editavel ? "ed" : "ver"}`}
-          area={x.area}
-          pontos={x.pontos}
+                    pontos={x.pontos}
           selecionado={editavel ? sel : null}
           foco={editavel ? foco : null}
           readOnly={!editavel}
@@ -509,7 +510,8 @@ export const InjetaveisPanel: React.FC<{ patientId: string; phone?: string | nul
                 <Totais pontos={m.pontos} />
                 {aberto === m.id && (
                   <>
-                    {mapa3d(m, false)}
+                    {mapa3d(rascunhoDe(m), false)}
+                    {rascunhoDe(m).convertido && <p className="field-hint">{AVISO_ANTIGO}</p>}
                     <TabelaPontos pontos={m.pontos} />
                     {m.notes && <p className="es-notas">{m.notes}</p>}
                   </>
@@ -532,7 +534,7 @@ export const InjetaveisPanel: React.FC<{ patientId: string; phone?: string | nul
           </ul>
         )
       )}
-      {enviar && <EnviarMapa mapa={enviar} phone={phone} sem3d={sem3d} ver={(captura) => mapa3d(enviar, false, captura)} onClose={() => setEnviar(null)} />}
+      {enviar && <EnviarMapa mapa={enviar} phone={phone} sem3d={sem3d} ver={(captura) => mapa3d(rascunhoDe(enviar), false, captura)} onClose={() => setEnviar(null)} />}
     </section>
   );
 };

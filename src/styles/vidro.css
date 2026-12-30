@@ -107,6 +107,10 @@ body:has(.pulso-shell)::before {
 .hj-precisa { display: grid; }
 .hj-precisa > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid var(--linha); }
 .hj-precisa > div:first-child { border-top: 0; padding-top: 0; }
+.hj-docs { margin-bottom: 18px; border: 1px solid var(--acao); }
+.hj-docs .bento-card-title { display: flex; align-items: center; gap: 8px; }
+.hj-docs .hj-precisa > div { flex-wrap: wrap; }
+.hj-docs-acoes { display: flex; gap: 8px; }
 .hj-precisa strong { display: block; font-size: 14px; color: var(--tinta-1); }
 .hj-precisa span { font-size: 13px; color: var(--tinta-2); }
 .hj-valor { font: 750 28px/1.1 var(--fonte-titulo); letter-spacing: -0.03em; color: var(--tinta-1); font-variant-numeric: tabular-nums; }

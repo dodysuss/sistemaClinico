@@ -7,6 +7,7 @@ import { audit } from "./security.mjs";
 import { generatePixQr, makePixTxid } from "./pix.mjs";
 import { hasAccess } from "./auth.mjs";
 import { contratoDaVenda, vendasSemContrato } from "./contrato-venda.mjs";
+import { aprovarAssinado } from "./vendas.mjs";
 import { assinaturaDaClinica } from "./aparencia-docs.mjs";
 import { addDaysToDateStr } from "./routes-public.mjs";
 import { termosDoContrato } from "./termos-contrato.mjs";
@@ -58,6 +59,8 @@ export function ensureGestaoSchema(db) {
   // Contrato que nasceu de uma venda ou de um plano: os pagamentos são os de lá.
   addColumn(db, "contracts", "sale_id", "TEXT DEFAULT NULL");
   addColumn(db, "contracts", "patient_plan_id", "TEXT DEFAULT NULL");
+  // Orçamento assinado que espera a aprovação: os pagamentos que vão nascer com a venda.
+  addColumn(db, "contracts", "previa_json", "TEXT NOT NULL DEFAULT ''");
   addColumn(db, "contracts", "clausulas_json", "TEXT NOT NULL DEFAULT ''");
   addColumn(db, "clinics", "contrato_clausulas_json", "TEXT NOT NULL DEFAULT ''");
   addColumn(db, "transactions", "contract_id", "TEXT DEFAULT NULL");
@@ -316,10 +319,12 @@ const VALIDADE_PADRAO = 180;
 export const fimDoContrato = (inicio, items) => addDaysToDateStr(inicio, Math.max(0, ...items.map((i) => i.validDays || 0)) || VALIDADE_PADRAO);
 
 const daVenda = (c) => Boolean(c.sale_id || c.patient_plan_id);
+/** O paciente assinou o orçamento e a gestão ainda não aprovou: não há venda nem cobrança. */
+const esperaVenda = (c) => Boolean(c.previa_json && c.status === "rascunho" && !c.sale_id);
 
 const FORMA = { pix: "Pix", dinheiro: "Dinheiro", cartao_credito: "Cartão de crédito", cartao_debito: "Cartão de débito", transferencia: "Transferência" };
 /** Pagamentos da venda, juntando as partes do mesmo dia e da mesma forma (cada item da venda tem o próprio lançamento). */
-function pagamentosDaVenda(db, c) {
+export function pagamentosDaVenda(db, c) {
   const coluna = c.sale_id ? "sale_id" : "patient_plan_id";
   const grupos = new Map();
   for (const t of db.prepare(`SELECT id, amount_cents, method, installments, due_date, paid_at, status FROM transactions WHERE clinic_id = ? AND ${coluna} = ? AND type = 'income' AND status != 'cancelled' ORDER BY due_date, created_at, rowid`).all(c.clinic_id, c.sale_id || c.patient_plan_id)) {
@@ -413,7 +418,7 @@ const nomeDoContrato = (c, paciente) => (c.kind === "paciente" && paciente ? `Co
 /** Assinado pelo paciente no celular: o contrato em si, ou o orçamento que virou este contrato. */
 const assinaturaDe = (db, c) => db.prepare("SELECT id, signed_at FROM signature_requests WHERE clinic_id = ? AND contract_id = ? AND status = 'assinado' ORDER BY signed_at DESC").get(c.clinic_id, c.id);
 const assinadoEm = (db, c) => assinaturaDe(db, c)?.signed_at || null;
-const combinadoDe = (db, c) => (c.sale_id && safeJsonParse(db.prepare("SELECT aceite_json FROM proposals WHERE sale_id = ? AND clinic_id = ?").get(c.sale_id, c.clinic_id)?.aceite_json, null)?.combinado) || null;
+const combinadoDe = (db, c) => ((c.sale_id || esperaVenda(c)) && safeJsonParse(db.prepare("SELECT aceite_json FROM proposals WHERE (sale_id = ? OR id = ?) AND clinic_id = ?").get(c.sale_id, esperaVenda(c) ? c.proposal_id : null, c.clinic_id)?.aceite_json, null)?.combinado) || null;
 
 /** Dados da clínica que saem no contrato, com a assinatura salva. */
 export function clinicaDoContrato(db, clinicId, comAssinatura = true) {
@@ -425,7 +430,7 @@ export function clinicaDoContrato(db, clinicId, comAssinatura = true) {
 
 export function formatContract(db, c, { month, detail = false } = {}) {
   const patient = c.patient_id ? db.prepare("SELECT id, name, cpf, phone, email, birth_date, address_json FROM patients WHERE id = ?").get(c.patient_id) : null;
-  const installments = daVenda(c) ? pagamentosDaVenda(db, c) : db
+  const installments = esperaVenda(c) ? safeJsonParse(c.previa_json, []) : daVenda(c) ? pagamentosDaVenda(db, c) : db
     .prepare("SELECT id, description, amount_cents, due_date, status, paid_at FROM transactions WHERE contract_id = ? AND category != 'convenio' ORDER BY due_date")
     .all(c.id);
   const paid = installments.filter((t) => t.status === "paid").reduce((n, t) => n + t.amount_cents, 0);
@@ -439,6 +444,7 @@ export function formatContract(db, c, { month, detail = false } = {}) {
     patientId: c.patient_id,
     patientName: patient?.name || "",
     proposalId: c.proposal_id,
+    esperaVenda: esperaVenda(c),
     origem: c.sale_id ? "venda" : c.patient_plan_id ? "plano" : "",
     clientType: tipoCliente(c.client_type),
     clientName: c.client_name,
@@ -750,6 +756,13 @@ export function createGestaoRouter(db) {
     const c = db.prepare("SELECT contrato_clausulas_json FROM clinics WHERE id = ?").get(clinicId);
     return { clausulas: clausulasPadrao(c, "paciente"), proprio: Boolean(c.contrato_clausulas_json), sistema: textoDoSistema(), convenio: textoDoSistema("convenio") };
   };
+  /** Contratos de paciente em rascunho, esperando a gestão aprovar. */
+  router.get("/contracts/pendentes", handle((req, res) => {
+    if (!hasAccess(req)) throw fail(403, "Quem aprova os documentos é a gestão.", "ROLE_FORBIDDEN");
+    const rows = db.prepare("SELECT * FROM contracts WHERE clinic_id = ? AND kind = 'paciente' AND status = 'rascunho' ORDER BY created_at").all(req.clinic.id);
+    return res.json({ contracts: rows.map((c) => formatContract(db, c)) });
+  }));
+
   router.get("/contracts/padrao", handle((req, res) => res.json(lerPadrao(req.clinic.id))));
   router.put(
     "/contracts/padrao",
@@ -843,14 +856,20 @@ export function createGestaoRouter(db) {
       if (!STATUSES.has(next) || next === "rascunho") throw fail(400, "Situação inválida.", "INVALID_STATUS");
       const allowed = { rascunho: ["ativo", "cancelado"], ativo: ["encerrado", "cancelado"], encerrado: [], cancelado: [] };
       if (!allowed[c.status].includes(next)) throw fail(409, "Não dá para mudar o contrato para essa situação.", "INVALID_TRANSITION");
+      if (next === "ativo" && !hasAccess(req)) throw fail(403, "Quem aprova os documentos é a gestão.", "ROLE_FORBIDDEN");
       if (next === "cancelado" && daVenda(c)) throw fail(409, c.sale_id ? "Este contrato é de uma venda. Desfaça a venda no Caixa e ele é cancelado junto." : "Este contrato é de um plano vendido. Cancele o plano na ficha do paciente e ele é cancelado junto.", "CONTRACT_FROM_SALE");
       const now = new Date().toISOString();
       let created = 0;
       let cancelledInstallments = 0;
       db.exec("BEGIN");
       try {
+        // Orçamento assinado: a venda e as parcelas nascem agora, com as datas contadas do dia da assinatura.
+        if (esperaVenda(c)) {
+          if (next === "ativo") aprovarAssinado(db, req, c.proposal_id, assinadoEm(db, c));
+          else db.prepare("UPDATE proposals SET status = 'declined', updated_at = ? WHERE id = ? AND sale_id IS NULL").run(now, c.proposal_id);
+        }
         db.prepare("UPDATE contracts SET status = ?, activated_at = COALESCE(activated_at, ?), updated_at = ? WHERE id = ?").run(next, next === "ativo" ? now : null, now, c.id);
-        if (next === "ativo") created = createInstallments(db, req.clinic, { ...c, status: next });
+        if (next === "ativo") created = createInstallments(db, req.clinic, getContract(req));
         if (next === "cancelado") {
           cancelledInstallments = Number(db.prepare("UPDATE transactions SET status = 'cancelled' WHERE contract_id = ? AND status = 'pending'").run(c.id).changes || 0);
         }
@@ -869,6 +888,7 @@ export function createGestaoRouter(db) {
     handle((req, res) => {
       const c = getContract(req);
       if (c.status !== "rascunho") throw fail(409, "Só rascunho pode ser apagado. Contrato ativo se cancela.", "CONTRACT_NOT_DRAFT");
+      if (assinadoEm(db, c)) throw fail(409, "O paciente já assinou. Em vez de apagar, recuse o documento.", "CONTRACT_SIGNED");
       db.prepare("DELETE FROM contracts WHERE id = ?").run(c.id);
       audit(db, req, "contract.deleted", { meta: { contractId: c.id } });
       return res.json({ ok: true });

@@ -322,7 +322,7 @@ server/whatsapp.mjs     WhatsApp e conversas
 server/ai.mjs           IA das conversas e do consultório
 server/assinaturas.mjs  Documentos assinados pelo celular, com selfie
 src/                    Aplicação React e telas
-public/anatomia/        Modelo 3D do corpo
+public/anatomia/        Modelo 3D do corpo (corpo-pele-v1.bin, feito de corpo.glb por scripts/fazer-corpo-pele.mjs)
 scripts/                Testes e o utilitário de usuário
 data/                   Banco local, chaves e arquivos (nunca vai para o git)
 ```
