@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Contraste do site público: os cartões alternam tons claros, médios e escuros
+   Contraste do site público: os cartões de equipe, etapas e avaliações alternam tons claros, médios e escuros
    da cor escolhida em Cores do site. Nada aqui tem cor fixa da paleta roxa.
    ========================================================================== */
 body:not(:has(.pulso-shell)) .cl {
@@ -32,27 +32,19 @@ body:not(:has(.pulso-shell)) .cl .cl-etapa .cl-etapa-num { background-color: var
 body:not(:has(.pulso-shell)) .cl .cl-etapa:nth-child(3n + 2) .cl-etapa-num { background-color: #ffffff; color: var(--cl-escura); }
 body:not(:has(.pulso-shell)) .cl .cl-etapa:nth-child(3n + 2) .cl-etapa-visual { background: color-mix(in srgb, var(--cl-cor) 55%, var(--cl-escura)); border-color: transparent; }
 
-/* Serviços, sobre o fundo escuro: branco, tom médio e lilás */
+/* Serviços, sobre o fundo escuro: todos no mesmo lilás claro */
 body:not(:has(.pulso-shell)) .cl .cl-card {
   --card-texto: var(--cl-tinta);
   --card-destaque: var(--cl-escura);
-  --card-linha: var(--tom-linha);
-  background-color: #ffffff;
+  --card-linha: color-mix(in srgb, var(--cl-cor) 45%, #ffffff);
+  background-color: var(--tom-claro);
   border-color: transparent;
 }
-body:not(:has(.pulso-shell)) .cl .cl-card:nth-child(3n + 2) {
-  --card-texto: #ffffff;
-  --card-destaque: #ffffff;
-  --card-linha: rgba(255, 255, 255, 0.4);
-  background-color: var(--cl-cor);
-}
-body:not(:has(.pulso-shell)) .cl .cl-card:nth-child(3n + 3) { background-color: var(--tom-claro); --card-linha: color-mix(in srgb, var(--cl-cor) 45%, #ffffff); }
 body:not(:has(.pulso-shell)) .cl .cl-card :is(h3, p, .cl-card-preco-item strong, .cl-preco-total) { color: var(--card-texto); }
 body:not(:has(.pulso-shell)) .cl .cl-card :is(.cl-card-num, .cl-card-preco-item span, .cl-card-formas > span) { color: var(--card-destaque); }
 body:not(:has(.pulso-shell)) .cl .cl-card .cl-card-precos { border-color: var(--card-linha); }
 body:not(:has(.pulso-shell)) .cl .cl-card .cl-card-duracao { background: transparent; border-color: var(--card-linha); color: var(--card-texto); }
 body:not(:has(.pulso-shell)) .cl .cl-card :is(.cl-card-ico, .cl-card-btn) { background-color: var(--cl-escura); border-color: var(--cl-escura); color: #ffffff; }
-body:not(:has(.pulso-shell)) .cl .cl-card:nth-child(3n + 2) :is(.cl-card-ico, .cl-card-btn) { background-color: #ffffff; border-color: #ffffff; color: var(--cl-escura); }
 
 .cl a.cl-pt-dark-cta, .cl a.cl-pt-dark-cta span { text-decoration: none; }
 

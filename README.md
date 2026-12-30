@@ -52,8 +52,8 @@ O sistema é grátis. O pedágio não custa nada, só faz isso aqui antes de ins
 **Mac ou Linux:**
 
 ```bash
-git clone https://github.com/matheusmongarde/pulse.git
-cd pulse
+git clone https://github.com/dodysuss/sistemaClinico.git
+cd sistemaClinico
 ./instalar.sh
 npm start
 ```
@@ -61,8 +61,8 @@ npm start
 **Windows (PowerShell):**
 
 ```powershell
-git clone https://github.com/matheusmongarde/pulse.git
-cd pulse
+git clone https://github.com/dodysuss/sistemaClinico.git
+cd sistemaClinico
 powershell -ExecutionPolicy Bypass -File instalar.ps1
 npm start
 ```
@@ -79,7 +79,7 @@ Abra o sistema sempre por **`iniciar.bat`** (dois cliques). Antes de ligar, ele 
 
 - **30/12/2026 · Do WhatsApp ao contrato.** A primeira mensagem de quem não tem ficha entra na coluna **Contato** do CRM. O orçamento para assinar destaca a **parcela**, com o total pequeno embaixo, e a página do orçamento ganhou **Aceitar e assinar**. Saiu o botão "Vender sem assinar". Veja [Do primeiro contato ao contrato](#do-primeiro-contato-ao-contrato).
 - **30/12/2026 · Formas de pagamento e receita padrão.** Cada procedimento diz quais formas de pagamento aceita, e elas aparecem no site. Procedimentos, planos e pacotes podem ter **receita padrão**. Veja [Cadastro do procedimento](#cadastro-do-procedimento).
-- **30/12/2026 · Contraste no site e correções.** Os cartões do site alternam tons claros e escuros da paleta escolhida. As janelas ganharam espaço entre os botões. Pacientes que sumiam do funil depois de agendar pelo site ou de ter a venda aprovada voltam a aparecer.
+- **30/12/2026 · Contraste no site e correções.** Os cartões de procedimento ficam em lilás claro sobre o fundo escuro, e os de equipe, etapas e avaliações alternam tons claros e escuros da paleta escolhida. As janelas ganharam espaço entre os botões. Pacientes que sumiam do funil depois de agendar pelo site ou de ter a venda aprovada voltam a aparecer.
 - **29/12/2026 · Aplicativo Android.** Abre o sistema do seu servidor em tela cheia. O GitHub monta e publica o aplicativo, e o aparelho busca a versão nova sozinho. Como preparar: `android/LEIAME.md`.
 - **29/12/2026 · Apagar e restaurar.** A gestão apaga qualquer registro, mesmo confirmado, pago ou finalizado, pelo ícone da lixeira ao lado dele ou em **Sistema → Apagar e restaurar**. A confirmação mostra o que vai junto. Tudo vai para a lixeira e pode voltar. Prontuário e documento assinado não se apagam de vez: ficam guardados por 20 anos.
 - **29/12/2026 · Cores do site.** Em **Estúdio do site → Cores do site**, escolha uma paleta pronta ou **Minhas cores** (principal, escura e fundo), com prévia antes de salvar. Valem também nas páginas que o paciente abre. O tom é ajustado sozinho quando o texto ficaria difícil de ler.
@@ -192,7 +192,7 @@ Em **Serviços**, cada procedimento guarda o que aparece no site, no orçamento 
 | ![Parcelas e formas de pagamento](.github/readme/telas/formas-pagamento.webp) | ![Receita padrão](.github/readme/telas/receita-padrao.webp) |
 | **Parcelas e formas de pagamento:** escolha o que o procedimento aceita. | **Receita padrão:** medicamento, dose, frequência e orientação. |
 | ![Receita no prontuário](.github/readme/telas/prontuario.webp) | ![No site](.github/readme/telas/site-servicos.webp) |
-| **Receita no prontuário:** um toque preenche, o profissional confere. | **No site:** cartões em tons claros e escuros, com parcelas e formas de pagamento. |
+| **Receita no prontuário:** um toque preenche, o profissional confere. | **No site:** cartões em lilás claro sobre o fundo escuro, com parcelas e formas de pagamento. |
 
 ## Telas
 
@@ -259,8 +259,8 @@ Na ficha do paciente, abra **Assinaturas** e use **Enviar documento**: escolha u
 Com o instalador (instala as dependências e gera a interface):
 
 ```bash
-git clone https://github.com/matheusmongarde/pulse.git
-cd pulse
+git clone https://github.com/dodysuss/sistemaClinico.git
+cd sistemaClinico
 ./instalar.sh        # no Windows: powershell -ExecutionPolicy Bypass -File instalar.ps1
 npm start
 ```
@@ -286,7 +286,7 @@ docker run -d --name pulso --restart unless-stopped -p 4320:4320 -v pulso-data:/
 
 Abra <http://127.0.0.1:4320/admin>. Para parar e iniciar de novo: `docker stop pulso` e `docker start pulso`. Os dados continuam no volume `pulso-data`.
 
-**No Dokploy:** crie um serviço do tipo **Application**, escolha **GitHub** como fonte e informe `https://github.com/matheusmongarde/pulse`. O Dokploy acha o `Dockerfile` sozinho. Coloque a porta do container `4320`, ligue um domínio com HTTPS pelo proxy da plataforma e adicione um volume persistente com destino **`/app/data`**.
+**No Dokploy:** crie um serviço do tipo **Application**, escolha **GitHub** como fonte e informe `https://github.com/dodysuss/sistemaClinico`. O Dokploy acha o `Dockerfile` sozinho. Coloque a porta do container `4320`, ligue um domínio com HTTPS pelo proxy da plataforma e adicione um volume persistente com destino **`/app/data`**.
 
 - **`/app/data` é obrigatório:** é ali que ficam o banco, a chave de criptografia, a sessão do WhatsApp, fotos, exames e anexos. Sem o volume, tudo some a cada deploy.
 - **Crie sua conta logo depois do deploy.** Em produção, a primeira conta pede o **código de instalação** que aparece no log do servidor ao iniciar (ou o valor de `PULSO_SETUP_TOKEN`).
