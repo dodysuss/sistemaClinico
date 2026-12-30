@@ -1,3 +1,4 @@
+import { parcelar } from "../lib/parcelas";
 import React, { useCallback, useEffect, useState } from "react";
 import {
   AlertCircle,
@@ -182,7 +183,9 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({ token }) => {
 
   const { proposal, clinic, patient, professional, links } = data;
   const activePix = acceptedPix || data.pix;
-  const linkParaAssinar = links.whatsappUrl.replace(/text=[^&]*/, `text=${encodeURIComponent(`Olá! Quero aceitar o orçamento "${proposal.title}". Pode me mandar o link para assinar?`)}`);
+  const combinado = proposal.combinado;
+  const somaDosItens = proposal.items.reduce((n, item) => n + resolveItemCents(item).total, 0);
+  const plano = parcelar(proposal.finalCents, proposal.finalCents, proposal.finalCents, combinado);
   const isAccepted = proposal.status === "accepted";
   const hasDiscount = proposal.discountCents > 0 && proposal.totalCents > proposal.finalCents;
   const discountPct = hasDiscount
@@ -273,6 +276,7 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({ token }) => {
               <div className="cl-pt-stack">
                 {proposal.items.map((item, idx) => {
                   const vals = resolveItemCents(item);
+                  const emParcelas = parcelar(vals.total, somaDosItens, proposal.finalCents, combinado);
                   return (
                     <div key={`${item.name}-${idx}`} className="cl-pt-stack-item">
                       <span className="cl-pt-stack-icon" aria-hidden="true">
@@ -285,8 +289,8 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({ token }) => {
                         )}
                       </div>
                       <div className="cl-pt-stack-price">
-                        {vals.total > 0 ? formatCurrency(vals.total) : "Incluso"}
-                        {vals.qty > 1 && vals.unit > 0 && (
+                        {emParcelas ? <>{emParcelas.destaque}<small className="cl-preco-total">* {emParcelas.total}</small></> : vals.total > 0 ? formatCurrency(vals.total) : "Incluso"}
+                        {!emParcelas && vals.qty > 1 && vals.unit > 0 && (
                           <span className="cl-pt-stack-qty">
                             {vals.qty}× {formatCurrency(vals.unit)}
                           </span>
@@ -311,7 +315,7 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({ token }) => {
                     {hasDiscount ? "Condição do plano fechado" : "Investimento total"}
                   </span>
                   <span className="cl-pt-meta-val mono" style={{ color: "var(--cl-cor)" }}>
-                    {formatCurrency(proposal.finalCents)}
+                    {plano ? <>{plano.destaque}<small className="cl-preco-total">* {plano.total}</small></> : formatCurrency(proposal.finalCents)}
                   </span>
                   {hasDiscount && (
                     <span className="cl-pt-hint" style={{ color: "var(--ok)", fontWeight: 700 }}>
@@ -393,7 +397,8 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({ token }) => {
                     De {formatCurrency(proposal.totalCents)}
                   </span>
                 )}
-                <div className="cl-pt-price-final">{formatCurrency(proposal.finalCents)}</div>
+                <div className="cl-pt-price-final">{plano ? plano.destaque : formatCurrency(proposal.finalCents)}</div>
+                {plano && <small className="cl-preco-total">* {plano.total}</small>}
 
                 {hasDiscount && (
                   <span className="cl-pt-price-saving">
@@ -410,7 +415,7 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({ token }) => {
                   </p>
                 )}
 
-                {proposal.depositCents > 0 && (
+                {proposal.depositCents > 0 && !combinado && (
                   <p
                     className="cl-pt-price-install"
                     style={{ margin: "4px 0 0", fontWeight: 700, color: "var(--cl-branco)" }}
@@ -422,13 +427,20 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({ token }) => {
 
               {!isAccepted ? (
                 <>
-                  <p className="cl-pt-price-install" style={{ margin: 0 }}>
-                    Para aceitar, você assina pelo celular, com o link que a clínica envia no WhatsApp.
-                  </p>
-                  {links.whatsappUrl && (
-                    <a className="cl-pt-dark-cta" href={linkParaAssinar} target="_blank" rel="noopener noreferrer">
+                  {links.assinarPath ? (
+                    <>
+                      <p className="cl-pt-price-install" style={{ margin: 0 }}>
+                        Leia o documento e assine agora, pelo celular, com uma selfie.
+                      </p>
+                      <a className="cl-pt-dark-cta" href={links.assinarPath}>
+                        <CheckCircle2 size={19} />
+                        <span>Aceitar e assinar</span>
+                      </a>
+                    </>
+                  ) : links.whatsappUrl && (
+                    <a className="cl-pt-dark-cta" href={links.whatsappUrl} target="_blank" rel="noopener noreferrer">
                       <MessageCircle size={19} />
-                      <span>Pedir o link para assinar</span>
+                      <span>Falar com a clínica</span>
                     </a>
                   )}
                 </>

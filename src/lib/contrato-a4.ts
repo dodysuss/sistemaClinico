@@ -2,6 +2,7 @@
  * Contrato de prestação de serviços em A4: partes, cláusulas numeradas, quadros de valores e assinaturas.
  * Cores, caixas e espaço vêm da aparência que a clínica escolheu (aparencia.ts).
  */
+import { parcelar } from "./parcelas";
 import type { Clausula, ContractDetail } from "./api";
 import { escapeHtml, openHtmlPrintWindow } from "./a4-print";
 import { comCaixasLilas, CSS_LILAS, montarFolha, aparenciaAtual, paragrafos, type AparenciaDocs } from "./aparencia";
@@ -77,19 +78,27 @@ const CLIENT_LABEL: Record<string, string> = { convenio: "Convênio", empresa: "
 function itemsTable(c: ContractDetail): string {
   const isPatient = c.kind === "paciente";
   const prazo = isPatient && c.items.some((i) => i.validDays);
+  // Parcelado: a parcela em destaque e o total do item pequeno embaixo.
+  const totalDe = (i: ContractDetail["items"][number]) => i.totalCents ?? i.unitCents * i.qty;
+  const soma = c.items.reduce((s, i) => s + totalDe(i), 0);
+  const emParcelas = isPatient && Boolean(parcelar(soma, soma, c.totalCents, c.combinado));
+  const valorDoItem = (i: ContractDetail["items"][number]) => {
+    const p = parcelar(totalDe(i), soma, c.totalCents, c.combinado);
+    return p ? `<strong>${p.destaque}</strong> <small>* ${p.total}</small>` : money(totalDe(i));
+  };
   const rows = c.items
     .map(
       (i) => `<tr>
         <td>${e(i.name)}</td>
         ${isPatient ? `<td class="r">${i.qty}</td>` : ""}
         ${prazo ? `<td class="r">${i.validDays || diasDoContrato(c) || "—"}${i.validDays || diasDoContrato(c) ? " dias" : ""}</td>` : ""}
-        <td class="r">${money(i.unitCents)}</td>
-        ${isPatient ? `<td class="r">${money(i.totalCents ?? i.unitCents * i.qty)}</td>` : ""}
+        ${emParcelas ? `<td class="r parcelado">${valorDoItem(i)}</td>` : `<td class="r">${money(i.unitCents)}</td>
+        ${isPatient ? `<td class="r">${money(totalDe(i))}</td>` : ""}`}
       </tr>`,
     )
     .join("");
   return `<table class="items">
-    <thead><tr><th>Serviço</th>${isPatient ? `<th class="r">${c.origem === "venda" ? "Qtd." : "Sessões"}</th>` : ""}${prazo ? '<th class="r">Validade</th>' : ""}<th class="r">${isPatient ? "Valor unitário" : "Valor por atendimento"}</th>${isPatient ? '<th class="r">Subtotal</th>' : ""}</tr></thead>
+    <thead><tr><th>Serviço</th>${isPatient ? `<th class="r">${c.origem === "venda" ? "Qtd." : "Sessões"}</th>` : ""}${prazo ? '<th class="r">Validade</th>' : ""}${emParcelas ? '<th class="r">Valor</th>' : `<th class="r">${isPatient ? "Valor unitário" : "Valor por atendimento"}</th>${isPatient ? '<th class="r">Subtotal</th>' : ""}`}</tr></thead>
     <tbody>${rows || `<tr><td colspan="5" class="mini">Sem itens.</td></tr>`}</tbody>
   </table>`;
 }
@@ -229,7 +238,7 @@ export function textoDoContrato(c: ContractDetail, clinic: ClinicInfo): string {
   doc.querySelectorAll(".titulo h1, h3, p, table").forEach((el) => {
     if (el.tagName !== "TABLE") return void blocos.push(el.tagName === "H3" ? limpo(el).toUpperCase() : limpo(el));
     const titulos = [...el.querySelectorAll("th")].map(limpo);
-    blocos.push([...el.querySelectorAll("tbody tr")].map((tr) => `- ${[...tr.children].map((td, n) => (n && titulos[n] ? `${titulos[n]}: ${limpo(td)}` : limpo(td))).join(" · ")}`).join("\n"));
+    blocos.push([...el.querySelectorAll("tbody tr")].map((tr) => `- ${[...tr.children].map((td, n) => (n && titulos[n] ? `${titulos[n]}: ${limpo(td)}` : limpo(td))).join(" · ")}`).join("\n").replace(/ (\* Valor total: )/g, "\n$1"));
   });
   if (clinic?.assinatura) blocos.push(`**Pela CONTRATADA:** assinado por ${clinic.responsavel || clinic.razaoSocial || clinic.name}, em ${new Date().toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}.`);
   return blocos.filter(Boolean).join("\n\n");

@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { Eye, Loader2, Send } from "lucide-react";
-import { formatCurrency, type AssinaturaEnvio, type PagamentoCombinado } from "../lib/api";
+import { formatCurrency, type AssinaturaEnvio, type PagamentoCombinado, type ServiceItem } from "../lib/api";
 import { enviarOrcamento, textoDoOrcamento, type OrcamentoParaAssinar } from "../lib/enviar-contrato";
 import { imprimirTexto } from "../lib/orcamento-a4";
 import { erroTexto, hojeSp, paraCentavos } from "../lib/estetica";
@@ -10,9 +10,15 @@ import { Janela } from "./Janela";
 const FORMAS = [["pix", "Pix"], ["cartao_credito", "Cartão de crédito"], ["cartao_debito", "Cartão de débito"], ["dinheiro", "Dinheiro"], ["transferencia", "Transferência"]] as const;
 
 /** Combina o pagamento e manda o orçamento: quando o paciente assina, nasce o contrato em rascunho; a venda entra quando a gestão aprova. */
-export const EnviarOrcamento: React.FC<{ patientId: string; orcamento: OrcamentoParaAssinar; onClose: () => void; onEnviado: () => void }> = ({ patientId, orcamento: o, onClose, onEnviado }) => {
-  const [method, setMethod] = useState("pix");
-  const [parcelas, setParcelas] = useState("1");
+export const EnviarOrcamento: React.FC<{ patientId: string; orcamento: OrcamentoParaAssinar; servicos?: ServiceItem[]; onClose: () => void; onEnviado: () => void }> = ({ patientId, orcamento: o, servicos = [], onClose, onEnviado }) => {
+  // Só as formas que todos os procedimentos do orçamento aceitam. Sem escolha no cadastro, valem todas.
+  const cadastrados = o.items.map((i) => servicos.find((s) => s.id === i.serviceId)).filter((s): s is ServiceItem => Boolean(s));
+  const aceitas = FORMAS.filter(([id]) => cadastrados.every((s) => !s.formas?.length || s.formas.includes(id)));
+  const formas = aceitas.length ? aceitas : FORMAS;
+  // Começa com as parcelas que o orçamento já promete ao paciente.
+  const prometidas = Number(/Até (\d+)x/.exec(o.installmentsLabel || "")?.[1]) || (cadastrados.length ? Math.min(...cadastrados.map((s) => s.siteParcelas || 1), 48) : 1);
+  const [parcelas, setParcelas] = useState(String(prometidas));
+  const [method, setMethod] = useState<string>(() => (formas.find(([id]) => Number(parcelas) > 1 && id === "cartao_credito") || formas[0])[0]);
   const [entrada, setEntrada] = useState("");
   const [primeira, setPrimeira] = useState("");
   const [busy, setBusy] = useState("");
@@ -56,7 +62,7 @@ export const EnviarOrcamento: React.FC<{ patientId: string; orcamento: Orcamento
               <div className="es-campo">
                 <label className="field-label" htmlFor="eo-forma">Forma de pagamento</label>
                 <select id="eo-forma" className="input" value={method} onChange={(e) => setMethod(e.target.value)}>
-                  {FORMAS.map(([id, nome]) => <option key={id} value={id}>{nome}</option>)}
+                  {formas.map(([id, nome]) => <option key={id} value={id}>{nome}</option>)}
                 </select>
               </div>
               <div className="es-campo">

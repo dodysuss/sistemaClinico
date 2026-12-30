@@ -1,4 +1,5 @@
 import { api, formatCurrency, type AssinaturaEnvio, type ContractClinic, type ContractDetail, type PagamentoCombinado } from "./api";
+import { parcelar } from "./parcelas";
 import { comoPaga, dadosDoContratante, textoDoContrato } from "./contrato-a4";
 
 /** Manda o contrato, com os termos e a assinatura da clínica, para o paciente assinar pelo WhatsApp com selfie. Nulo se a pessoa desistir. */
@@ -13,11 +14,12 @@ export interface OrcamentoParaAssinar {
   id: string;
   title: string;
   summary?: string;
-  items: Array<{ name: string; description?: string; qty?: number; unitCents?: number; unit_cents?: number }>;
+  items: Array<{ name: string; description?: string; qty?: number; unitCents?: number; unit_cents?: number; serviceId?: string | null }>;
   totalCents: number;
   discountCents?: number;
   finalCents: number;
   guaranteeText?: string;
+  installmentsLabel?: string;
 }
 
 /** O que o paciente lê e assina de uma vez: o orçamento, o contrato e os termos dos procedimentos. */
@@ -26,14 +28,20 @@ export async function textoDoOrcamento(o: OrcamentoParaAssinar, pagamento: Pagam
   const paciente = c.patient?.name || c.patientName;
   const dados = dadosDoContratante(c).join(" · ");
   const valor = (i: OrcamentoParaAssinar["items"][number]) => Number(i.unitCents ?? i.unit_cents ?? 0) * Math.max(1, Number(i.qty) || 1);
+  const soma = o.items.reduce((s, i) => s + valor(i), 0);
+  /** Parcelado, o destaque é a parcela; o total do item vai pequeno na linha de baixo. */
+  const preco = (i: OrcamentoParaAssinar["items"][number]) => {
+    const p = parcelar(valor(i), soma, o.finalCents, pagamento);
+    return p ? `**${p.destaque}**\n* ${p.total}` : valor(i) ? formatCurrency(valor(i)) : "incluso";
+  };
   const texto = [
     "ORÇAMENTO",
     `**Paciente:** ${paciente}${dados ? ` · ${dados}` : ""}`,
     `**Tratamento:** ${o.title}${o.summary ? `\n${o.summary}` : ""}`,
     "PROCEDIMENTOS",
-    o.items.map((i) => `- ${i.name}${i.description ? ` (${i.description})` : ""} · Qtd.: ${Math.max(1, Number(i.qty) || 1)} · Valor: ${valor(i) ? formatCurrency(valor(i)) : "incluso"}`).join("\n"),
+    o.items.map((i) => `- ${i.name}${i.description ? ` (${i.description})` : ""} · Qtd.: ${Math.max(1, Number(i.qty) || 1)} · Valor: ${preco(i)}`).join("\n"),
     "PAGAMENTO",
-    [o.discountCents ? `Desconto: ${formatCurrency(o.discountCents)}` : "", `**Total:** ${formatCurrency(o.finalCents)}`, `**Forma de pagamento:** ${comoPaga(c)}`].filter(Boolean).join("\n"),
+    [o.discountCents ? `Desconto: ${formatCurrency(o.discountCents)}` : "", `**Forma de pagamento:** ${comoPaga(c)}`, `* Valor total: ${formatCurrency(o.finalCents)}`].filter(Boolean).join("\n"),
     o.guaranteeText || "",
     "Ao aceitar e assinar este orçamento, o paciente contrata os procedimentos acima e assina, de uma só vez, o contrato e os termos de consentimento abaixo.",
     textoDoContrato(c, clinic),

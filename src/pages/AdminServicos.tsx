@@ -1,4 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { ReceitaPadrao } from "../components/ReceitaPadrao";
+import { nomeDaForma } from "../lib/pagamento";
+import type { ReceitaItem } from "../lib/api";
 import { Cadastros, EscolherDaLista } from "../components/Cadastros";
 import { AlertCircle, Archive, Clock, DoorOpen, Download, EyeOff, Globe, Loader2, Pencil, Plus, Save, Search, Tags, Trash2 } from "lucide-react";
 import { api, ApiError, formatCurrency, precoPublico, type AdminContextResponse, type EstoqueProduto, type MaterialDoServico, type Recurso } from "../lib/api";
@@ -33,11 +36,14 @@ interface Servico {
   planTipo: string;
   validDays: number;
   siteParcelas: number;
+  formas: string[];
+  receita: ReceitaItem[];
   onlineProfessionalIds: string[];
   /** O que cada atendimento gasta do estoque. */
   materiais: MaterialDoServico[];
 }
 
+const FORMAS_DO_SERVICO = ["pix", "cartao_credito", "cartao_debito", "dinheiro", "transferencia"];
 const DURACOES = [30, 45, 60, 90];
 const CORES = ["#2f6bff", "#0891b2", "#0f8a55", "#84a312", "#e0a100", "#e2622b", "#d6336c", "#7c3aed", "#8a5a44", "#4c566b"];
 /** O mesmo que o site mostra. */
@@ -48,7 +54,7 @@ const soDigitos = (v: string) => v.replace(/\D/g, "").slice(0, 5);
 
 const NOVO: Servico = {
   id: "", name: "", category: "", description: "", durationMin: 60, priceCents: 0, depositCents: 0, returnCycleDays: 180, featured: true, active: true,
-  color: "", costCents: 0, commissionPct: null, roomId: null, equipmentId: null, hidePrice: false, planTipo: "", validDays: 0, siteParcelas: 0, onlineProfessionalIds: [], materiais: [],
+  color: "", costCents: 0, commissionPct: null, roomId: null, equipmentId: null, hidePrice: false, planTipo: "", validDays: 0, siteParcelas: 0, formas: [], receita: [], onlineProfessionalIds: [], materiais: [],
 };
 
 const Campo: React.FC<{ id: string; label: string; dica?: string; largo?: boolean; children: React.ReactNode }> = ({ id, label, dica, largo, children }) => (
@@ -97,6 +103,7 @@ const ServicoModal: React.FC<{
     e.preventDefault();
     if (!f.name.trim()) return setErr("Dê um nome ao serviço.");
     if (!f.category.trim()) return setErr("Informe a categoria.");
+    if (f.receita.some((r) => !r.medication.trim() && (r.dosage || r.instructions || r.frequency))) return setErr("Há um item da receita padrão sem o nome do medicamento.");
     if ((Number(dur) || 0) < 10) return setErr("A duração mínima é de 10 minutos.");
     if (!todos && !f.onlineProfessionalIds.length) return setErr("Escolha quem atende pelo link ou marque todos.");
     const body = {
@@ -116,6 +123,8 @@ const ServicoModal: React.FC<{
       planTipo: f.planTipo,
       validDays: f.validDays,
       siteParcelas: f.siteParcelas,
+      formas: f.formas,
+      receita: f.receita.filter((r) => r.medication.trim()),
       onlineProfessionalIds: todos ? [] : f.onlineProfessionalIds,
       featured: f.featured,
       active: f.active,
@@ -192,6 +201,16 @@ const ServicoModal: React.FC<{
               {[1, 3, 6, 10, 12].map((n) => <button key={n} type="button" className={`ex-chip${f.siteParcelas === n ? " is-on" : ""}`} aria-pressed={f.siteParcelas === n} onClick={() => set("siteParcelas", n)}>{n === 1 ? "À vista" : `${n}x`}</button>)}
             </div>
           </Campo>
+          <div className="es-campo es-largo" role="group" aria-labelledby="sv-formas-t">
+            <span className="field-label" id="sv-formas-t">Formas de pagamento aceitas</span>
+            <div className="sv-duracao">
+              {FORMAS_DO_SERVICO.map((id) => {
+                const on = f.formas.includes(id);
+                return <button key={id} type="button" className={`ex-chip${on ? " is-on" : ""}`} aria-pressed={on} onClick={() => set("formas", on ? f.formas.filter((x) => x !== id) : [...f.formas, id])}>{nomeDaForma(id)}</button>;
+              })}
+            </div>
+            <span className="field-hint">Aparecem no site, no cartão deste procedimento, e na hora de enviar o orçamento. Nada marcado, nada aparece.</span>
+          </div>
           <Campo id="sv-validade" label="Validade no contrato (dias)" dica="Prazo para fazer as sessões. Vazio, o contrato usa 180 dias." largo>
             <div className="sv-duracao">
               <input id="sv-validade" className="input mono" inputMode="numeric" placeholder="180" value={f.validDays || ""} onChange={(e) => set("validDays", Number(e.target.value.replace(/\D/g, "").slice(0, 4)))} />
@@ -222,6 +241,9 @@ const ServicoModal: React.FC<{
             {pct === null && <span> antes da comissão do profissional</span>}
           </p>
         )}
+
+        <h3 className="sv-secao">Receita padrão</h3>
+        <ReceitaPadrao itens={f.receita} onMudar={(l) => set("receita", l)} />
 
         <h3 className="sv-secao">Planejamento 3D</h3>
         <div className="es-campos">

@@ -1,0 +1,63 @@
+/* ==========================================================================
+   Contraste do site público: os cartões alternam tons claros, médios e escuros
+   da cor escolhida em Cores do site. Nada aqui tem cor fixa da paleta roxa.
+   ========================================================================== */
+body:not(:has(.pulso-shell)) .cl {
+  --tom-claro: color-mix(in srgb, var(--cl-brilho) 62%, #ffffff);
+  --tom-linha: color-mix(in srgb, var(--cl-cor) 34%, #ffffff);
+  --tom-sombra: 0 24px 48px -26px color-mix(in srgb, var(--cl-escura) 65%, transparent);
+}
+
+/* Claros: branco com contorno visível */
+body:not(:has(.pulso-shell)) .cl :is(.cl-etapa, .cl-depo-lista figure:not(.grande), .cl-faq details, .cl-prof, .cl-cartoes article, .cl-fatos li) {
+  background-color: #ffffff;
+  border: 1px solid var(--tom-linha);
+  box-shadow: var(--tom-sombra);
+}
+/* Lilás */
+body:not(:has(.pulso-shell)) .cl :is(.cl-etapa:nth-child(3n + 3), .cl-depo-lista figure:not(.grande):nth-child(3n + 3), .cl-prof:nth-child(3n + 3), .cl-cartoes article:nth-child(3n + 3), .cl-fatos li:nth-child(even), .cl-faq details[open]) {
+  background-color: var(--tom-claro);
+}
+body:not(:has(.pulso-shell)) .cl :is(.cl-etapa, .cl-prof, .cl-depo-lista figure, .cl-cartoes article):nth-child(3n + 3) :is(p, .cl-depo-autor span, .cl-prof-meta, .cl-prof-reg) { color: var(--cl-tinta); }
+body:not(:has(.pulso-shell)) .cl .cl-faq details[open] p { color: var(--cl-tinta); }
+/* Escuros */
+body:not(:has(.pulso-shell)) .cl :is(.cl-etapa:nth-child(3n + 2), .cl-depo-lista figure:not(.grande):nth-child(3n + 2), .cl-prof:nth-child(3n + 2), .cl-cartoes article:nth-child(3n + 2)) {
+  background-color: var(--cl-escura);
+  border-color: var(--cl-escura);
+  color: #ffffff;
+}
+body:not(:has(.pulso-shell)) .cl :is(.cl-etapa-body, .cl-prof, .cl-depo-autor, article):is(.cl-etapa:nth-child(3n + 2) *, .cl-prof:nth-child(3n + 2), .cl-depo-lista figure:not(.grande):nth-child(3n + 2) *, .cl-cartoes article:nth-child(3n + 2)) :is(h3, p, .cl-prof-meta, .cl-prof-reg, strong) { color: #ffffff; }
+body:not(:has(.pulso-shell)) .cl .cl-depo-lista figure:not(.grande):nth-child(3n + 2) .cl-estrelas { color: var(--cl-estrela-clara); }
+body:not(:has(.pulso-shell)) .cl .cl-etapa .cl-etapa-num { background-color: var(--cl-cor); color: #ffffff; }
+body:not(:has(.pulso-shell)) .cl .cl-etapa:nth-child(3n + 2) .cl-etapa-num { background-color: #ffffff; color: var(--cl-escura); }
+body:not(:has(.pulso-shell)) .cl .cl-etapa:nth-child(3n + 2) .cl-etapa-visual { background: color-mix(in srgb, var(--cl-cor) 55%, var(--cl-escura)); border-color: transparent; }
+
+/* Serviços, sobre o fundo escuro: branco, tom médio e lilás */
+body:not(:has(.pulso-shell)) .cl .cl-card {
+  --card-texto: var(--cl-tinta);
+  --card-destaque: var(--cl-escura);
+  --card-linha: var(--tom-linha);
+  background-color: #ffffff;
+  border-color: transparent;
+}
+body:not(:has(.pulso-shell)) .cl .cl-card:nth-child(3n + 2) {
+  --card-texto: #ffffff;
+  --card-destaque: #ffffff;
+  --card-linha: rgba(255, 255, 255, 0.4);
+  background-color: var(--cl-cor);
+}
+body:not(:has(.pulso-shell)) .cl .cl-card:nth-child(3n + 3) { background-color: var(--tom-claro); --card-linha: color-mix(in srgb, var(--cl-cor) 45%, #ffffff); }
+body:not(:has(.pulso-shell)) .cl .cl-card :is(h3, p, .cl-card-preco-item strong, .cl-preco-total) { color: var(--card-texto); }
+body:not(:has(.pulso-shell)) .cl .cl-card :is(.cl-card-num, .cl-card-preco-item span, .cl-card-formas > span) { color: var(--card-destaque); }
+body:not(:has(.pulso-shell)) .cl .cl-card .cl-card-precos { border-color: var(--card-linha); }
+body:not(:has(.pulso-shell)) .cl .cl-card .cl-card-duracao { background: transparent; border-color: var(--card-linha); color: var(--card-texto); }
+body:not(:has(.pulso-shell)) .cl .cl-card :is(.cl-card-ico, .cl-card-btn) { background-color: var(--cl-escura); border-color: var(--cl-escura); color: #ffffff; }
+body:not(:has(.pulso-shell)) .cl .cl-card:nth-child(3n + 2) :is(.cl-card-ico, .cl-card-btn) { background-color: #ffffff; border-color: #ffffff; color: var(--cl-escura); }
+
+.cl a.cl-pt-dark-cta, .cl a.cl-pt-dark-cta span { text-decoration: none; }
+
+/* Formas de pagamento do procedimento */
+.cl-card-formas { margin-top: var(--sp-3); }
+.cl-card-formas > span { display: block; font-size: var(--fs-xs); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+.cl-card-formas ul { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0; padding: 0; list-style: none; }
+.cl-card-formas li { padding: 4px 10px; border: 1px solid var(--card-linha, currentColor); border-radius: var(--raio-pilula); font-size: var(--fs-xs); font-weight: 600; color: var(--card-texto, inherit); }

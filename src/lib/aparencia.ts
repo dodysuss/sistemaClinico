@@ -1,6 +1,7 @@
 /** Aparência dos documentos (PDF e impressão): cores, caixas, espaço, letra, logo e rodapé, iguais em todos. */
 import type { CSSProperties } from "react";
 import { escapeHtml as e } from "./a4-print";
+import { LINHA_DO_TOTAL } from "./parcelas";
 import { contraste, misturar, ateLer } from "./paleta";
 
 export type AparenciaDocs = {
@@ -184,7 +185,7 @@ export const caixinha = (rotulo: string, valor: string) => (valor ? `<div class=
 
 /** Texto com **negrito** e linhas em branco vira parágrafos. */
 export const paragrafos = (t: string) =>
-  t.split(/\n\s*\n/).filter((x) => x.trim()).map((x) => `<p>${x.trim().split("\n").map(e).join("<br/>").replace(/\*\*([\s\S]+?)\*\*/g, "<strong>$1</strong>")}</p>`).join("");
+  t.split(/\n\s*\n/).filter((x) => x.trim()).map((x) => `<p>${x.trim().split("\n").map((l) => (LINHA_DO_TOTAL.test(l) ? `<small>${e(l)}</small>` : e(l))).join("<br/>").replace(/\*\*([\s\S]+?)\*\*/g, "<strong>$1</strong>")}</p>`).join("");
 
 /** Borda e fundo lilás claro nas caixas em qualquer estilo escolhido, também ao imprimir sem gráficos de fundo. */
 export const CSS_LILAS = ":root { --doc-suave: #ece6fa; } .caixa, .titulo { -webkit-print-color-adjust: exact; print-color-adjust: exact; }";

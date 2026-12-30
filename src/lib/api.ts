@@ -255,8 +255,24 @@ export interface ServiceItem {
   validDays?: number;
   /** Parcelas no site (cadastro): 0 ou 1 = só o preço à vista. */
   siteParcelas?: number;
+  /** Formas de pagamento aceitas no procedimento. */
+  formas?: string[];
+  receita?: ReceitaItem[];
   parcelas?: number;
   parcelaCents?: number;
+}
+
+/** Item da receita padrão de um procedimento, plano ou pacote. */
+export interface ReceitaItem {
+  medication: string;
+  dosage: string;
+  instructions: string;
+  concentration?: string;
+  route?: string;
+  frequency?: string;
+  duration?: string;
+  quantity?: string;
+  prescriptionType?: string;
 }
 
 /** Sala ou equipamento. `exclusive` = um atendimento por vez. */
@@ -742,6 +758,8 @@ export interface PublicProposalResponse {
     sentAt: string | null;
     viewedAt: string | null;
     acceptedAt: string | null;
+    /** Pagamento do link de assinatura, quando já foi enviado. */
+    combinado?: PagamentoCombinado | null;
   };
   clinic: {
     id: string;
@@ -768,6 +786,7 @@ export interface PublicProposalResponse {
   pix: PublicPortalPix | null;
   links: {
     whatsappUrl: string;
+    assinarPath?: string;
   };
 }
 
@@ -3541,6 +3560,7 @@ export interface Plano {
   maxInstallments: number;
   active: boolean;
   sold: number;
+  receita?: ReceitaItem[];
 }
 export interface PlanoInput {
   kind?: TipoPlano;
@@ -3550,6 +3570,7 @@ export interface PlanoInput {
   priceCents: number;
   validityDays: number;
   maxInstallments: number;
+  receita?: ReceitaItem[];
   active?: boolean;
 }
 export interface PlanoVendido {

@@ -91,6 +91,7 @@ export const AdminCrm: React.FC<{
   const stages = useMemo(
     () =>
       data?.stages || [
+        { key: "contato", label: "Contato", order: 0, count: 0, estimatedValueCents: 0 },
         { key: "lead_site", label: "Lead do Site", order: 0, count: 0, estimatedValueCents: 0 },
         { key: "agendado", label: "Agendado", order: 1, count: 0, estimatedValueCents: 0 },
         { key: "avaliado", label: "Avaliado", order: 2, count: 0, estimatedValueCents: 0 },

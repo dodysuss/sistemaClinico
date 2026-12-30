@@ -13,6 +13,7 @@ import { preferencias, segurarSemSinal, telefoneServe } from "./configuracoes.mj
 import { getDayRule } from "./expediente.mjs";
 import { alcanceDoCancelamento, avisoDoHorario, encadear, grupoDe, lerPedido } from "./agenda-serie.mjs";
 import { falha, transacao } from "./rotas-util.mjs";
+import { sanitizePrescriptionItems } from "./receita-padrao.mjs";
 import { extrasDoServico, gravarRecursos, lerRecursos, listarRecursos, recursoOcupado, recursosDe } from "./recursos.mjs";
 import { acertarMateriais } from "./vendas.mjs";
 import {
@@ -41,7 +42,6 @@ import {
   verifyDocumentSignature,
 } from "./icp.mjs";
 import {
-  PRESCRIPTION_TYPES,
   PRESCRIPTION_TYPE_META,
   evaluateControlledPrescription,
   searchDcbCatalog,
@@ -51,12 +51,14 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.resolve(__dirname, "..", "data");
 
 export const PATIENT_STAGES = [
-  { key: "lead_site", label: "Lead do Site", order: 0 },
-  { key: "agendado", label: "Agendado", order: 1 },
-  { key: "confirmado", label: "Confirmado (Pix)", order: 2 },
-  { key: "avaliado", label: "Avaliado", order: 3 },
-  { key: "em_tratamento", label: "Em Tratamento", order: 4 },
-  { key: "retorno_vip", label: "Retorno VIP", order: 5 },
+  // Quem escreve pelo WhatsApp pela primeira vez entra aqui sozinho.
+  { key: "contato", label: "Contato", order: 0 },
+  { key: "lead_site", label: "Lead do Site", order: 1 },
+  { key: "agendado", label: "Agendado", order: 2 },
+  { key: "confirmado", label: "Confirmado (Pix)", order: 3 },
+  { key: "avaliado", label: "Avaliado", order: 4 },
+  { key: "em_tratamento", label: "Em Tratamento", order: 5 },
+  { key: "retorno_vip", label: "Retorno VIP", order: 6 },
 ];
 
 const STAGE_KEYS = new Set(PATIENT_STAGES.map((s) => s.key));
@@ -141,37 +143,6 @@ function sanitizeTags(raw) {
     if (out.length >= 20) break;
   }
   return out;
-}
-
-function sanitizePrescriptionItems(raw) {
-  if (!Array.isArray(raw)) return [];
-  return raw
-    .map((item) => {
-      const activeIngredient = String(item?.activeIngredient || "").trim().slice(0, 160);
-      const medication = String(item?.medication || item?.name || item?.drug || activeIngredient || "").trim().slice(0, 160);
-      const rawType = String(item?.prescriptionType || "simples").trim();
-      const prescriptionType = PRESCRIPTION_TYPES.has(rawType) ? rawType : "simples";
-      return {
-        medication,
-        dcbCode: String(item?.dcbCode || "").trim().slice(0, 20),
-        activeIngredient,
-        concentration: String(item?.concentration || "").trim().slice(0, 60),
-        pharmaceuticalForm: String(item?.pharmaceuticalForm || "").trim().slice(0, 60),
-        dosage: String(item?.dosage || "").trim().slice(0, 120),
-        route: String(item?.route || "").trim().slice(0, 40),
-        frequency: String(item?.frequency || "").trim().slice(0, 120),
-        duration: String(item?.duration || "").trim().slice(0, 120),
-        quantity: String(item?.quantity || "").trim().slice(0, 60),
-        continuousUse: Boolean(item?.continuousUse),
-        prescriptionType,
-        anvisaList: String(item?.anvisaList || "").trim().slice(0, 60),
-        notificationNumber: String(item?.notificationNumber || "").trim().slice(0, 40),
-        instructions: String(item?.instructions || "").trim().slice(0, 300),
-        overrideReason: String(item?.overrideReason || "").trim().slice(0, 300),
-      };
-    })
-    .filter((item) => item.medication.length > 0)
-    .slice(0, 30);
 }
 
 const BODY_MARK_KINDS = new Set(["dor", "lesao", "procedimento", "observacao"]);
@@ -435,6 +406,7 @@ function formatProposal(row, baseOrigin = "") {
     description: it.description || "",
     qty: Number(it.qty || 1),
     unitCents: Number(it.unit_cents ?? it.unitCents ?? 0),
+    serviceId: it.serviceId || null,
   }));
   const publicPath = `/p/${row.token}`;
   const publicUrl = baseOrigin ? `${baseOrigin}${publicPath}` : publicPath;

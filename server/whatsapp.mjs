@@ -16,6 +16,7 @@ import { makeId, normalizePhoneDigits } from "./db.mjs";
 import { safeFetch } from "./net-guard.mjs";
 import { decryptJson, encryptJson } from "./secrets.mjs";
 import { isProduction } from "./security.mjs";
+import { dispatchWebhookEvent } from "./webhooks.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_DATA_DIR = path.resolve(__dirname, "..", "data", "whatsapp");
@@ -386,6 +387,23 @@ export function createWhatsAppService(db, { dataDir = process.env.PULSO_WHATSAPP
     );
   }
 
+  /** Primeira mensagem de quem ainda não tem ficha: entra no Kanban, na coluna Contato. Quem já tem ficha fica na etapa em que está. */
+  function entrarNoFunil(clinicId, contact) {
+    let id = findPatientIdByPhone(clinicId, contact.phone);
+    if (!id) {
+      id = makeId("pat");
+      const agora = new Date().toISOString();
+      // Conta nova do WhatsApp pode chegar sem o número real: melhor vazio do que errado.
+      const phone = contact.jid?.endsWith("@lid") && contact.jid.startsWith(contact.phone) ? "" : contact.phone;
+      db.prepare(`
+        INSERT INTO patients (id, clinic_id, name, phone, stage, source, stage_history_json, created_at, updated_at)
+        VALUES (?, ?, ?, ?, 'contato', 'whatsapp', ?, ?, ?)
+      `).run(id, clinicId, contact.name, phone, JSON.stringify([{ from: null, stage: "contato", at: agora, note: "Primeira mensagem pelo WhatsApp", by: "WhatsApp" }]), agora, agora);
+      dispatchWebhookEvent(db, clinicId, "patient.created", { id, name: contact.name, phone, stage: "contato", source: "whatsapp" })?.catch?.(() => {});
+    }
+    db.prepare("UPDATE wa_contacts SET patient_id = ? WHERE id = ?").run(id, contact.id);
+  }
+
   /** Mensagem recebida de um paciente/lead (qualquer provedor). */
   function handleInbound(clinicId, { phone, name, text, waId = null, meta = {}, jid = null }) {
     const body = String(text || "").trim().slice(0, 8000);
@@ -393,6 +411,7 @@ export function createWhatsAppService(db, { dataDir = process.env.PULSO_WHATSAPP
     if (isDuplicate(clinicId, waId)) return { duplicate: true };
     const isNew = !findContactByPhone(clinicId, phone);
     const contact = upsertContact(clinicId, { phone, name, jid });
+    if (!contact.patient_id && !db.prepare("SELECT 1 FROM wa_messages WHERE contact_id = ? AND direction = 'in' LIMIT 1").get(contact.id)) entrarNoFunil(clinicId, contact);
     const message = insertMessage(clinicId, contact.id, { direction: "in", body, meta, waId, status: "received" });
     fireHook("onInbound", { clinicId, contactId: contact.id, text: body, mediaOnly: Boolean(meta?.media && !meta.media.caption), isNew });
     return { contactId: contact.id, messageId: message.id };

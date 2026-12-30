@@ -434,17 +434,17 @@ export function venderAssinado(db, req, proposalId, combinado, clausulas, dia = 
   return { saleId: v.id, contractId: v.contractId };
 }
 
-/** A gestão aprovou o orçamento que o paciente assinou: a venda e as parcelas entram, e ele passa a paciente ativo. */
+/** A gestão aprovou o orçamento que o paciente assinou: a venda e as parcelas entram, e ele passa para Em Tratamento no funil. */
 export function aprovarAssinado(db, req, proposalId, assinadoEm) {
   const o = db.prepare("SELECT * FROM proposals WHERE id = ? AND clinic_id = ?").get(proposalId, req.clinic.id);
   const { combinado, clausulas } = safeJsonParse(o?.aceite_json, {}) || {};
   if (!o || !combinado || !assinadoEm) throw falha(409, "O orçamento deste contrato não está mais disponível. Recuse este documento e envie outro.", "PROPOSAL_CLOSED");
   venderAssinado(db, req, o.id, combinado, clausulas, toSaoPauloIso(assinadoEm).slice(0, 10));
   const p = db.prepare("SELECT stage, stage_history_json FROM patients WHERE id = ?").get(o.patient_id);
-  if (p.stage === "active_patient") return;
+  if (["em_tratamento", "retorno_vip"].includes(p.stage)) return;
   const agora = agoraIso();
-  const historia = [...safeJsonParse(p.stage_history_json, []), { stage: "active_patient", at: agora, note: `Assinou o orçamento "${o.title}"` }];
-  db.prepare("UPDATE patients SET stage = 'active_patient', stage_history_json = ?, updated_at = ? WHERE id = ?").run(JSON.stringify(historia), agora, o.patient_id);
+  const historia = [...safeJsonParse(p.stage_history_json, []), { from: p.stage, stage: "em_tratamento", at: agora, note: `Assinou o orçamento "${o.title}"` }];
+  db.prepare("UPDATE patients SET stage = 'em_tratamento', stage_history_json = ?, updated_at = ? WHERE id = ?").run(JSON.stringify(historia), agora, o.patient_id);
 }
 
 function gravarVendaDoOrcamento(db, req, sessao, proposalId, b) {

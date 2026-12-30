@@ -44,9 +44,11 @@
 .asp-form { display: grid; gap: 10px; padding: 14px; border-radius: 12px; background: var(--rebaixo); }
 .asp-tipo { display: flex; gap: 6px; flex-wrap: wrap; }
 .asp-linha { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-.asp-aviso { display: grid; gap: 8px; margin: 0; padding: 12px 14px; border-radius: 12px; font-size: 13.5px; background: var(--ok-suave); color: var(--ok); }
+.asp-aviso { display: grid; gap: 14px; margin: 0; padding: 18px 20px 20px; border-radius: 18px; font-size: 13.5px; background: var(--ok-suave); color: var(--ok); }
 .asp-aviso.is-warn { background: var(--alerta-suave); color: var(--alerta); }
-.asp-aviso p { margin: 0; }
+.asp-aviso p { margin: 0; line-height: 1.5; }
+.asp-aviso .asp-linha { gap: 12px; margin-top: 4px; }
+.as-texto small { display: block; margin-bottom: 6px; font-size: 12.5px; color: #5d5265; }
 .asp-lista { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
 .asp-lista > li { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 0; border-top: 1px solid var(--linha-suave, var(--rebaixo)); }
 .asp-info { display: grid; gap: 3px; min-width: 0; flex: 1 1 220px; }

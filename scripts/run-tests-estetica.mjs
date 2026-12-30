@@ -2245,7 +2245,7 @@ try {
     const saleId = situacao(o.id).sale_id;
     const [ct] = (await rec("GET", `/contracts?patientId=${pid}`)).json.contracts;
     assert.deepEqual([ct.status, ct.totalCents, ct.paidCents, ct.installments, Boolean(ct.assinadoEm)], ["ativo", 100000, 0, 4, true]);
-    assert.equal((await dono("GET", `/patients/${pid}`)).json.patient.stage, "active_patient");
+    assert.equal((await dono("GET", `/patients/${pid}`)).json.patient.stage, "em_tratamento");
     assert.equal(ct.assinaturaId, novo.id);
     const prova = (await dono("GET", `/assinaturas/${novo.id}/comprovante`)).json;
     assert.deepEqual([prova.rubrica, prova.integro], [true, true]);
@@ -2765,6 +2765,61 @@ try {
     assert.deepEqual([p.versao, vezes], [7, 1], "uma busca só");
     for (const ruim of [async () => Response.json({ versao: 7, sha256: "x" }), async () => new Response("", { status: 404 }), async () => { throw new Error("sem rede"); }]) assert.deepEqual(await ver(ruim), [[], { versao: null, link: "" }]);
     assert.deepEqual((await ver(() => assert.fail("não busca"), ""))[0], []);
+  });
+
+  await test("WhatsApp: a primeira mensagem abre a ficha na coluna Contato do funil, uma vez só", async () => {
+    const { createWhatsAppService } = await import("../server/whatsapp.mjs");
+    const wa = createWhatsAppService(db, { dataDir: path.join(dir, "wa-funil") });
+    const chega = (phone, text, extra = {}) => wa.handleInbound(C, { phone, name: "Lia Contato", text, ...extra });
+    const fichas = (fone) => db.prepare("SELECT id, name, stage, source, phone FROM patients WHERE clinic_id = ? AND substr(phone, -8) = ?").all(C, fone.slice(-8));
+    chega("5511900001234", "Oi, quanto custa?");
+    const [f] = fichas("5511900001234");
+    assert.deepEqual([f.name, f.stage, f.source], ["Lia Contato", "contato", "whatsapp"]);
+    const etapas = (await dono("GET", "/patients")).json;
+    assert.ok(JSON.stringify(etapas.stages || (await dono("GET", "/context")).json).includes('"contato"'), "a coluna existe");
+    assert.equal((await dono("POST", `/patients/${f.id}/stage`, { stage: "avaliado" })).status, 200);
+    chega("5511900001234", "Voltei");
+    assert.deepEqual(fichas("5511900001234").map((x) => x.stage), ["avaliado"], "não duplica nem volta de etapa");
+    // Quem já tem ficha só é ligado à conversa.
+    const antigo = await paciente("Nina Antiga", { phone: "11900005678", stage: "retorno_vip" });
+    const r = chega("5511900005678", "Olá");
+    assert.deepEqual(fichas("5511900005678").map((x) => [x.id, x.stage]), [[antigo, "retorno_vip"]]);
+    assert.equal(db.prepare("SELECT patient_id AS p FROM wa_contacts WHERE id = ?").get(r.contactId).p, antigo);
+    // Sem o número real, a ficha nasce com o telefone vazio.
+    const l = chega("98765432109876", "Oi", { jid: "98765432109876@lid" });
+    assert.equal(db.prepare("SELECT p.phone FROM patients p JOIN wa_contacts c ON c.patient_id = p.id WHERE c.id = ?").get(l.contactId).phone, "");
+  });
+
+  await test("Procedimento e pacote: formas de pagamento no site e receita padrão só no painel", async () => {
+    const receita = [{ medication: "Creme fictício", dosage: "camada fina", instructions: "À noite", notificationNumber: "123" }, { medication: " " }];
+    const s = await dono("POST", "/studio/services", { name: "Peeling fictício", priceCents: 30000, formas: ["cartao_credito", "pix", "fiado"], receita });
+    assert.equal(s.status, 201, JSON.stringify(s.json));
+    assert.deepEqual(s.json.service.formas, ["pix", "cartao_credito"]);
+    assert.deepEqual(s.json.service.receita.map((x) => [x.medication, x.notificationNumber]), [["Creme fictício", ""]]);
+    const r = await dono("PUT", `/studio/services/${s.json.service.id}`, { name: "Peeling fictício 2" });
+    assert.deepEqual([r.json.service.formas.length, r.json.service.receita.length], [2, 1], "salvar sem mexer mantém");
+    const slug = db.prepare("SELECT slug FROM clinics WHERE id = ?").get(C).slug;
+    const site = await (await fetch(`${BASE}/api/public/clinic/${slug}`)).json();
+    const no = JSON.stringify(site);
+    assert.ok(no.includes('"formas":["pix","cartao_credito"]'), no.slice(0, 200));
+    assert.ok(!no.includes("Creme fictício"), "a receita não vai para o site");
+    const pl = await dono("POST", "/planos", { kind: "pacote", name: "Pacote fictício", items: [{ serviceId: s.json.service.id, sessions: 2 }], priceCents: 50000, receita });
+    assert.equal(pl.json.plano.receita.length, 1, JSON.stringify(pl.json));
+  });
+
+  await test("Página do orçamento: mostra as parcelas e leva direto para assinar enquanto o link vale", async () => {
+    const pid = await paciente("Pedro Página", { cpf: "", birthDate: "1990-01-02" });
+    const o = (await dono("POST", `/patients/${pid}/proposals`, { title: "Orçamento fictício", items: [{ name: servico.name, qty: 1, unitCents: 120000, serviceId: servico.id }] })).json.proposal;
+    const abrir = async () => (await fetch(`${BASE}/api/public/proposal/${o.token}`)).json();
+    assert.equal((await abrir()).links.assinarPath, "");
+    const env = await rec("POST", "/assinaturas", { patientId: pid, title: "Orçamento", days: 7, text: "Orçamento, contrato e termos.", proposalId: o.id, pagamento: { method: "cartao_credito", parcelas: 6, entradaCents: 0, primeira: "" } });
+    assert.equal(env.status, 201, JSON.stringify(env.json));
+    const v = await abrir();
+    assert.equal(v.proposal.combinado.parcelas, 6);
+    assert.equal(v.links.assinarPath, `/assinar/${env.json.link.split("/assinar/")[1]}`);
+    assert.ok(!db.prepare("SELECT link_secret AS s FROM signature_requests WHERE id = ?").get(env.json.assinatura.id).s.includes(v.links.assinarPath.slice(9)), "guardado cifrado");
+    db.prepare("UPDATE signature_requests SET expires_at = '2020-01-01T00:00:00.000Z' WHERE id = ?").run(env.json.assinatura.id);
+    assert.equal((await abrir()).links.assinarPath, "", "vencido não aparece");
   });
 
   await test("LGPD: a exportação leva tudo e apagar limpa só quem nunca foi atendido", async () => {

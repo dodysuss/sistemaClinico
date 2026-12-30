@@ -1,4 +1,5 @@
 import React from "react";
+import { LINHA_DO_TOTAL } from "../lib/parcelas";
 
 /** Mesma regra do servidor (opcoesDaLinha em server/contrato-texto.mjs). */
 export function opcoesDaLinha(linha: string): string[] | null {
@@ -9,7 +10,8 @@ export function opcoesDaLinha(linha: string): string[] | null {
 export const quantasEscolhas = (texto: string) => texto.split("\n").filter((l) => opcoesDaLinha(l)).length;
 
 /** Negrito do que vem entre **. O texto entra como texto, nunca como HTML. */
-export const comDestaque = (t: string) => t.split(/\*\*([\s\S]+?)\*\*/g).map((x, i) => (i % 2 ? <strong key={i}>{x}</strong> : x));
+export const comDestaque = (t: string) =>
+  t.split(new RegExp(LINHA_DO_TOTAL.source, "gm")).map((l, n) => (n % 2 ? <small key={n}>{l}</small> : <React.Fragment key={n}>{(n ? l.replace(/^\n/, "") : l).split(/\*\*([\s\S]+?)\*\*/g).map((x, i) => (i % 2 ? <strong key={i}>{x}</strong> : x))}</React.Fragment>));
 
 /** O documento em texto na página do paciente, com as escolhas ("( ) Autorizo ( ) Não autorizo") como botões. */
 export const TextoDoDocumento: React.FC<{ texto: string; escolhas: number[]; onEscolher: (n: number, v: number) => void }> = ({ texto, escolhas, onEscolher }) => {

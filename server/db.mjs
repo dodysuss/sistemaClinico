@@ -589,6 +589,10 @@ export function openDatabase(dbPath = process.env.PULSO_DB_PATH || DEFAULT_DB_PA
   // Dias que o procedimento vale no contrato; 0 = não definido.
   // Parcelas no site: 0 ou 1 = mostra o preço à vista, 2 ou mais = destaca a parcela e põe o total embaixo.
   ensureColumn(db, "services", "site_parcelas", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn(db, "services", "formas_json", "TEXT NOT NULL DEFAULT '[]'");
+  ensureColumn(db, "services", "receita_json", "TEXT NOT NULL DEFAULT '[]'");
+  // Etapas que não existem no funil: a pessoa sumia do Kanban.
+  db.exec("UPDATE patients SET stage = 'agendado' WHERE stage = 'scheduled'; UPDATE patients SET stage = 'em_tratamento' WHERE stage = 'active_patient';");
   ensureColumn(db, "services", "valid_days", "INTEGER NOT NULL DEFAULT 0");
   ensureColumn(db, "services", "plan_tipo", "TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, "services", "online_professionals_json", "TEXT NOT NULL DEFAULT '[]'");

@@ -10,6 +10,7 @@ import express from "express";
 import { createActiveClinicMiddleware, createRequireAuth, hasAccess } from "./auth.mjs";
 import { cancelarContratoDaVenda, contratoDaVenda } from "./contrato-venda.mjs";
 import { ensureColumn, makeId, safeJsonParse } from "./db.mjs";
+import { receitaPadraoDe, receitaParaGravar } from "./receita-padrao.mjs";
 import { generatePixQr, makePixTxid } from "./pix.mjs";
 import { agoraIso, atendimentoDe, autorDe, centavos, comErro, ehData, falha, limpo, pacienteDe, transacao } from "./rotas-util.mjs";
 import { addDaysToDateStr, getSaoPauloTodayDateStr } from "./routes-public.mjs";
@@ -113,6 +114,7 @@ export function ensurePlanosSchema(db) {
     db.exec(`ALTER TABLE ${tabela} ADD COLUMN kind TEXT NOT NULL DEFAULT 'plano'`);
     db.exec(`UPDATE ${tabela} SET kind = 'pacote' WHERE lower(name) LIKE '%pacote%'`);
   }
+  ensureColumn(db, "treatment_plans", "receita_json", "TEXT NOT NULL DEFAULT '[]'");
   // Plano vendido dentro de um orçamento: o dinheiro é o da venda do caixa.
   ensureColumn(db, "patient_plans", "sale_id", "TEXT DEFAULT NULL");
   ensureColumn(db, "patient_plans", "sale_item_id", "TEXT DEFAULT NULL");
@@ -293,6 +295,7 @@ export function createPlanosRouter(db) {
     validityDays: p.validity_days,
     maxInstallments: p.max_installments,
     active: Boolean(p.active),
+    receita: receitaPadraoDe(p),
   });
 
   function lerPlano(req) {
@@ -336,6 +339,7 @@ export function createPlanosRouter(db) {
     const agora = agoraIso();
     db.prepare("INSERT INTO treatment_plans (id, clinic_id, name, description, items_json, price_cents, validity_days, max_installments, created_at, updated_at, kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
       .run(id, req.clinic.id, p.name, p.description, JSON.stringify(p.items), p.price, p.validity, p.parcelas, agora, agora, p.kind || "plano");
+    if (req.body?.receita !== undefined) db.prepare("UPDATE treatment_plans SET receita_json = ? WHERE id = ?").run(receitaParaGravar(req.body.receita), id);
     audit(db, req, "plan.created", { meta: { planoId: id } });
     res.status(201).json({ plano: formatarPlano(db.prepare("SELECT * FROM treatment_plans WHERE id = ?").get(id)) });
   }));
@@ -348,6 +352,7 @@ export function createPlanosRouter(db) {
     const p = lerPlano(req);
     db.prepare("UPDATE treatment_plans SET name = ?, description = ?, items_json = ?, price_cents = ?, validity_days = ?, max_installments = ?, active = ?, kind = COALESCE(?, kind), updated_at = ? WHERE id = ?")
       .run(p.name, p.description, JSON.stringify(p.items), p.price, p.validity, p.parcelas, req.body?.active === false ? 0 : 1, p.kind, agoraIso(), atual.id);
+    if (req.body?.receita !== undefined) db.prepare("UPDATE treatment_plans SET receita_json = ? WHERE id = ?").run(receitaParaGravar(req.body.receita), atual.id);
     audit(db, req, "plan.updated", { meta: { planoId: atual.id } });
     res.json({ plano: formatarPlano(db.prepare("SELECT * FROM treatment_plans WHERE id = ?").get(atual.id)) });
   }));

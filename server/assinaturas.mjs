@@ -97,6 +97,8 @@ function ensureSchema(db) {
   `);
   // Cópia da assinatura da clínica no dia em que o contrato foi enviado: trocar a assinatura depois não muda os antigos.
   ensureColumn(db, "signature_requests", "clinic_sign_secret", "TEXT NOT NULL DEFAULT ''");
+  // Cifrado: a página do orçamento leva direto para a assinatura.
+  ensureColumn(db, "signature_requests", "link_secret", "TEXT NOT NULL DEFAULT ''");
   // Assinar o orçamento cria a venda e o contrato; assinar o contrato fica marcado nele.
   ensureColumn(db, "signature_requests", "proposal_id", "TEXT DEFAULT NULL");
   ensureColumn(db, "signature_requests", "contract_id", "TEXT DEFAULT NULL");
@@ -181,8 +183,8 @@ export function createAssinaturas(db, { dir, wa, team }) {
     const agora = new Date();
     db.prepare(`
       UPDATE signature_requests SET token_hash = ?, access_hash = '', access_expires_at = NULL, failed_attempts = 0,
-        status = 'pendente', viewed_at = NULL, expires_at = ? WHERE id = ?
-    `).run(sha(token), new Date(agora.getTime() + dias * 86400000).toISOString(), r.id);
+        status = 'pendente', viewed_at = NULL, expires_at = ?, link_secret = ? WHERE id = ?
+    `).run(sha(token), new Date(agora.getTime() + dias * 86400000).toISOString(), r.proposal_id ? encryptSecret(token) : "", r.id);
 
     const link = `${origemPublica(db)}/assinar/${token}`;
     const primeiro = String(paciente.name || "").trim().split(/\s+/)[0] || "";

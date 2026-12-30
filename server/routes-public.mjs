@@ -15,7 +15,8 @@ import { samePhone } from "./whatsapp.mjs";
 import { restoDaVisita } from "./agenda-serie.mjs";
 import { getDayRule, pausaNoCaminho } from "./expediente.mjs";
 import { online, prazoDoSinal, soltarSemSinal } from "./configuracoes.mjs";
-import { atendePeloLink, gravarRecursos, ocupacaoDosRecursos, precoDoSite, recursoOcupado, recursosDe } from "./recursos.mjs";
+import { atendePeloLink, gravarRecursos, ocupacaoDosRecursos, formasDoServico, precoDoSite, recursoOcupado, recursosDe } from "./recursos.mjs";
+import { decryptSecret } from "./secrets.mjs";
 import { describeIcpNotice, verifyDocumentSignature } from "./icp.mjs";
 
 const TZ_OFFSET = "-03:00";
@@ -152,6 +153,13 @@ function formatProfessionalPublic(prof) {
   };
 }
 
+/** O link de assinatura que já foi mandado e ainda vale: quem abre o orçamento assina direto, sem pedir nada à clínica. */
+function linkDeAssinar(db, proposalId) {
+  const r = db.prepare("SELECT link_secret FROM signature_requests WHERE proposal_id = ? AND status IN ('pendente', 'visualizado') AND expires_at > ? ORDER BY created_at DESC, rowid DESC LIMIT 1").get(proposalId, new Date().toISOString());
+  const token = r?.link_secret ? decryptSecret(r.link_secret) : "";
+  return token ? `/assinar/${token}` : "";
+}
+
 function formatServicePublic(srv) {
   return {
     id: srv.id,
@@ -161,6 +169,7 @@ function formatServicePublic(srv) {
     description: srv.description,
     durationMin: srv.duration_min,
     ...precoDoSite({ cents: srv.price_cents, hidden: srv.hide_price, parcelas: srv.site_parcelas }),
+    formas: formasDoServico(srv),
     depositCents: srv.deposit_cents,
     returnCycleDays: srv.return_cycle_days,
     featured: Boolean(srv.featured),
@@ -752,10 +761,10 @@ export function createPublicRouter(db) {
           patientId = matchedPatient.id;
           const history = safeJsonParse(matchedPatient.stage_history_json, []);
           let nextStage = matchedPatient.stage;
-          if (["lead_site", "contacted"].includes(matchedPatient.stage)) {
-            nextStage = "scheduled";
+          if (["contato", "lead_site"].includes(matchedPatient.stage)) {
+            nextStage = "agendado";
             history.push({
-              stage: "scheduled",
+              stage: "agendado",
               at: nowIso,
               note: `Agendou ${service.name} pelo site`,
             });
@@ -799,7 +808,7 @@ export function createPublicRouter(db) {
           patientId = makeId("pat");
           const stageHistory = [
             {
-              stage: "scheduled",
+              stage: "agendado",
               at: nowIso,
               note: `Agendamento online · ${service.name}`,
             },
@@ -809,7 +818,7 @@ export function createPublicRouter(db) {
               id, clinic_id, name, phone, email, cpf, birth_date, stage,
               estimated_value_cents, source, utm_source, utm_campaign,
               chief_complaint, stage_history_json, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, 'scheduled', ?, 'site', ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, 'agendado', ?, 'site', ?, ?, ?, ?, ?, ?)
           `).run(
             patientId,
             clinic.id,
@@ -1507,6 +1516,7 @@ export function createPublicRouter(db) {
           sentAt: row.sent_at,
           viewedAt,
           acceptedAt: row.accepted_at,
+          combinado: safeJsonParse(row.aceite_json, null)?.combinado || null,
         },
         clinic: {
           id: row.clinic_id,
@@ -1535,6 +1545,7 @@ export function createPublicRouter(db) {
         pix,
         links: {
           whatsappUrl,
+          assinarPath: linkDeAssinar(db, row.id),
         },
       });
     } catch (err) {

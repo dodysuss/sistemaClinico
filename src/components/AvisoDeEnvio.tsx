@@ -19,13 +19,13 @@ export const AvisoDeEnvio: React.FC<{ envio: AssinaturaEnvio }> = ({ envio }) =>
       <div className="asp-linha">
         <button
           type="button"
-          className="btn btn-ghost btn-sm"
+          className="btn btn-secondary btn-sm"
           onClick={() => void (navigator.clipboard?.writeText(envio.link) ?? Promise.reject()).then(() => setCopia("Copiado"), () => setCopia("Não deu para copiar"))}
         >
           <Copy size={14} /> {copia}
         </button>
         {!envio.enviado && envio.whatsappUrl && (
-          <a className="btn btn-ghost btn-sm" href={envio.whatsappUrl} target="_blank" rel="noopener noreferrer">
+          <a className="btn btn-primary btn-sm" href={envio.whatsappUrl} target="_blank" rel="noopener noreferrer">
             <MessageCircle size={14} /> Abrir no meu WhatsApp
           </a>
         )}

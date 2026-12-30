@@ -7,6 +7,7 @@ import { PLANO_TIPOS } from "./servicos-no-plano.mjs";
 import express from "express";
 import { createActiveClinicMiddleware, createRequireAuth, hasAccess } from "./auth.mjs";
 import { makeId, safeJsonParse } from "./db.mjs";
+import { receitaPadraoDe, receitaParaGravar } from "./receita-padrao.mjs";
 import { agoraIso, comErro, falha, limpo } from "./rotas-util.mjs";
 import { audit } from "./security.mjs";
 import { salvarMateriais } from "./vendas.mjs";
@@ -67,6 +68,9 @@ const parcelasValidas = (v) => {
   if (!Number.isInteger(n) || n < 0 || n > 48) throw falha(400, "O parcelamento no site vai de 1 a 48 vezes.", "INVALID_INSTALLMENTS");
   return n;
 };
+const FORMAS = ["pix", "cartao_credito", "cartao_debito", "dinheiro", "transferencia"];
+/** Formas de pagamento aceitas no procedimento. Vazio = a clínica não escolheu. */
+export const formasDoServico = (s) => safeJsonParse(s.formas_json, []);
 /** O preço que vai para o site: a parcela em destaque e o total, que a lei do consumidor manda informar junto. */
 export function precoDoSite({ cents, hidden, parcelas }) {
   if (hidden || !cents) return { priceCents: 0, parcelas: 0, parcelaCents: 0 };
@@ -81,6 +85,8 @@ export const extrasDoServico = (s) => ({
   planTipo: s.plan_tipo || "",
   validDays: s.valid_days || 0,
   siteParcelas: s.site_parcelas || 0,
+  formas: formasDoServico(s),
+  receita: receitaPadraoDe(s),
 });
 /** Só para a gestão. */
 export const financeiroDoServico = (s) => ({ costCents: s.cost_cents || 0, commissionPct: s.commission_pct ?? null });
@@ -112,8 +118,10 @@ export function salvarExtras(db, clinicId, servico, body) {
   const validade = body.validDays === undefined ? servico.valid_days || 0 : Number(body.validDays || 0);
   if (!Number.isInteger(validade) || validade < 0 || validade > 3650) throw falha(400, "A validade vai de 1 a 3650 dias.", "INVALID_VALIDITY");
   const parcelas = body.siteParcelas === undefined ? servico.site_parcelas || 0 : parcelasValidas(body.siteParcelas);
-  db.prepare("UPDATE services SET site_parcelas = ?, valid_days = ?, plan_tipo = ?, color = ?, cost_cents = ?, commission_pct = ?, room_id = ?, equipment_id = ?, hide_price = ?, online_professionals_json = ? WHERE id = ?")
-    .run(parcelas, validade, planTipo, cor, custo, comissao, novo.roomId, novo.equipmentId, body.hidePrice === undefined ? servico.hide_price : body.hidePrice ? 1 : 0, online, servico.id);
+  const formas = body.formas === undefined ? servico.formas_json : JSON.stringify(FORMAS.filter((f) => Array.isArray(body.formas) && body.formas.includes(f)));
+  const receita = body.receita === undefined ? servico.receita_json : receitaParaGravar(body.receita);
+  db.prepare("UPDATE services SET formas_json = ?, receita_json = ?, site_parcelas = ?, valid_days = ?, plan_tipo = ?, color = ?, cost_cents = ?, commission_pct = ?, room_id = ?, equipment_id = ?, hide_price = ?, online_professionals_json = ? WHERE id = ?")
+    .run(formas, receita, parcelas, validade, planTipo, cor, custo, comissao, novo.roomId, novo.equipmentId, body.hidePrice === undefined ? servico.hide_price : body.hidePrice ? 1 : 0, online, servico.id);
 
   if (body.materiais !== undefined) salvarMateriais(db, clinicId, servico.id, body.materiais);
 

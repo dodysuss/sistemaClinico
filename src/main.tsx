@@ -21,6 +21,7 @@ import "./styles/servicos.css";
 import "./styles/assinar.css";
 import "./styles/estetica.css";
 import "./styles/vidro.css";
+import "./styles/contraste-site.css";
 import { App } from "./App";
 import { prepararPwa } from "./lib/pwa";
 

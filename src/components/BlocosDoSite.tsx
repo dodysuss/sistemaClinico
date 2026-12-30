@@ -1,4 +1,5 @@
 import React from "react";
+import { nomeDaForma } from "../lib/pagamento";
 import { PrecoNoSite } from "./PrecoNoSite";
 import { ArrowRight, CalendarCheck, Check, ClipboardCheck, Clock, MapPin, MessageCircle, Phone, Plus, QrCode, ShieldCheck, Star, Stethoscope } from "lucide-react";
 import { formatCurrency, formatNumberBr, type PublicClinicPayload } from "../lib/api";
@@ -275,6 +276,13 @@ export const BlocoDaPagina: React.FC<{ b: BlocoDoSite; id: string; ctx: Contexto
                           </strong>
                         </div>
                       </div>
+
+                      {Boolean(service.formas?.length) && (
+                        <div className="cl-card-formas">
+                          <span>Formas de pagamento</span>
+                          <ul>{service.formas!.map((f) => <li key={f}>{nomeDaForma(f)}</li>)}</ul>
+                        </div>
+                      )}
 
                       <button
                         type="button"

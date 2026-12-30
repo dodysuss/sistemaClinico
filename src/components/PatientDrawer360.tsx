@@ -1,3 +1,4 @@
+import "../styles/receita-padrao.css";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ApagarRegistro } from "./ApagarRegistro";
 import {
@@ -183,9 +184,10 @@ interface PatientDetailPayload {
 }
 
 const STAGES = [
+  { key: "contato", label: "Contato" },
   { key: "lead_site", label: "Lead do Site" },
   { key: "agendado", label: "Agendado" },
-  { key: "confirmado_pix", label: "Confirmado (Pix)" },
+  { key: "confirmado", label: "Confirmado (Pix)" },
   { key: "avaliado", label: "Avaliado" },
   { key: "em_tratamento", label: "Em Tratamento" },
   { key: "retorno_vip", label: "Retorno VIP" },
@@ -383,8 +385,14 @@ export const PatientDrawer360: React.FC<{
   const [assinou, setAssinou] = useState(0);
   const [planosAVenda, setPlanosAVenda] = useState<Plano[]>([]);
   useEffect(() => {
-    if (tab === "propostas") api.planos.listar().then((r) => setPlanosAVenda(r.planos), () => undefined);
+    if (tab === "propostas" || tab === "prontuario") api.planos.listar().then((r) => setPlanosAVenda(r.planos), () => undefined);
   }, [tab]);
+  /** Receitas prontas dos serviços, planos e pacotes. A do procedimento deste atendimento vem primeiro. */
+  const doAtendimento = data?.appointments?.find((a) => a.id === atendimento?.appointmentId)?.service?.name;
+  const receitasPadrao = [
+    ...(context?.services || []).map((s) => ({ id: s.id, nome: s.name, itens: s.receita || [] })),
+    ...planosAVenda.map((p) => ({ id: p.id, nome: p.name, itens: p.receita || [] })),
+  ].filter((r) => r.itens.length).sort((a, b) => Number(b.nome === doAtendimento) - Number(a.nome === doAtendimento));
   /** Condições que aparecem para o paciente: só as marcadas. */
   const [condicoes, setCondicoes] = useState(CONDICOES_VAZIAS);
   const [pagamento, setPagamento] = useState<PagamentoDaFicha | null>(null);
@@ -1549,6 +1557,25 @@ export const PatientDrawer360: React.FC<{
                             <Plus size={13} /> Item
                           </button>
                         </div>
+                        {receitasPadrao.length > 0 && (
+                          <div className="rp-usar">
+                            <select
+                              className="select"
+                              aria-label="Usar receita padrão"
+                              value=""
+                              onChange={(e) => {
+                                const r = receitasPadrao.find((x) => x.id === e.target.value);
+                                if (!r) return;
+                                const novos = r.itens.map((i): RxDraftItem => ({ ...emptyRxItem(), ...i, drug: i.medication, prescriptionType: (i.prescriptionType || "simples") as PrescriptionType }));
+                                setRxItems([...rxItems.filter((x) => x.drug.trim() || (x.activeIngredient || "").trim()), ...novos]);
+                              }}
+                            >
+                              <option value="">Usar receita padrão…</option>
+                              {receitasPadrao.map((r) => <option key={r.id} value={r.id}>{r.nome}</option>)}
+                            </select>
+                            <span className="field-hint">Confira os itens antes de salvar.</span>
+                          </div>
+                        )}
                         {rxItems.map((rx, idx) => {
                           const suggestions = dcbSuggestions[idx] || [];
                           const isNotif = rx.prescriptionType === "notificacao_a" || rx.prescriptionType === "notificacao_b";
@@ -1679,7 +1706,7 @@ export const PatientDrawer360: React.FC<{
                                   <Trash2 size={13} />
                                 </button>
                               </div>
-                              <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 6 }}>
+                              <div className="rx-campos">
                                 <input
                                   className="input"
                                   placeholder="Concentração (500 mg)"
@@ -1721,7 +1748,7 @@ export const PatientDrawer360: React.FC<{
                                   }}
                                 />
                               </div>
-                              <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr 0.9fr 1.2fr", gap: 6 }}>
+                              <div className="rx-campos">
                                 <input
                                   className="input"
                                   placeholder="Posologia (ex.: 1 cp)"
@@ -2107,8 +2134,8 @@ export const PatientDrawer360: React.FC<{
                                 {canMoney && !pr.saleId && !pr.contratoPendente && (
                                   <button type="button" className="btn btn-primary btn-sm" onClick={() => setEnviarOrc(pr.id)}><Send size={13} /> {pr.enviadoEm ? "Enviar de novo" : "Enviar para assinar"}</button>
                                 )}
-                                {canMoney && !pr.saleId && !pr.contratoPendente && pr.status !== "declined" && (
-                                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => navigate(`/admin/caixa/orcamento-${pr.id}`)}><ShoppingBag size={13} /> {pr.assinadoEm ? "Transformar em venda" : "Vender sem assinar"}</button>
+                                {canMoney && !pr.saleId && !pr.contratoPendente && pr.assinadoEm && pr.status !== "declined" && (
+                                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => navigate(`/admin/caixa/orcamento-${pr.id}`)}><ShoppingBag size={13} /> Transformar em venda</button>
                                 )}
                                 <button type="button" className="btn btn-secondary btn-sm" onClick={() => !imprimirOrcamento({ proposal: { ...pr, items: pr.items || [], sentAt: pr.sentAt || pr.createdAt }, clinic: { ...data?.clinic, name: data?.clinic?.name || "" }, patient: { name: patient?.name || "" }, professional: pr.professionalName ? { name: pr.professionalName } : null }) && setFeedback({ kind: "err", msg: "O navegador bloqueou a janela. Libere os pop-ups do sistema." })}><Printer size={13} /> PDF</button>
                               </div>
@@ -2122,7 +2149,7 @@ export const PatientDrawer360: React.FC<{
 
                 {tab === "propostas" && canMoney && patient && (() => {
                   const pr = data?.proposals?.find((x) => x.id === enviarOrc);
-                  return pr && <EnviarOrcamento key={pr.id} patientId={patient.id} orcamento={{ ...pr, items: pr.items || [] }} onClose={() => setEnviarOrc(null)} onEnviado={() => { void loadPatient(); onChanged(); }} />;
+                  return pr && <EnviarOrcamento key={pr.id} patientId={patient.id} orcamento={{ ...pr, items: pr.items || [] }} servicos={context?.services} onClose={() => setEnviarOrc(null)} onEnviado={() => { void loadPatient(); onChanged(); }} />;
                 })()}
 
                 {tab === "financeiro" && canMoney && (

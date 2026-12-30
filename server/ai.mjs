@@ -562,7 +562,7 @@ ${agent.instructions ? `\nINSTRUÇÕES DESTE AGENTE:\n${agent.instructions}` : "
 
     let patientLine = "Ainda não identificado como paciente da clínica.";
     if (contact.patient_id) {
-      const p = db.prepare("SELECT name FROM patients WHERE id = ? AND clinic_id = ?").get(contact.patient_id, clinicId);
+      const p = db.prepare("SELECT name, stage FROM patients WHERE id = ? AND clinic_id = ?").get(contact.patient_id, clinicId);
       const next = db
         .prepare(`
           SELECT a.starts_at, pr.name AS professional, s.name AS service
@@ -574,7 +574,8 @@ ${agent.instructions ? `\nINSTRUÇÕES DESTE AGENTE:\n${agent.instructions}` : "
         `)
         .get(contact.patient_id, clinicId, nowSpLocal());
       patientLine = `Paciente cadastrado: ${p?.name || contact.name}.`;
-      if (next) {
+      if (p?.stage === "contato" && !next) patientLine = "Primeiro contato: ainda não é paciente da clínica.";
+      else if (next) {
         const quando = new Date(`${next.starts_at}${/[zZ]|[+-]\d\d:?\d\d$/.test(next.starts_at) ? "" : "-03:00"}`).toLocaleString("pt-BR", {
           timeZone: "America/Sao_Paulo",
           weekday: "long",

@@ -1,3 +1,5 @@
+import { ReceitaPadrao } from "../components/ReceitaPadrao";
+import type { ReceitaItem } from "../lib/api";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Loader2, Pencil, Plus, Save, Trash2 } from "lucide-react";
 import { api, formatCurrency, type AdminContextResponse, type Plano, type PlanoVendido, type TipoPlano } from "../lib/api";
@@ -63,6 +65,7 @@ const PlanoModal: React.FC<{ plano: Plano | null; kind: TipoPlano; context: Admi
   const [precoEd, setPrecoEd] = useState<string | null>(plano ? deCentavos(plano.priceCents) : null);
   const [validade, setValidade] = useState(String(plano?.validityDays ?? 180));
   const [parcelas, setParcelas] = useState(String(plano?.maxInstallments ?? 6));
+  const [receita, setReceita] = useState<ReceitaItem[]>(plano?.receita || []);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const mudar = (i: number, p: Partial<ItemEd>) => setItens((l) => l.map((x, n) => (n === i ? { ...x, ...p } : x)));
@@ -72,6 +75,7 @@ const PlanoModal: React.FC<{ plano: Plano | null; kind: TipoPlano; context: Admi
   const salvar = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!itens.length) return setErr("Marque ao menos um serviço.");
+    if (receita.some((r) => !r.medication.trim() && (r.dosage || r.instructions || r.frequency))) return setErr("Há um item da receita padrão sem o nome do medicamento.");
     setBusy(true);
     setErr("");
     const body = {
@@ -82,6 +86,7 @@ const PlanoModal: React.FC<{ plano: Plano | null; kind: TipoPlano; context: Admi
       priceCents: paraCentavos(preco),
       validityDays: Number(validade) || 0,
       maxInstallments: Number(parcelas) || 1,
+      receita: receita.filter((r) => r.medication.trim()),
       active: plano?.active !== false,
     };
     try {
@@ -145,6 +150,8 @@ const PlanoModal: React.FC<{ plano: Plano | null; kind: TipoPlano; context: Admi
         </div>
         <label className="field-label" htmlFor="pl-desc">Descrição (opcional)</label>
         <textarea id="pl-desc" className="input" rows={2} maxLength={1000} value={description} onChange={(e) => setDescription(e.target.value)} />
+        <h3 className="sv-secao">Receita padrão</h3>
+        <ReceitaPadrao itens={receita} onMudar={setReceita} />
         {err && <p className="anx-err" role="alert">{err}</p>}
         <footer className="at-modal-foot">
           <button type="button" className="btn btn-ghost" onClick={onClose}>Cancelar</button>
